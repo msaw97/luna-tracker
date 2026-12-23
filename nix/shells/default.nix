@@ -4,6 +4,7 @@
   python,
   picocom,
   qrencode,
+  gh,
   flake,
 }:
 mkShellNoCC {
@@ -12,6 +13,7 @@ mkShellNoCC {
     python
     picocom
     qrencode
+    gh
   ];
 
   # Pin the optional build to this checkout even when luna runs from a subdirectory.

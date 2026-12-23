@@ -79,19 +79,23 @@ Use the same **private** `luna-tracker` repository for source and GitHub Release
 - **Push to `main`**, including a merged PR: after the checks, a clean runner signs the unsigned APK without checking out project code. It verifies the signature and publishes `luna.apk`, `luna.apk.sha256` and `install.png` under `android-N` in the same private repository. Only the current `main` tip can become `Latest`; obsolete builds and published runs are skipped. The QR always points at the same authenticated download URL.
 - **Manual retry:** choose **Actions → Android → Run workflow → main**. A new run gets a new number. Re-running an existing run keeps its number and does not replace a published release. Inspect any incomplete draft before retrying.
 
+**Before the first release:** if the repository has no releases and both signing secrets are absent, a push builds the APKs but skips signing and publication. Check the warning and setup link in the run summary. A successful build alone does not create a `Latest` link. In all other cases, missing secrets stop the release job before it downloads the APK. Invalid keys or passwords fail signing. The workflow never generates a replacement key.
+
 **One-time setup before enabling publication:**
 
 1. Keep the repository private with `main` as its default branch. Allow Actions and the workflow's requested `contents: write` permission for the release job. The built-in GitHub token is sufficient; do not create a personal access token. Protect `main` and review workflow changes. GitHub-hosted private builds consume your plan's Actions allowance.
 2. In **Settings → Environments**, create `android-release`. Under deployment branches and tags allow **only the `main` branch**, not PR refs or tags. Private repository environment controls require a supporting GitHub plan. If unavailable, keep signing local rather than exposing the key to collaborators who can edit workflows.
-3. Use the existing backed-up PKCS12 key (alias `luna`, same key and store password) or create one as described above for a new app only. Set **environment secrets**, not repository files or ordinary variables: `LUNA_KEYSTORE_BASE64` is the single-line Base64 encoding of the `.p12` file; `LUNA_KEYSTORE_PASSWORD` is its password. Base64 is not encryption. Never paste either value into issues, chat, logs or a QR. With an already authenticated GitHub CLI in the repository, after restricting the environment:
+3. Use the original backed-up PKCS12 key (alias `luna`, same key and store password). For a new app only, [create and back up the key](#private-android-releases) first. `nix develop` includes GitHub CLI. Git over SSH does not log the CLI in: run `gh auth login` if needed. From the repository root, confirm that `gh repo view --json nameWithOwner,visibility` shows the intended private repository.
+4. After restricting `android-release`, set both **environment secrets**. This sends the Base64-encoded `.p12` directly to GitHub CLI, then prompts for the keystore password. Adjust `key` if the original key is elsewhere. Base64 is not encryption. Never paste either value into issues, chat, logs or a QR.
 
    ```sh
    key="${XDG_DATA_HOME:-$HOME/.local/share}/luna-tracker/release.p12"
-   test -s "$key" && base64 -w 0 "$key" | gh secret set LUNA_KEYSTORE_BASE64 --env android-release
-   gh secret set LUNA_KEYSTORE_PASSWORD --env android-release
+   test -s "$key" && base64 -w 0 "$key" | gh secret set LUNA_KEYSTORE_BASE64 --env android-release &&
+     gh secret set LUNA_KEYSTORE_PASSWORD --env android-release
+   gh secret list --env android-release
    ```
 
-4. Push to `main` or start a manual run. Verify the signed assets and use the invited and signed-out browser checks above. Missing secrets stop signing; the workflow never creates a replacement key. No Android device is needed for CI, and building does not test physical USB or RF.
+5. Confirm both names are listed, then push to `main` or start a manual run. Verify the signed assets and use the invited and signed-out browser checks above. No Android device is needed for CI, and building does not test physical USB or RF.
 
 `N` is the GitHub workflow run number, not the commit count. CI sets `versionCode = N + 1` and appends `+N` to the version name. Gaps from PR builds are expected. Keep the workflow identity stable; if migrating an existing app or resetting the counter, ensure the new code exceeds all shipped codes before publishing. The CI init script is not loaded by `luna apk` or `luna deploy`.
 
