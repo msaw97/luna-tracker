@@ -52,6 +52,13 @@ class UsbSetupTests(unittest.TestCase):
         self.assertEqual(json.loads(out), DEVICES[::-1])
         self.assertNotIn('never disclose', out + err)
 
+    def test_private_port_directory_uses_hotplug_names_for_both_roles(self):
+        with patch('usb_setup.os.path.isdir', return_value=True):
+            self.assertEqual(usb_setup.port_aliases(), {'tracker': '/dev/luna-ports/tracker',
+                                                        'receiver': '/dev/luna-ports/receiver'})
+        with patch('usb_setup.os.path.isdir', return_value=False):
+            self.assertEqual(usb_setup.port_aliases(), {'tracker': '/dev/luna-tracker', 'receiver': '/dev/luna-receiver'})
+
     def test_emulator_receiver_requires_specific_socket_model_and_raw_access(self):
         tracker = device('ttyACM5', 50, TX)
         receiver = device('ttyACM2', 53, RX)
@@ -64,7 +71,7 @@ class UsbSetupTests(unittest.TestCase):
             asstring = staticmethod(topology.__getitem__)
 
         usb.attributes = Attributes(usb.attributes)
-        devices = {'/dev/luna-tracker': 50, '/dev/luna-receiver': 53, '/dev/bus/usb/001/009': 102}
+        devices = {usb_setup.PORTS['tracker']: 50, usb_setup.PORTS['receiver']: 53, '/dev/bus/usb/001/009': 102}
 
         def lookup(path):
             return SimpleNamespace(st_mode=stat.S_IFCHR, st_rdev=devices[path])
@@ -78,7 +85,7 @@ class UsbSetupTests(unittest.TestCase):
             target = usb_setup.receiver_usb()
             self.assertEqual(target.selector, 'vendorid=0x2886,productid=0x0059,hostbus=1,hostport=2.3')
             self.assertEqual(target.address, '9')
-            for values, key, wrong in ((devices, '/dev/luna-tracker', 53), (devices, '/dev/bus/usb/001/009', 103),
+            for values, key, wrong in ((devices, usb_setup.PORTS['tracker'], 53), (devices, '/dev/bus/usb/001/009', 103),
                                        (topology, 'devpath', '2,hostaddr=7'), (topology, 'devnum', '0'),
                                        (topology, 'busnum', ''), (usb.attributes, 'idProduct', b'0000')):
                 with patch.dict(values, {key: wrong}), self.assertRaises(Refuse):

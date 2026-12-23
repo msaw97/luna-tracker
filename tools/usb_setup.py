@@ -16,12 +16,22 @@ GROUP = re.compile(r'[A-Za-z_][A-Za-z0-9_-]{0,30}')
 USB_MODEL = ('2886', '0059')
 
 
+def port_aliases():
+    # A private /dev can have an administrator-maintained hotplug directory.
+    # Do not fall back to stale per-device binds if a board is disconnected.
+    prefix = '/dev/luna-ports/' if os.path.isdir('/dev/luna-ports') else '/dev/luna-'
+    return {role: prefix + role for role in ('tracker', 'receiver')}
+
+
+PORTS = port_aliases()
+
+
 def discover():
     """Use kernel device numbers and udev properties, never serial numbers or radio data."""
     aliases = {}
     for role in ('tracker', 'receiver'):
         try:
-            info = os.stat('/dev/luna-' + role)
+            info = os.stat(PORTS[role])
         except OSError:
             continue
         if stat.S_ISCHR(info.st_mode):
@@ -63,9 +73,9 @@ def receiver_usb():
         return usb
 
     try:
-        usb = parent('/dev/luna-receiver')
-        if os.path.exists('/dev/luna-tracker'):
-            require(parent('/dev/luna-tracker').device_number != usb.device_number,
+        usb = parent(PORTS['receiver'])
+        if os.path.exists(PORTS['tracker']):
+            require(parent(PORTS['tracker']).device_number != usb.device_number,
                     'Both aliases point to the same USB device. Check the physical sockets.')
         model = tuple(usb.attributes.get(key) for key in ('idVendor', 'idProduct'))
         require(model == tuple(value.encode('ascii') for value in USB_MODEL), 'Unexpected Receiver USB model.')
@@ -79,7 +89,7 @@ def receiver_usb():
         raw = os.stat(node)
         require(stat.S_ISCHR(raw.st_mode) and raw.st_rdev == usb.device_number, 'Stale Receiver USB node.')
     except (OSError, KeyError, ValueError, pyudev.DeviceNotFoundError):
-        raise Refuse('Cannot resolve /dev/luna-receiver. Check the sockets with luna devices.') from None
+        raise Refuse(f"Cannot resolve {PORTS['receiver']}. Check the sockets with luna devices.") from None
     vendor, product = USB_MODEL
     # Emulator 37.3.9 -help-usb-passthrough: always include the bus and physical port.
     # The two boards share VID/PID, so a model-only fallback could take the Transmitter.

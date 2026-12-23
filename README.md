@@ -46,7 +46,10 @@ luna status --offline
 | Test a [verified Receiver](docs/pairing.md#supervised-sequence) on the desktop | `luna emulator start --receiver`, then `luna emulator check` in another shell |
 | Download a separate [Łódź vector basemap](docs/offline-maps.md) into an existing directory | `python3 tools/map_pack.py "$HOME/Downloads"` |
 | [Build PRs and publish signed releases from `main`](docs/installation.md#github-actions) | Configure `android-release` once; push to `main` for an update |
-| Prepare [signed release files and an installation QR](docs/installation.md#private-android-releases) locally without uploading | `luna deploy --repo OWNER/luna-tracker` |
+| Create a local [release key](docs/installation.md#private-android-releases) for a new app only | `luna setup signing` |
+| Prepare the signed APK, checksum and installation QR locally without uploading | `luna deploy` |
+| [Install the local release on a USB phone](docs/installation.md#install-on-a-phone-over-usb) and open it | `luna install` |
+| Generate only the installation QR from the GitHub origin, with no signing or network access | `luna qr` |
 | Select sockets and generate [USB configuration](docs/installation.md#identify-the-sockets) | `luna devices`, then `luna setup usb` |
 | Check access without opening the ports | `luna ports` |
 | Read firmware and settings from both radios | `luna status` |

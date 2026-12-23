@@ -56,22 +56,25 @@ The app opens on **Mapa** (Map). Import a [separate regional map](offline-maps.m
 
 For live data first finish [supervised pairing](pairing.md#supervised-sequence) and close other serial clients. Attach antennas before applying power. In **Łączność** (Connection) choose **Połącz przez USB** (Connect via USB). Allow notifications for packet count and radio timing under lock. Grant USB access to the physical Receiver. A foreground service checks one XIAO, the [Meshtastic startup response](meshtastic-protocol.md), Receiver role, private primary and unique external favorite. Confirm the sender locally and select the verified regular report interval (60 s for `walk`, 120 s for `trail`, 300 s for `eco`). This only sets warning thresholds. **Rozłącz** (Disconnect) ends the session. A new USB connection requires a fresh confirmation. See the [field checks](field-test.md) before relying on tracking.
 
+### Install on a phone over USB
+
+Use the signed APK from `luna deploy` without GitHub. Connect just one unlocked phone to the Setup Station with a USB data cable, enable USB debugging in Android developer options and authorize only your own computer. From a fresh `nix develop` in the project root, run `luna install`. It checks the release signature, package, launcher and local checksum before calling ADB. Confirm the displayed model with `INSTALL`. The command installs or updates `pl.lunatracker.app` and opens the app. It does not rebuild, uninstall, clear data or request a downgrade. Do not remove an existing installation to fix a signing mismatch.
+
+Alternatively, copy **only** `android/build/delivery/luna.apk` to the phone's Downloads folder using USB file transfer and open it in the file manager. This does not require ADB. Follow the Android installer prompts and device policies. Do not transfer the signing key.
+
+After installation, turn off USB debugging when no longer needed. Disconnect the computer. With no board attached, tapping **Connect via USB** should report a missing board or USB host. With antennas in place, attach just the Receiver directly via USB OTG and connect again. A factory `CLIENT` should be rejected, not presented as a verified Receiver. See the [native checklist](field-test.md#6-repeat-with-the-native-luna-client).
+
 ## Private Android releases
 
 Use the same **private** `luna-tracker` repository for source and GitHub Releases. Anyone who can download the APK through GitHub can also read the source. For an organization repository, grant testers **Read** access and check inherited access. A personal repository collaborator also has write access. The phone needs no running Setup Station. Use [GitHub Actions](#github-actions) for automatic releases or the manual steps below. Both paths must use the same release key.
 
-1. Choose a stable signing key. **For a new app only**, if no release key exists, generate one outside the checkout and back it up securely offline. Never replace a lost key to try to update an installed app. Enter passwords only at prompts.
+1. **For a new app only:** from a fresh `nix develop` shell in the project root, run `luna setup signing`. Confirm `CREATE` only if you have no existing signing key for this app. Enter a strong unique password twice at the hidden `keytool` prompts. The command creates `${XDG_DATA_HOME:-$HOME/.local/share}/luna-tracker/release.p12` (PKCS12, RSA 3072, alias `luna`, owner-only permissions) without overwriting existing files. Back up this key securely offline and store the password separately. This is not your SSH key. For an existing app, restore its original key instead.
 
-   ```sh
-   keydir="${XDG_DATA_HOME:-$HOME/.local/share}/luna-tracker"
-   mkdir -p -m 700 "$keydir"
-   (umask 077; test ! -e "$keydir/release.p12" && keytool -genkeypair -storetype PKCS12 \
-     -keystore "$keydir/release.p12" -alias luna -keyalg RSA -keysize 3072 -validity 10000)
-   ```
-
-2. **Manual releases only:** increment `versionCode` above the last installed release and update `versionName` in `android/app/build.gradle.kts`. Do not mix manual and automatic version counters. From the project root, run `luna deploy --repo OWNER/luna-tracker` with the GitHub account or organization name in place of `OWNER`. Use `--keystore PATH` for an existing key with alias `luna`. This builds the release, prompts for signing locally and generates `luna.apk`, `luna.apk.sha256` and `install.png` under `android/build/delivery/`. It does **not** check repository visibility, upload, create a tag or invite anyone.
+2. **Manual releases only:** increment `versionCode` above the last installed release and update `versionName` in `android/app/build.gradle.kts`. Do not mix manual and automatic version counters. Run `luna deploy` (or `luna deploy --offline` with a populated Gradle cache) and enter the key password only at the signing prompt. Use `--keystore PATH` for an existing private key file with alias `luna` outside the checkout. This builds the release, prompts for signing locally and generates `luna.apk`, `luna.apk.sha256` and `install.png` under `android/build/delivery/`. It does **not** check repository visibility, upload, create a tag or invite anyone.
 3. In the same `luna-tracker` repository, attach `luna.apk` and its checksum to a new **published full release marked Latest**. Keep the APK filename constant. Drafts and prereleases do not work for this link. The [QR target](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) is `https://github.com/OWNER/luna-tracker/releases/latest/download/luna.apk`. It contains no token, invitation or radio data.
 4. Test with an invited account and a signed-out browser before printing. Accept the invitation and sign in to GitHub in the phone browser first; if a scanner opens an isolated browser, reopen the link in the signed-in one. Open the download and confirm the Android installer. If needed, allow installs for this source only, then revoke the permission. Follow any device-specific restrictions. Revoking repository access cannot recall files already downloaded.
+
+To prepare the QR alone, run `luna qr`. This writes `android/build/delivery/install.png` without using the SDK, signing key or network. Both `luna qr` and `luna deploy` derive the GitHub repository from the local SSH or HTTPS `origin`. Use `--repo OWNER/luna-tracker` if the origin uses a custom SSH alias. Check the target before sharing: a valid QR does not mean the APK has been published.
 
 ### GitHub Actions
 
@@ -106,8 +109,23 @@ Use the same **private** `luna-tracker` repository for source and GitHub Release
 Optional on an x86-64 Linux desktop with KVM. Run `luna setup emulator` after `luna setup android`. Review the SDK terms before the first download. This installs the Android Emulator and Android 16 AOSP x86-64 image separately and creates `Luna_API_36` under the Luna state directory. Repeated setup does not wipe user data. `luna status emulator --offline` checks files only. `luna status emulator` also checks the display, KVM and optional raw USB access, without opening serial ports.
 
 - Build with `luna apk`. `luna emulator start` opens the virtual phone without USB. After Android boots, run `luna emulator install` in another development shell. It verifies the local debug APK, requires the running `Luna_API_36` on `emulator-5560`, installs with `-r` and opens the app. It does not wipe the guest, grant permissions or fall back to a physical phone. Test navigation and [map import](offline-maps.md) even before pairing.
+- On a host without a desktop session, use `luna emulator start --headless`. This requires KVM but not Wayland, X11 or audio. The default headless renderer is SwiftShader; `--host-gpu` explicitly requests host rendering with access to the DRM render node. Node access does not prove that the graphics driver or guest works. `luna status emulator` treats the display and render node as optional. ADB operations still target `emulator-5560` and check `Luna_API_36` before installing or querying the guest. `--headless` does not grant USB access or skip confirmation.
 - To test real hardware, close the emulator and other serial clients. Verify the [socket assignments](#identify-the-sockets) and antennas. Run `luna emulator start --receiver` and confirm only if the Receiver is in the labeled socket. Handoff may reset the board and temporarily detach its Linux serial driver. The existing serial rules alone do not grant raw USB access. Do not run the emulator as root or grant access to all devices with this VID/PID.
 - After boot, run `luna emulator check` in another development shell. It checks the named AVD, Android USB host feature and the count of matching devices. This is not proof of USB permission, the board role, RF or GPS. Only after the check passes, run `luna emulator install` and connect from the app. Direct passthrough is experimental; if unavailable use a physical OTG phone. Phone GPS is deliberately disabled in the emulator. No simulated positions are used.
+
+### Isolated USB host image (experimental)
+
+The pinned Android 16 AOSP phone kernel supports xHCI, but its stock framework does not start `UsbHostManager`. To enable it in an independent development AVD, close the stock guest and run the following from the repository root in `nix develop`, after `luna setup emulator`:
+
+```sh
+bash tools/usb_host_avd.sh  # once; requires several GiB of temporary disk space
+export XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}/luna-tracker/usb-host/state"
+luna emulator start --headless  # no USB; expect USB host: yes, zero XIAO devices
+```
+
+The [builder](../tools/usb_host_avd.sh) only accepts the tested system image. It adds the Android USB host feature declaration to the dynamic vendor partition in a **copy**, rebuilds its verity tree and signs the development image with a disposable key. It neither edits the SDK nor uses the APK signing key. Keep the image local. Exit the shell to return to the stock AVD. Use the `export` once in each new development shell for this guest. Both guests use the same ADB port; run only one at a time.
+
+The framework check without a Receiver is expected to return a nonzero exit code. This image supplies no device or location data. Use the same supervised `--receiver` procedure above for physical testing, never while the Setup Station is using either radio for pairing.
 
 ## Identify the sockets
 
@@ -177,6 +195,6 @@ luna inspect
 
 - **No devices:** check data cables, normal firmware mode, CDC ACM support and host USB passthrough.
 - **No `ID_PATH`:** run on the host with udev available. The generator refuses an unknown or duplicate socket.
-- **Missing alias or denied access:** check group membership, reconnect to the original socket and review the [recovery guide](pairing.md#failure-and-recovery). Do not relax permissions on all serial devices.
+- **Missing alias or denied access:** check group membership, reconnect to the original socket and review the [recovery guide](pairing.md#failure-and-recovery). Do not relax permissions on all serial devices. A service with a private `/dev` may provide a filtered `/dev/luna-ports/` directory with `tracker` and `receiver` device links that update on reconnect. When the directory exists, `luna` uses it instead of potentially stale per-device binds. Raw USB passthrough separately needs the current Receiver bus/address inside the service, not a bind of the entire host USB tree.
 
 [← Documentation](../README.md#documentation) · [Next: supervised pairing →](pairing.md#supervised-sequence)

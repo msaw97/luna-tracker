@@ -68,6 +68,23 @@ class AndroidSetupTests(unittest.TestCase):
         self.build.assert_not_called()
         self.assertFalse(self.home.parent.exists())
 
+    def test_install_qr_needs_no_android_and_signing_needs_android(self):
+        with patch.dict(os.environ, LUNA_CHECKOUT='/checkout'), patch('station.Path.is_file', return_value=True):
+            self.build.return_value.returncode = 0
+            self.assertEqual(run_cli('qr')[0], 0)
+            self.assertEqual(self.build.call_args.args[0][-2:], ['delivery.py', 'qr'])
+            with patch('station.android_status', return_value={'ready': False}):
+                self.assertEqual(run_cli('setup', 'signing')[0], 2)
+                self.build.assert_called_once()
+            with patch('station.android_status', return_value={'ready': True}):
+                self.assertEqual(run_cli('setup', 'signing', '--format', 'rules')[0], 2)
+                self.assertEqual(run_cli('setup', 'signing')[0], 0)
+                self.assertEqual(self.build.call_args.args[0][-2:], ['delivery.py', 'signing'])
+                self.assertEqual(run_cli('deploy', '--offline')[0], 0)
+                self.assertEqual(self.build.call_args.args[0][-3:], ['delivery.py', 'deploy', '--offline'])
+                self.assertEqual(run_cli('install')[0], 0)
+                self.assertEqual(self.build.call_args.args[0][-2:], ['delivery.py', 'install'])
+
     def test_setup_will_not_replace_an_unrelated_link(self):
         self.home.parent.mkdir()
         self.home.symlink_to('other-sdk')
@@ -199,6 +216,40 @@ class EmulatorTests(unittest.TestCase):
         self.usb.assert_not_called()
         self.assertNotIn('-usb-passthrough', self.run.call_args.args[0])
         self.assertNotIn('-wipe-data', self.run.call_args.args[0])
+
+    def test_headless_kvm_and_software_rendering_without_a_desktop(self):
+        self.image()
+        self.avd()
+        host = {'kvm': True, 'display': False, 'render_node': False}
+        with patch('station.host_checks', return_value=host):
+            self.assertEqual(run_cli('emulator', 'start')[0], 2)
+            self.assertEqual(run_cli('emulator', 'start', '--headless', '--host-gpu')[0], 2)
+            self.run.assert_not_called()
+            self.assertEqual(run_cli('emulator', 'start', '--headless')[0], 0)
+            command = self.run.call_args.args[0]
+            for option in ('-no-window', '-no-audio', '-no-metrics', 'swiftshader'):
+                self.assertIn(option, command)
+            self.assertNotIn('-usb-passthrough', command)
+            host['render_node'] = True
+            self.assertEqual(run_cli('emulator', 'start', '--headless', '--host-gpu')[0], 0)
+            self.assertEqual(self.run.call_args.args[0][-2:], ['-gpu', 'host'])
+            host['kvm'] = False
+            self.assertEqual(run_cli('emulator', 'start', '--headless')[0], 2)
+        self.usb.assert_not_called()
+
+    def test_headless_status_and_receiver_confirmation_are_independent(self):
+        self.image()
+        self.avd()
+        host = {'kvm': True, 'display': False, 'render_node': False}
+        with patch('station.host_checks', return_value=host):
+            code, out, _ = run_cli('status', 'emulator', '--json')
+            self.assertEqual(code, 0)
+            self.assertTrue(json.loads(out)['emulator']['ready'])
+            self.usb.reset_mock()
+            with patch('station.sys.stdin.isatty', return_value=False):
+                self.assertEqual(run_cli('emulator', 'start', '--headless', '--receiver')[0], 2)
+            self.usb.assert_not_called()
+            self.run.assert_not_called()
 
     def test_handoff_requires_explicit_confirmation_and_stable_selector(self):
         self.image()
