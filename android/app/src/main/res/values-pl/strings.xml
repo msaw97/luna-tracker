@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Luna Tracker</string>
+    <string name="section">SPRZĘT  /  USB</string>
+    <string name="title">Odbiornik</string>
+    <string name="missing_host">Brak obsługi USB host</string>
+    <string name="missing_host_hint">Android nie zgłasza obsługi USB host. Sprawdź połączenie na telefonie z obsługą OTG.</string>
+    <string name="disconnected">Nie wykryto płytki</string>
+    <string name="disconnected_hint">Podłącz tylko odbiornik kablem USB do transmisji danych. Przed podaniem zasilania zamontuj antenę LoRa.</string>
+    <string name="detected">Wykryto jedną płytkę XIAO</string>
+    <string name="detected_hint">Android widzi zgodną płytkę. Obie mają ten sam identyfikator USB, więc nie wiadomo jeszcze, czy to odbiornik.</string>
+    <string name="ambiguous">Wykryto kilka płytek</string>
+    <string name="ambiguous_hint">Odłącz nadajnik. Pozostaw przy telefonie tylko odbiornik.</string>
+    <string name="refresh">Sprawdź USB ponownie</string>
+    <string name="scope">Tylko diagnostyka USB. Ta wersja nie otwiera portu szeregowego, nie konfiguruje radia i nie odczytuje pozycji GPS.</string>
+    <string name="build">Luna Tracker · %1$s (%2$d)</string>
+</resources>

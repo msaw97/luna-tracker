@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Luna Tracker</string>
+    <string name="section">EQUIPMENT  /  USB</string>
+    <string name="title">Receiver</string>
+    <string name="missing_host">USB host not advertised</string>
+    <string name="missing_host_hint">This Android system does not report USB host support. Check with an OTG-capable phone.</string>
+    <string name="disconnected">No board detected</string>
+    <string name="disconnected_hint">Connect just the Receiver with a USB data cable. Fit its LoRa antenna before connecting power.</string>
+    <string name="detected">One XIAO detected</string>
+    <string name="detected_hint">Android sees a compatible board. Both boards share the same USB ID, so the Receiver role is not confirmed.</string>
+    <string name="ambiguous">Several boards detected</string>
+    <string name="ambiguous_hint">Disconnect the Transmitter. Leave only the Receiver connected to the phone.</string>
+    <string name="refresh">Check USB again</string>
+    <string name="scope">USB diagnostics only. This build does not open the serial port, configure radios or read GPS positions.</string>
+    <string name="build">Luna Tracker · %1$s (%2$d)</string>
+</resources>

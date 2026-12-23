@@ -8,6 +8,10 @@ __pycache__/
 local.properties
 *.jks
 *.keystore
+*.p12
+*.apk
+*.idsig
+.kotlin/
 *.pmtiles
 *.osm.pbf
 *.gpx

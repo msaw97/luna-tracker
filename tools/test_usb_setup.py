@@ -1,6 +1,7 @@
 """Linux discovery and setup: no serial, elevated permissions or real hardware."""
 
 import json
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -51,11 +52,59 @@ class UsbSetupTests(unittest.TestCase):
         self.assertEqual(json.loads(out), DEVICES[::-1])
         self.assertNotIn('never disclose', out + err)
 
+    def test_emulator_receiver_requires_specific_socket_model_and_raw_access(self):
+        tracker = device('ttyACM5', 50, TX)
+        receiver = device('ttyACM2', 53, RX)
+        tracker.find_parent().device_number = 101
+        usb = receiver.find_parent()
+        usb.device_number = 102
+        topology = {'devpath': '2.3', 'busnum': '1', 'devnum': '9'}
+
+        class Attributes(dict):
+            asstring = staticmethod(topology.__getitem__)
+
+        usb.attributes = Attributes(usb.attributes)
+        devices = {'/dev/luna-tracker': 50, '/dev/luna-receiver': 53, '/dev/bus/usb/001/009': 102}
+
+        def lookup(path):
+            return SimpleNamespace(st_mode=stat.S_IFCHR, st_rdev=devices[path])
+
+        def tty(_, kind, number):
+            self.assertEqual(kind, 'char')
+            return {50: tracker, 53: receiver}[number]
+
+        with patch('usb_setup.os.stat', side_effect=lookup), patch('usb_setup.os.access', return_value=True) as access, \
+                patch('usb_setup.pyudev.Devices.from_device_number', side_effect=tty):
+            self.assertEqual(usb_setup.receiver_usb(),
+                             'hostbus=1,hostport=2.3,hostaddr=9,vendorid=0x2886,productid=0x0059')
+            for values, key, wrong in ((devices, '/dev/luna-tracker', 53), (devices, '/dev/bus/usb/001/009', 103),
+                                       (topology, 'devpath', '2,hostaddr=7'), (topology, 'devnum', '0'),
+                                       (topology, 'busnum', ''), (usb.attributes, 'idProduct', b'0000')):
+                with patch.dict(values, {key: wrong}), self.assertRaises(Refuse):
+                    usb_setup.receiver_usb()
+            access.return_value = False
+            with self.assertRaisesRegex(Refuse, 'raw USB'):
+                usb_setup.receiver_usb()
+
+    def test_first_run_needs_no_boards_and_preserves_existing_aliases(self):
+        assigned = [dict(d, aliases=[role]) for d, role in zip(DEVICES, ('tracker', 'receiver'))]
+        with patch('usb_setup.setup') as generate:
+            with patch('usb_setup.discover', return_value=[]), patch('station.port_state', return_value=('missing', None)):
+                code, out, _ = run_cli('setup')
+                self.assertEqual(code, 0)
+                self.assertIn('luna setup usb', out)
+            with patch('usb_setup.discover', return_value=assigned), patch('station.port_state', side_effect=[('ready', 1), ('ready', 2)]):
+                code, out, _ = run_cli('setup')
+                self.assertEqual(code, 0)
+                self.assertIn('USB aliases ready', out)
+            generate.assert_not_called()
+
     def test_setup_follows_explicit_selection_not_enumeration(self):
         with patch('usb_setup.discover', return_value=DEVICES):
             code, rules, _ = run_cli('setup', *SELECT)
             self.assertEqual(code, 0)
             self.assertEqual(rules, usb_setup.render(TX, RX))
+            self.assertEqual(run_cli('setup', 'usb', *SELECT), (0, rules, ''))
             self.assertEqual(rules.count('MODE:="0660"'), 2)
             self.assertEqual(rules.count('GROUP:="luna"'), 2)
             self.assertTrue(any(TX in s and 'luna-tracker' in s for s in rules.splitlines()))

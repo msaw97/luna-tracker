@@ -2,7 +2,7 @@
 
 Luna Tracker is designed to help find Luna outside mobile coverage, without a SIM, account or internet connection. A **Transmitter** on Luna’s harness sends GPS positions over LoRa to a **Receiver**. An **Android phone** with USB host support (OTG) powers the Receiver and displays the last known position. The **Setup Station** is a computer used to pair the radios before a walk.
 
-**Status: prototype.** The repository contains a Polish browser simulator and Python tools for Meshtastic radios. A 310 s USB observation confirmed [two independent GPS fixes](docs/field-test.md#recorded-observations) on the Transmitter. Pairing has been tested with simulated devices only. There is no native APK yet, and field range, runtime and locked-screen USB operation remain unverified.
+**Status: prototype.** The repository contains a Polish browser simulator and Python tools for Meshtastic radios. A 310 s USB observation confirmed [two independent GPS fixes](docs/field-test.md#recorded-observations) on the Transmitter. Pairing has been tested with simulated devices only. The [native Android APK](docs/installation.md#android-apk) checks USB host support and counts compatible boards only. Live tracking, field range, runtime and locked-screen USB operation remain unverified.
 
 ## Documentation
 
@@ -13,7 +13,7 @@ Luna Tracker is designed to help find Luna outside mobile coverage, without a SI
 | Connect and configure the radios | [Setup Station CLI](docs/pairing.md) | [Inspect one board](docs/pairing.md#inspect-one-board-on-linux) · [Pair two boards](docs/pairing.md#supervised-sequence) · [Monitor GPS and RF](docs/pairing.md#live-observation) · [Export the hardware card](docs/pairing.md#offline-hardware-card) |
 | Integrate and test the kit | [Evidence and field tests](docs/field-test.md) | [Recorded observations](docs/field-test.md#recorded-observations) · [End-to-end checklist](docs/field-test.md#field-checklist) · [Range and endurance](docs/field-test.md#5-measure-range-and-endurance) |
 | Understand update rates and radio limits | [Meshtastic firmware notes](docs/radio-evidence.md) | [Adaptive Reporting](docs/radio-evidence.md#adaptive-reporting) · [Airtime budget](docs/radio-evidence.md#airtime-budget) |
-| Develop the Android app | [Android design and roadmap](docs/plan.md) | [Walking experience](docs/plan.md#walking-experience) · [Offline maps](docs/plan.md#offline-maps) · [Milestones](docs/plan.md#milestones) |
+| Develop the Android app | [Android design and roadmap](docs/plan.md) | [Walking experience](docs/plan.md#walking-experience) · [Offline maps](docs/plan.md#offline-maps) · [Milestones](docs/plan.md#milestones) · [Android tools](docs/installation.md#android-tools) · [Local builds](docs/plan.md#delivery) |
 
 ## Try the simulator
 
@@ -23,19 +23,30 @@ Download or open the local copy of [docs/luna-lab.html](docs/luna-lab.html) in a
 - Choose **Symulacja → Nieaktualna pozycja GPS**, then open **Mapa → Łączność**. Compare the age of the GPS position with the time since the last radio packet. **Szukaj** points to the last known position, even when it is old.
 - **Sprzęt:** inspect example hardware and firmware data. The Setup Station can replace these examples with a verified snapshot; the walk remains simulated.
 
-## Run the tools without hardware
+## Quick start
 
-Use [Nix with flakes enabled](docs/installation.md#nix-environment) on x86-64 or ARM64 Linux. NixOS is not required. Run from a complete checkout. The first run may download dependencies. These commands do not open serial ports:
+From the repository root on x86-64 or ARM64 Linux, start with [Nix and flakes](docs/installation.md#nix-environment). No GitHub account, phone or radios are required.
 
 ```sh
-nix flake check
-nix run . -- status --offline
-nix run . -- profiles
-nix run . -- preview --profile walk
+nix develop
+luna setup
+luna status --offline
 ```
 
-`preview` prints a **requested** [Setup Station profile](docs/pairing.md#setup-station-profiles), not device readback. The CLI profiles are separate from the simulator’s tracking modes.
+`nix develop` provides the CLI and its dependencies. `luna setup` checks the local environment and USB aliases. With two unassigned boards it guides you through socket selection. It does not open serial ports, install USB rules or pair radios.
 
-For repeated use, run `nix develop` and call `luna` directly. Start with `luna devices` and [configure local USB access](docs/installation.md#identify-the-sockets). The [flake](flake.nix) provides the CLI, Python, Meshtastic, pyudev and picocom, not the Android SDK. For a working tree with new untracked sources, use `nix develop path:.` instead.
+| Task | Command |
+|---|---|
+| Prepare [Android tools](docs/installation.md#android-tools) on x86-64 Linux, once | `luna setup android` |
+| Check the Android tools without a phone | `luna status android` |
+| Prepare the optional [Android emulator](docs/installation.md#android-emulator) | `luna setup emulator` then `luna status emulator` |
+| Open the virtual phone without taking over USB | `luna emulator start` |
+| Build and verify the [Android diagnostic app](docs/installation.md#android-apk) locally | `luna apk` |
+| Prepare [signed release files and an installation QR](docs/installation.md#private-android-releases) without uploading | `luna deploy --repo OWNER/REPO` |
+| Select sockets and generate [USB configuration](docs/installation.md#identify-the-sockets) | `luna devices`, then `luna setup usb` |
+| Check access without opening the ports | `luna ports` |
+| Read firmware and settings from both radios | `luna status` |
+| Preview [requested settings](docs/pairing.md#setup-station-profiles) without hardware | `luna profiles`, then `luna preview --profile walk` |
+| Run the local test suite | `nix flake check` |
 
 **Before connecting hardware**, read the [Setup Station checklist](docs/pairing.md#before-usb). Keep private backups, raw device exports, keys and real tracks outside the repository and the Nix store.

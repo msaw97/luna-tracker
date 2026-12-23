@@ -1,4 +1,4 @@
-"""Luna Setup Station — inspect, commission and observe a pair of Meshtastic radios."""
+"""Luna Tracker — local setup, Android tools and supervised Meshtastic diagnostics."""
 
 import argparse
 import json
@@ -6,6 +6,7 @@ import logging
 import os
 import platform
 import stat
+import subprocess
 import sys
 from contextlib import redirect_stderr, redirect_stdout
 from importlib.metadata import version
@@ -30,15 +31,19 @@ PAIR_COMMANDS = {
 def parser():
     cli = argparse.ArgumentParser(prog='luna', description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog='Start:  luna status --offline  →  luna devices  →  luna setup\n'
-               'Ready:  luna ports  →  luna status  →  luna inspect\n'
-               'Bench:  luna watch tracker --seconds 300\n'
+        epilog='Start:    nix develop  →  luna setup  →  luna status --offline\n'
+               'Android:  luna setup android  →  luna status android\n'
+               'Emulator: luna setup emulator  →  luna status emulator  →  luna emulator start\n'
+               'Radios:   luna ports  →  luna status  →  luna inspect\n'
                'Writes require an interactive terminal. See docs/pairing.md before proceeding.')
     cmds = cli.add_subparsers(dest='command', title='commands', metavar='COMMAND')
     descriptions = {
-        'status': 'check the environment and read one or both boards (--offline skips USB)',
+        'status': 'check Android tools or read one or both boards (--offline skips USB)',
         'devices': 'list supported USB sockets and current aliases without opening ports',
-        'setup': 'generate USB rules or a NixOS configuration; never install or write radios',
+        'setup': 'check local setup, generate USB configuration or prepare Android tools',
+        'emulator': 'launch the Luna Android virtual device or check its USB host support',
+        'apk': 'build and verify the signed Android debug APK in this checkout',
+        'deploy': 'prepare signed APK and QR for GitHub Releases locally; no upload',
         'ports': 'check both USB paths and permissions without opening a port',
         'watch': 'observe local GNSS or received LoRa reports; no radio requests',
         'profiles': 'compare built-in profiles offline',
@@ -47,15 +52,31 @@ def parser():
     }
     for name, description in descriptions.items():
         sub = cmds.add_parser(name, help=description, description=description, allow_abbrev=False)
+        if name in ('apk', 'deploy'):
+            sub.add_argument('--offline', action='store_true', help='use the Gradle cache for the build')
+            if name == 'deploy':
+                sub.add_argument('--repo', required=True, metavar='OWNER/REPO', help='GitHub release repository for the QR')
+                sub.add_argument('--keystore', type=Path, help='local release keystore outside this checkout (alias luna)')
+            continue
+        if name == 'emulator':
+            actions = sub.add_subparsers(dest='action', required=True)
+            start = actions.add_parser('start', allow_abbrev=False, help='start a local Android window without USB by default')
+            start.add_argument('--receiver', action='store_true', help='pass through only the verified Receiver socket')
+            actions.add_parser('check', help='check the running Luna guest over ADB, not a physical phone')
+            continue
         if name == 'setup':
-            sub.add_argument('--tracker', metavar='PORT', help='verified Transmitter port from luna devices')
-            sub.add_argument('--receiver', metavar='PORT', help='verified Receiver port from luna devices')
-            sub.add_argument('--group', default='luna', help='system group for both ports (default: luna)')
-            sub.add_argument('--format', choices=('rules', 'nixos'), default='rules')
-            sub.add_argument('--output', type=Path, metavar='FILE', help='create a new file instead of printing')
+            sub.add_argument('target', nargs='?', choices=('usb', 'android', 'emulator'),
+                             help='usb: select sockets; android: JDK, SDK and ADB; emulator: optional API 36 virtual phone')
+            usb = sub.add_argument_group('USB configuration only')
+            usb.add_argument('--tracker', metavar='PORT', help='verified Transmitter port from luna devices')
+            usb.add_argument('--receiver', metavar='PORT', help='verified Receiver port from luna devices')
+            usb.add_argument('--group', help='system group for both ports (default: luna)')
+            usb.add_argument('--format', choices=('rules', 'nixos'), help='default: rules')
+            usb.add_argument('--output', type=Path, metavar='FILE', help='create a new file instead of printing')
             continue
         if name == 'status':
-            sub.add_argument('role', choices=(*pair.ROLES, 'both'), nargs='?', default='both')
+            sub.add_argument('role', choices=(*pair.ROLES, 'both', 'android', 'emulator'), nargs='?', default='both',
+                             help='default: both radios; android and emulator do not open serial ports')
             sub.add_argument('--offline', action='store_true', help='check dependencies and assets only; no USB')
         if name == 'watch':
             sub.add_argument('role', choices=pair.ROLES, help='tracker: USB GPS publications; receiver: private peer RF')
@@ -163,6 +184,195 @@ def observe(args, path, profile):
     return 0
 
 
+def android_home():
+    state = os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state'
+    return Path(state) / 'luna-tracker' / 'android'
+
+
+def android_status():
+    """Check only Luna's local toolchain. Never start the ADB server or probe a phone."""
+    home = android_home()
+    tools = {
+        'JDK 17': (home / 'jdk/bin/java', home / 'jdk/bin/javac'),
+        'ADB': (home / 'sdk/platform-tools/adb',),
+        'Build Tools 36.0.0': (home / 'sdk/build-tools/36.0.0/aapt2',),
+    }
+    missing = [name for name, paths in tools.items()
+               if not all(path.is_file() and os.access(path, os.X_OK) for path in paths)]
+    if not (home / 'sdk/platforms/android-36/android.jar').is_file():
+        missing.append('SDK 36')
+    supported = sys.platform == 'linux' and platform.machine() == 'x86_64'
+    return {'supported': supported, 'ready': supported and not missing, 'missing': missing}
+
+
+def print_android(info):
+    if not info['supported']:
+        print('ANDROID   optional  ·  requires x86_64-linux')
+    elif info['ready']:
+        print('ANDROID   ready  ·  JDK 17  ·  SDK 36  ·  Build Tools 36.0.0  ·  ADB')
+    else:
+        print(f"ANDROID   optional  ·  missing {', '.join(info['missing'])}  ·  luna setup android")
+
+
+def setup_android():
+    info = android_status()
+    require(info['supported'], 'Android development requires x86_64-linux. The radio CLI also supports aarch64-linux.')
+    if info['ready']:
+        print_android(info)
+        return 0
+    if not build_android_package('android', 'JDK 17, Android SDK 36, Build Tools 36.0.0 and ADB'):
+        return 1
+    info = android_status()
+    print_android(info)
+    return 0 if info['ready'] else 1
+
+
+def build_android_package(target, description):
+    flake = os.environ.get('LUNA_FLAKE')
+    require(flake, 'Run nix develop in the Luna Tracker checkout first.')
+    home = android_home().with_name(target)
+    if home.is_symlink():
+        require(target == 'android' and home.readlink().match('/nix/store/*-luna-android'),
+                f'Refusing to replace an existing {target} link.')
+    else:
+        require(not home.exists(), f'The {target} output path already exists and is not a Nix link.')
+    require(sys.stdin.isatty(), f'Run luna setup {target} interactively to review the Android SDK license.')
+    print(f'Nix will download {description} for local use.')
+    print('Review the Android SDK License Agreement: https://developer.android.com/studio/terms')
+    try:
+        consent = input('Type ACCEPT to agree and continue, or press Enter to cancel: ')
+    except EOFError:
+        consent = ''
+    require(consent == 'ACCEPT', 'Cancelled. No Android tools installed.')
+    try:
+        home.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(['nix', 'build', '--impure', '--no-write-lock-file', '--out-link', str(home),
+                        f'path:{flake}#luna-{target}'], check=True,
+                       env={**os.environ, 'NIXPKGS_ACCEPT_ANDROID_SDK_LICENSE': '1'})
+    except (OSError, subprocess.CalledProcessError):
+        print(f'Could not prepare {target}. Check the Nix error above and retry.', file=sys.stderr)
+        return False
+    return True
+
+
+AVD = 'Luna_API_36'
+IMAGE = 'system-images;android-36;default;x86_64'
+CONSOLE = '5560'
+
+
+def emulator_env():
+    root = android_home().parent
+    sdk = str(root / 'emulator/libexec/android-sdk')
+    return {**os.environ, 'JAVA_HOME': str(root / 'android/jdk'), 'ANDROID_HOME': sdk, 'ANDROID_SDK_ROOT': sdk,
+            'ANDROID_AVD_HOME': str(root / 'avd')}
+
+
+def emulator_files(env):
+    sdk = Path(env['ANDROID_HOME'])
+    avds = Path(env['ANDROID_AVD_HOME'])
+    image = sdk.joinpath(*IMAGE.split(';'))
+    tools = os.access(sdk / 'emulator/emulator', os.X_OK) and all(
+        (image / name).is_file() for name in ('system.img', 'ramdisk.img', 'kernel-ranchu'))
+    folder = avds / f'{AVD}.avd'
+    index = avds / f'{AVD}.ini'
+    config = folder / 'config.ini'
+    avd = (index.is_file() and config.is_file() and f'path={folder}' in index.read_text().splitlines()
+           and f'image.sysdir.1={IMAGE.replace(";", "/")}/' in config.read_text().splitlines())
+    return {'android': android_status()['ready'], 'image': tools, 'avd': avd}
+
+
+def setup_emulator():
+    env = emulator_env()
+    files = emulator_files(env)
+    require(files['android'], 'Prepare the x86_64 Android toolchain first: luna setup android.')
+    if not files['image']:
+        if not build_android_package('emulator', 'Android Emulator and the Android 16 AOSP x86_64 image'):
+            return 1
+        require(emulator_files(env)['image'], 'Emulator or system image missing after the Nix build.')
+    if not files['avd']:
+        avds = Path(env['ANDROID_AVD_HOME'])
+        avds.mkdir(mode=0o700, exist_ok=True)
+        folder = avds / f'{AVD}.avd'
+        require(not os.path.lexists(folder) and not os.path.lexists(avds / f'{AVD}.ini'),
+                f'Existing {AVD} configuration is incomplete or different. Inspect {avds}; not overwriting it.')
+        manager = android_home().with_name('emulator') / 'bin/avdmanager'
+        result = subprocess.run([manager, 'create', 'avd', '-n', AVD, '-k', IMAGE, '-d', 'pixel_8', '-p', folder],
+                                input='no\n', text=True, env=env, check=False)
+        require(result.returncode == 0 and emulator_files(env)['avd'], 'Could not create the Luna virtual device.')
+    print(f'EMULATOR  {AVD} prepared  ·  check host access with luna status emulator')
+    return 0
+
+
+def host_checks(env):
+    display = bool(env.get('DISPLAY') or env.get('WAYLAND_DISPLAY'))
+    kvm = os.access('/dev/kvm', os.R_OK | os.W_OK)
+    if kvm:
+        result = subprocess.run([Path(env['ANDROID_HOME']) / 'emulator/emulator', '-accel-check'],
+                                env=env, text=True, capture_output=True, timeout=15, check=False)
+        kvm = result.returncode == 0 and 'accel:\n0\n' in result.stdout
+    return {'display': display, 'kvm': kvm}
+
+
+def emulator_status(offline, as_json):
+    env = emulator_env()
+    checks = emulator_files(env)
+    if not offline and all(checks.values()):
+        checks.update(host_checks(env))
+    info = {**checks, 'ready': all(checks.values())}
+    if not offline:
+        try:
+            usb_setup.receiver_usb()
+            info['receiver'] = 'raw USB accessible (guest not checked)'
+        except Refuse as exc:
+            info['receiver'] = str(exc)
+    if as_json:
+        print(json.dumps({'emulator': info}))
+    else:
+        print(f'EMULATOR  {AVD}  ·  ' + '  ·  '.join(f'{name}: {"OK" if ok else "missing"}' for name, ok in checks.items()))
+        if 'receiver' in info:
+            print('RECEIVER  ' + info['receiver'])
+        if not info['ready']:
+            print('Check the desktop session and /dev/kvm.' if 'kvm' in checks else 'Run luna setup android and luna setup emulator.')
+    return 0 if info['ready'] else 1
+
+
+def start_emulator(receiver):
+    env = emulator_env()
+    require(all(emulator_files(env).values()), 'Run luna setup android and luna setup emulator first.')
+    require(all(host_checks(env).values()), 'Use a desktop terminal with KVM access. Run luna status emulator.')
+    command = [Path(env['ANDROID_HOME']) / 'emulator/emulator', '-avd', AVD, '-port', CONSOLE,
+               '-no-snapshot', '-accel', 'on']
+    if receiver:
+        selector = usb_setup.receiver_usb()
+        require(sys.stdin.isatty(), 'Confirm the Receiver socket in an interactive terminal.')
+        print('Close serial clients. USB handoff can reset the board. Aliases identify sockets, not roles.')
+        require(input('Type RECEIVER if /dev/luna-receiver is the physical Receiver: ') == 'RECEIVER', 'USB cancelled.')
+        require(usb_setup.receiver_usb() == selector, 'Receiver changed while confirming. Check the sockets.')
+        command.extend(['-usb-passthrough', selector])
+    return subprocess.run(command, env=env, check=False).returncode
+
+
+def check_emulator():
+    """Never implicitly select a phone, print ADB device lists or dump USB history."""
+    adb = android_home() / 'sdk/platform-tools/adb'
+    require(os.access(adb, os.X_OK), 'Run luna setup android first.')
+
+    def query(*args):
+        result = subprocess.run([adb, '-s', f'emulator-{CONSOLE}', *args], text=True, capture_output=True,
+                                timeout=10, check=False)
+        require(result.returncode == 0, 'Cannot query the Luna emulator. Start it and wait for Android to boot.')
+        return result.stdout.strip()
+
+    require(query('emu', 'avd', 'name').splitlines()[:1] == [AVD], 'Unexpected virtual device. Not querying it.')
+    require(query('shell', 'getprop', 'sys.boot_completed') == '1', 'Android is still booting. Try again shortly.')
+    host = 'feature:android.hardware.usb.host' in query('shell', 'pm', 'list', 'features').splitlines()
+    print(f'ANDROID   {AVD} booted  ·  USB host feature: {"yes" if host else "no"}')
+    model = ':'.join(usb_setup.USB_MODEL)
+    matches = sum(model in line.lower().split() for line in query('shell', 'lsusb').splitlines())
+    print(f'USB       matching XIAO devices: {matches}  ·  not proof of app permission, role or radio traffic')
+    return 0 if host and matches == 1 else 1
+
+
 def environment():
     system = f'{platform.machine()}-{sys.platform}'
     versions = {name: version(name) for name in ('meshtastic', 'pyserial', 'pyudev')}
@@ -173,27 +383,84 @@ def environment():
             'expected_firmware': pair.FIRMWARE, 'ready': ready}
 
 
+def print_environment(env):
+    state = 'ready' if env['ready'] else 'check the pinned Nix environment and assets'
+    print(f"SETUP     {env['system']}  ·  Python {env['python']}  ·  {state}")
+    print(f"  Meshtastic {env['meshtastic']}  ·  pyserial {env['pyserial']}  ·  pyudev {env['pyudev']}")
+    print(f"  Expected firmware: {env['expected_firmware']}")
+
+
+def setup(args):
+    usb_options = any(x is not None for x in (args.tracker, args.receiver, args.group, args.format, args.output))
+    if args.target in ('android', 'emulator'):
+        require(not usb_options, 'USB options do not apply to Android. Use luna setup usb.')
+        return setup_android() if args.target == 'android' else setup_emulator()
+    devices = usb_setup.discover()
+    if not args.target and not usb_options and (len(devices) < 2 or any(d['aliases'] for d in devices)):
+        # A first checkout needs no boards. Never reassign existing aliases implicitly.
+        env = environment()
+        print_environment(env)
+        print_android(android_status())
+        rows = ports(argparse.Namespace(**PORTS))
+        print_status(rows)
+        if all(row['state'] == 'ready' for row in rows.values()):
+            print('USB aliases ready. Run luna status to read both radios.')
+        elif len(devices) < 2:
+            print('For USB setup, connect both boards and run luna devices, then luna setup usb.')
+        else:
+            print('Check permissions and sockets with luna devices. Use luna setup usb to regenerate rules.')
+        return 0 if env['ready'] else 1
+    args.group = 'luna' if args.group is None else args.group
+    args.format = args.format or 'rules'
+    usb_setup.setup(args, devices)
+    return 0
+
+
 def execute(args):
     command = args.command
-    if command in ('devices', 'setup'):
+    if command == 'setup':
+        return setup(args)
+    if command in ('apk', 'deploy'):
+        require(android_status()['ready'], 'Run luna setup android first.')
+        checkout = os.environ.get('LUNA_CHECKOUT')
+        require(checkout and (Path(checkout) / 'android/delivery.py').is_file(),
+                'Run nix develop from the root of your Luna Tracker checkout first.')
+        options = ['--offline'] if args.offline else []
+        if command == 'deploy':
+            options.extend(['--repo', args.repo])
+            if args.keystore:
+                options.extend(['--keystore', str(args.keystore.absolute())])
+        return subprocess.run([sys.executable, '-IB', 'delivery.py', command, *options],
+                              cwd=Path(checkout) / 'android', check=False).returncode
+    if command == 'emulator':
+        return start_emulator(args.receiver) if args.action == 'start' else check_emulator()
+    if command == 'devices':
         devices = usb_setup.discover()
-        if command == 'setup':
-            usb_setup.setup(args, devices)
-        elif args.json:
+        if args.json:
             print(json.dumps(devices))
         else:
             usb_setup.print_devices(devices, sys.stdout)
         return 0
     if command == 'status':
+        if args.role == 'emulator':
+            require(all(getattr(args, role) == path for role, path in PORTS.items()),
+                    'Emulator diagnostics use the fixed Receiver alias, not custom serial ports.')
+            return emulator_status(args.offline, args.json)
+        android = android_status()
+        if args.role == 'android':
+            if args.json:
+                print(json.dumps({'android': android}))
+            else:
+                print_android(android)
+            return 0 if android['ready'] else 1
         env = environment()
+        summary = {'environment': env, 'android': android}
         if not args.json:
-            state = 'ready' if env['ready'] else 'check the pinned Nix environment and assets'
-            print(f"SETUP     {env['system']}  ·  Python {env['python']}  ·  {state}")
-            print(f"  Meshtastic {env['meshtastic']}  ·  pyserial {env['pyserial']}  ·  pyudev {env['pyudev']}")
-            print(f"  Expected firmware: {env['expected_firmware']}")
+            print_environment(env)
+            print_android(android)
         if args.offline or not env['ready']:
             if args.json:
-                print(json.dumps({'environment': env}))
+                print(json.dumps(summary))
             return 0 if env['ready'] else 1
     if command == 'profiles':
         if args.json:
@@ -233,7 +500,7 @@ def execute(args):
                 except (Exception, SystemExit):  # noqa: BLE001 - upstream exceptions can contain private packets
                     row['state'] = 'read failed; check cable, permissions and Meshtastic firmware'
         if args.json:
-            print(json.dumps({'environment': env, **rows} if command == 'status' else rows))
+            print(json.dumps({**summary, **rows} if command == 'status' else rows))
         else:
             print_status(rows)
             if any(row['state'] == 'missing or not bound' for row in rows.values()):
@@ -262,7 +529,12 @@ def main(argv=None):
         return 2
     except (Exception, SystemExit, KeyboardInterrupt) as exc:  # noqa: BLE001 - terminal privacy boundary
         # Never pass through a library exception; it may embed a raw packet.
-        print(f'{type(exc).__name__}: check the profile, USB ports and firmware.', file=sys.stderr)
+        if args.command == 'emulator' or getattr(args, 'target', None) == 'emulator' or getattr(args, 'role', None) == 'emulator':
+            print(f'{type(exc).__name__}: check luna status emulator and the local desktop session.', file=sys.stderr)
+        elif args.command in ('apk', 'deploy') or getattr(args, 'target', None) == 'android' or getattr(args, 'role', None) == 'android':
+            print('Android tool check or setup interrupted. Retry from nix develop.', file=sys.stderr)
+        else:
+            print(f'{type(exc).__name__}: check the profile, USB ports and firmware.', file=sys.stderr)
         if args.command in ('stage', 'arm', 'test'):
             print('If interrupted, let both boards finish saving, restart and inspect before continuing.', file=sys.stderr)
         return 130 if isinstance(exc, KeyboardInterrupt) else 1

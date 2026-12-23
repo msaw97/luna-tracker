@@ -19,7 +19,7 @@ nix develop
 
 ## Inspect one board on Linux
 
-Run `luna --help` or `luna COMMAND --help` for options. `luna status --offline` checks the runtime and packaged assets without USB. `luna devices` discovers matching boards; `luna setup` generates [host USB configuration](installation.md#identify-the-sockets), not radio settings. Use a running Meshtastic device, not a bootloader. `ports` checks the paths, permissions, USB model and distinct device numbers **without opening serial ports**. `status` opens only the requested board(s), reads the [local snapshot](../tools/probe.py) and checks compatibility. Neither changes settings or sends a mesh test.
+Run `luna --help` or `luna COMMAND --help` for options. `luna status --offline` checks the runtime and packaged assets without USB. `luna devices` discovers matching boards; `luna setup usb` generates [host USB configuration](installation.md#identify-the-sockets), not radio settings. The optional [Android tools](installation.md#android-tools) are not needed for pairing. Use a running Meshtastic device, not a bootloader. `ports` checks the paths, permissions, USB model and distinct device numbers **without opening serial ports**. `status` opens only the requested board(s), reads the [local snapshot](../tools/probe.py) and checks compatibility. Neither changes settings or sends a mesh test.
 
 ```sh
 luna ports

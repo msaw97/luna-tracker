@@ -1,5 +1,5 @@
 {
-  description = "Luna Setup Station: USB diagnostics, two-radio commissioning and tracking tests";
+  description = "Luna Tracker: local CLI, USB diagnostics and optional Android tools";
   inputs.nixpkgs.url = "https://channels.nixos.org/nixos-26.11/nixexprs.tar.xz";
 
   outputs =
@@ -18,6 +18,46 @@
           ./nix/usb/luna.rules.in
         ];
       };
+      # Optional SDK packages share one license, but only the emulator needs an OS image.
+      sdkAccepted = builtins.getEnv "NIXPKGS_ACCEPT_ANDROID_SDK_LICENSE" == "1";
+      androidPkgs = import nixpkgs {
+        system = "x86_64-linux";
+        overlays = [ ];
+        config = {
+          allowUnfree = true;
+          android_sdk.accept_license = sdkAccepted;
+        };
+      };
+      sdkArgs = {
+        platformVersions = [ "36" ];
+        buildToolsVersions = [ "36.0.0" ];
+        includeCmake = false;
+        toolsVersion = null;
+      };
+      emulatorSdk = androidPkgs.androidenv.composeAndroidPackages (
+        sdkArgs
+        // {
+          includeEmulator = true;
+          includeSystemImages = true;
+          systemImageTypes = [ "default" ];
+          abiVersions = [ "x86_64" ];
+        }
+      );
+      androidTools =
+        let
+          pkgs = androidPkgs;
+          sdk = pkgs.androidenv.composeAndroidPackages sdkArgs;
+        in
+        pkgs.runCommand "luna-android" { } ''
+          mkdir -p "$out"
+          ln -s ${pkgs.jdk17.home} "$out/jdk"
+          ln -s ${sdk.androidsdk}/libexec/android-sdk "$out/sdk"
+          "$out/jdk/bin/javac" -version
+          # Even `adb version` creates ~/.android. Nix's default HOME is not writable.
+          HOME="$TMPDIR" "$out/sdk/platform-tools/adb" version
+          "$out/sdk/build-tools/36.0.0/aapt2" version
+          test -s "$out/sdk/platforms/android-36/android.jar"
+        '';
       stations = eachSystem (
         system:
         let
@@ -30,13 +70,17 @@
         in
         {
           inherit luna;
-          shell = pkgs.callPackage ./nix/shells { inherit luna python; };
+          shell = pkgs.callPackage ./nix/shells {
+            inherit luna python;
+            flake = self.outPath;
+          };
           checks = {
             diagnostics = pkgs.runCommand "test-diagnostics" { } ''
               cd ${source}/tools
               ${python}/bin/python -B -m unittest discover
               ${luna}/bin/luna --help >/dev/null
               ${luna}/bin/luna status --offline --json >/dev/null
+              ${luna}/bin/luna setup android --help >/dev/null
               ${luna}/bin/luna preview --profile walk --json >/dev/null
               touch "$out"
             '';
@@ -53,10 +97,17 @@
       );
     in
     {
-      packages = eachSystem (system: {
-        default = stations.${system}.luna;
-        luna-cli = stations.${system}.luna;
-      });
+      packages = eachSystem (
+        system:
+        {
+          default = stations.${system}.luna;
+          luna-cli = stations.${system}.luna;
+        }
+        // lib.optionalAttrs (system == "x86_64-linux" && sdkAccepted) {
+          luna-android = androidTools;
+          luna-emulator = emulatorSdk.androidsdk;
+        }
+      );
       apps = eachSystem (system: {
         default = {
           type = "app";

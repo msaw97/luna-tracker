@@ -43,6 +43,41 @@ def discover():
     return sorted(rows, key=lambda row: row['port'])
 
 
+def receiver_usb():
+    """Resolve the socket alias to one raw USB node, without opening either radio."""
+    context = pyudev.Context()
+
+    def parent(path):
+        info = os.stat(path)
+        require(stat.S_ISCHR(info.st_mode), f'{path} is not a character device.')
+        tty = pyudev.Devices.from_device_number(context, 'char', info.st_rdev)
+        usb = tty.find_parent('usb', 'usb_device')
+        require(re.fullmatch(r'ttyACM[0-9]+', tty.sys_name) and usb is not None,
+                f'{path} is not a USB CDC ACM port.')
+        return usb
+
+    try:
+        usb = parent('/dev/luna-receiver')
+        if os.path.exists('/dev/luna-tracker'):
+            require(parent('/dev/luna-tracker').device_number != usb.device_number,
+                    'Both aliases point to the same USB device. Check the physical sockets.')
+        model = tuple(usb.attributes.get(key) for key in ('idVendor', 'idProduct'))
+        require(model == tuple(value.encode('ascii') for value in USB_MODEL), 'Unexpected Receiver USB model.')
+        bus, address, port = (usb.attributes.asstring(key) for key in ('busnum', 'devnum', 'devpath'))
+        require(all(re.fullmatch('[1-9][0-9]{0,2}', value) for value in (bus, address))
+                and int(address) <= 127 and re.fullmatch(r'[1-9][0-9]*(\.[1-9][0-9]*)*', port),
+                'Invalid Receiver USB topology.')
+        node = f'/dev/bus/usb/{int(bus):03d}/{int(address):03d}'
+        require(os.access(node, os.R_OK | os.W_OK),
+                f'Need read/write access to the Receiver raw USB node {node}. Serial permissions are separate.')
+        raw = os.stat(node)
+        require(stat.S_ISCHR(raw.st_mode) and raw.st_rdev == usb.device_number, 'Stale Receiver USB node.')
+    except (OSError, KeyError, ValueError, pyudev.DeviceNotFoundError):
+        raise Refuse('Cannot resolve /dev/luna-receiver. Check the sockets with luna devices.') from None
+    vendor, product = USB_MODEL
+    return f'hostbus={bus},hostport={port},hostaddr={address},vendorid=0x{vendor},productid=0x{product}'
+
+
 def print_devices(rows, file):
     if not rows:
         print('No supported XIAO detected. Check USB data cables and CDC ACM.', file=file)

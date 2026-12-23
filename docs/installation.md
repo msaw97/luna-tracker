@@ -1,6 +1,6 @@
 # Install the Setup Station on Linux
 
-[← Documentation](../README.md#documentation) · [Nix](#nix-environment) · [Sockets](#identify-the-sockets) · [Linux](#linux-with-udev) · [NixOS](#nixos-module) · [Verification](#verify-access)
+[← Documentation](../README.md#documentation) · [Nix](#nix-environment) · [Android](#android-tools) · [Sockets](#identify-the-sockets) · [Linux](#linux-with-udev) · [NixOS](#nixos-module) · [Verification](#verify-access)
 
 The Setup Station is a local CLI. Nix provides its dependencies. The host provides USB, the CDC ACM driver, udev and permissions. You can try the CLI without any boards or administrator access. The commands below do not commission radios.
 
@@ -13,15 +13,15 @@ export NIX_CONFIG="${NIX_CONFIG:-}
 extra-experimental-features = nix-command flakes"
 ```
 
-In a complete checkout, run:
+Enter the repository root and run:
 
 ```sh
-nix run . -- status --offline
-nix flake check
 nix develop
 ```
 
-The first command reports the runtime and expected firmware version. `--offline` skips USB; **Nix may still download dependencies** the first time. `nix flake check` tests the CLI and compares the rules generated on Linux with those from the NixOS module. The shell includes `luna`, Python with Meshtastic, pyserial and pyudev, and picocom. No `pip`, virtual environment or global Python packages are needed. Optional: review [.envrc](../.envrc) and run `direnv allow` instead of entering the shell manually.
+This is the only bootstrap step. The first run may download dependencies. The shell includes `luna`, Python with Meshtastic, pyserial and pyudev, and picocom. No global installation, `pip`, phone or radio is needed. Use `nix develop` again in a new terminal, or review [.envrc](../.envrc) and enable `direnv` with `direnv allow`.
+
+Run `luna setup` to check the station and get the next step for USB. With two unassigned boards it offers interactive socket selection. Use `luna status --offline` to skip USB entirely. Missing Android tools do not block radio work.
 
 | Task | Command from the repository root |
 |---|---|
@@ -29,14 +29,61 @@ The first command reports the runtime and expected firmware version. `--offline`
 | Build without installing | `nix build .#luna-cli` then `./result/bin/luna --help` |
 | Install the CLI into your user profile | `nix profile install .#luna-cli` |
 | Run without any hardware | `luna status --offline` and `luna preview --profile walk` |
+| Test the local CLI, offline diagnostics and USB rules | `nix flake check` |
 
-Keep [flake.lock](../flake.lock) with the sources. Nix uses Git-tracked files in a Git checkout. If developing with untracked files, use `nix run path:. -- status --offline`, `nix flake check path:.` and `nix develop path:.`. Keep device backups, private data and traces **outside** this tree: a path input may copy even ignored files to the Nix store. This environment does not flash firmware, build Android or generate maps.
+Keep [flake.lock](../flake.lock) with the sources. Nix uses Git-tracked files in a Git checkout. If developing with untracked files, use `nix run path:. -- status --offline`, `nix flake check path:.` and `nix develop path:.`. Keep device backups, private data and traces **outside** this tree: a path input may copy even ignored files to the Nix store. The default shell does not download the Android SDK, flash firmware or generate maps.
+
+## Android tools
+
+Optional, on `x86_64-linux` only. From the same `nix develop` shell:
+
+```sh
+luna setup android
+luna status android
+```
+
+Review the [Android SDK license](https://developer.android.com/studio/terms) before typing `ACCEPT`. Press Enter to cancel. Only the explicit setup command downloads the toolchain: JDK 17, SDK platform 36, Build Tools 36.0.0 and platform tools including ADB. No phone, Android Studio, emulator or global SDK configuration is needed. This prepares tools, not an APK.
+
+Nix keeps a local link at `${XDG_STATE_HOME:-$HOME/.local/state}/luna-tracker/android`. Repeating setup with the tools present does not download them again. The interactive Nix shell activates `JAVA_HOME`, `ANDROID_HOME`, the tools on `PATH` and the Nix build of AAPT2 for Gradle. Later `nix develop` sessions pick them up automatically. If using direnv, reload it after setup or enter `nix develop` again.
+
+`luna status android` checks the Luna toolchain files without starting ADB, scanning USB or downloading anything. It exits with `1` when unavailable. Add `--json` for details. See [local builds](plan.md#delivery) for the native client.
+
+## Android APK
+
+After `luna setup android`, run `luna apk` from a `nix develop` session started in the checkout root. The first build downloads the pinned Gradle distribution and Android dependencies. Later `luna apk --offline` uses the Gradle cache. The command builds and checks the signature, package and launcher of `android/app/build/outputs/apk/debug/app-debug.apk`. `pl.lunatracker.app.debug` is for local testing, not distribution. No phone, GitHub account or emulator is required to build.
+
+The native app checks Android USB host support and counts `2886:0059` devices on resume and on request. It cannot infer the Receiver role, open the port or display radio data yet. Attach an antenna before powering a board. See [field checks](field-test.md) before relying on any live tracking.
+
+## Private Android releases
+
+Use the same **private** `luna-tracker` repository for source and GitHub Releases. Anyone who can download the APK through GitHub can also read the source. For an organization repository, grant testers **Read** access and check inherited access. A personal repository collaborator also has write access. No GitHub Actions or running Setup Station is required for downloads.
+
+1. Choose a stable signing key. **For a new app only**, if no release key exists, generate one outside the checkout and back it up securely offline. Never replace a lost key to try to update an installed app. Enter passwords only at prompts.
+
+   ```sh
+   keydir="${XDG_DATA_HOME:-$HOME/.local/share}/luna-tracker"
+   mkdir -p -m 700 "$keydir"
+   (umask 077; test ! -e "$keydir/release.p12" && keytool -genkeypair -storetype PKCS12 \
+     -keystore "$keydir/release.p12" -alias luna -keyalg RSA -keysize 3072 -validity 10000)
+   ```
+
+2. Increment `versionCode` and update `versionName` in `android/app/build.gradle.kts` for each update. From the project root, run `luna deploy --repo OWNER/luna-tracker` with the GitHub account or organization name in place of `OWNER`. Use `--keystore PATH` for an existing key with alias `luna`. This builds the release, prompts for signing locally and generates `luna.apk`, `luna.apk.sha256` and `install.png` under `android/build/delivery/`. It does **not** check repository visibility, upload, create a tag or invite anyone.
+3. In the same `luna-tracker` repository, attach `luna.apk` and its checksum to a new **published full release marked Latest**. Keep the APK filename constant. Drafts and prereleases do not work for this link. The [QR target](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) is `https://github.com/OWNER/luna-tracker/releases/latest/download/luna.apk`. It contains no token, invitation or radio data.
+4. Test with an invited account and a signed-out browser before printing. Accept the invitation and sign in to GitHub in the phone browser first; if a scanner opens an isolated browser, reopen the link in the signed-in one. Open the download and confirm the Android installer. If needed, allow installs for this source only, then revoke the permission. Follow any device-specific restrictions. Revoking repository access cannot recall files already downloaded.
+
+## Android emulator
+
+Optional on an x86-64 Linux desktop with KVM. Run `luna setup emulator` after `luna setup android`. Review the SDK terms before the first download. This installs the Android Emulator and Android 16 AOSP x86-64 image separately and creates `Luna_API_36` under the Luna state directory. Repeated setup does not wipe user data. `luna status emulator --offline` checks files only. `luna status emulator` also checks the display, KVM and optional raw USB access, without opening serial ports.
+
+- `luna emulator start` opens the virtual phone without USB. In another development shell, run `adb -s emulator-5560 install -r android/app/build/outputs/apk/debug/app-debug.apk` after building the APK and checking the AVD name with `adb -s emulator-5560 emu avd name`.
+- To test real hardware, close the emulator and other serial clients. Verify the [socket assignments](#identify-the-sockets) and antennas. Run `luna emulator start --receiver` and confirm only if the Receiver is in the labeled socket. Handoff may reset the board and temporarily detach its Linux serial driver. The existing serial rules alone do not grant raw USB access. Do not run the emulator as root or grant access to all devices with this VID/PID.
+- After boot, run `luna emulator check` in another development shell. It checks the named AVD, Android USB host feature and the count of matching devices. This is not proof of USB permission, the board role, RF or GPS. Direct passthrough is experimental; if unavailable use the diagnostic APK on a physical OTG phone. No simulated positions are used.
 
 ## Identify the sockets
 
 1. Follow the [hardware precautions](pairing.md#before-usb), including fitting both antennas before power. Close other serial clients.
 2. Connect just the Transmitter. Run `luna devices`. Identify its socket by `ID_PATH`, not the serial device number. Add the Receiver and rerun `luna devices`. Label both sockets and boards. Neither enumeration nor rule generation opens a serial port.
-3. Run `luna setup` for interactive selection, or pass **both** current ports as shown below. The examples assume the Transmitter is `/dev/ttyACM0` and the Receiver is `/dev/ttyACM1`. Substitute your own verified paths. The CLI will not guess from enumeration order.
+3. Run `luna setup usb` for interactive selection, or pass **both** current ports as shown below. The examples assume the Transmitter is `/dev/ttyACM0` and the Receiver is `/dev/ttyACM1`. Substitute your own verified paths. The CLI will not guess from enumeration order.
 
 Both installation methods use [the same template](../nix/usb/luna.rules.in). It matches only USB `2886:0059` on the two selected sockets. Aliases follow sockets, **not boards**. Recheck roles after changing cables, hubs or ports. No serial numbers, channel keys or coordinates are required. If the ports are already accessible, you may skip persistent aliases and pass `--tracker` and `--receiver` to each command.
 
@@ -45,11 +92,11 @@ Both installation methods use [the same template](../nix/usb/luna.rules.in). It 
 Use this path on a non-NixOS host with systemd-udev. Run as your normal user. Generate a new file outside the repository and review both lines:
 
 ```sh
-luna setup --tracker /dev/ttyACM0 --receiver /dev/ttyACM1 --output "$HOME/99-luna.rules"
+luna setup usb --tracker /dev/ttyACM0 --receiver /dev/ttyACM1 --output "$HOME/99-luna.rules"
 cat "$HOME/99-luna.rules"
 ```
 
-`setup` never overwrites a file, invokes `sudo` or changes the host. The default group is `luna`. Use an existing dedicated system group via `--group NAME` if preferred. Do not grant world access to serial ports.
+`setup usb` never overwrites a file, invokes `sudo` or changes the host. Existing `luna setup --tracker … --receiver …` commands also work. The default group is `luna`. Use an existing dedicated system group via `--group NAME` if preferred. Do not grant world access to serial ports.
 
 **Administrator step, once per host.** The following example assumes a new `luna` group and a new rules file. If either exists, inspect it first. Skip group creation if the intended group already exists. Adapt account management to your distribution. Do not run `luna` as root.
 
@@ -69,7 +116,7 @@ Do not install rules manually. The flake exports `nixosModules.default` (USB and
 Generate the machine-specific module with the CLI from `nix develop`:
 
 ```sh
-luna setup --format nixos --tracker /dev/ttyACM0 --receiver /dev/ttyACM1
+luna setup usb --format nixos --tracker /dev/ttyACM0 --receiver /dev/ttyACM1
 ```
 
 Review and copy the printed settings into the host configuration. The result has this shape, with your actual two paths:

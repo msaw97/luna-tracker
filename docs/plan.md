@@ -2,17 +2,26 @@
 
 [← Documentation](../README.md#documentation) · [Milestones](#milestones) · [Walking experience](#walking-experience) · [Android client](#android-client) · [Offline maps](#offline-maps) · [Delivery](#delivery)
 
-**Planned, not shipped.** The app must answer three questions without mobile coverage: where was Luna last seen, how old is that position, and which way should I turn? The [Polish prototype](luna-lab.html) demonstrates the interaction, not the native implementation.
+**USB diagnostics shipped as source; live tracking is planned.** The app must answer three questions without mobile coverage: where was Luna last seen, how old is that position, and which way should I turn? The [Polish prototype](luna-lab.html) demonstrates the interaction, not the native implementation.
 
 ## Milestones
 
 | Stage | Pass condition |
 |---|---|
-| M0 · Hardware — next | Complete the [physical checks](field-test.md#field-checklist) for two-way RF, moving fixes and locked-screen USB using a reference client. |
-| M1 · Replay | Synthetic packets drive a Polish map in airplane mode. Stale, lost, recovered, duplicate and out-of-order observations behave correctly. |
+| M0 · Hardware | Complete the [physical checks](field-test.md#field-checklist) for two-way RF, moving fixes and locked-screen USB using a reference client. |
+| M1 · Desktop Android | The native debug app in the emulator shows real packets from the USB Receiver and a Polish offline map. Automated tests cover stale, lost, recovered, duplicate and out-of-order observations. |
 | M2 · Real walk | The USB service records a trail while locked. Compare position age, reception gaps and power use with the reference client on the same route. |
 | M3 · Personal release | A signed upgrade preserves local data. Offline Poland works after reboot, interrupted map updates roll back, and GPX export and deletion work. |
 | M4 · Radio decision | Keep stock Meshtastic if the agreed field goals pass. Otherwise compare an alternative on identical hardware. |
+
+**Start M0 and M1 in parallel.** Use a person, not Luna, for initial field tests. M0 isolates radio and phone problems from client bugs. M1 can start with the disconnected UI and offline tests, but needs both radios for live data. Require both before accepting a real walk in M2.
+
+### First increments
+
+1. **Build a debug APK.** Prepare the [local emulator](installation.md#android-emulator), create a one-module Compose app and install it on the virtual phone. Show a disconnected state until the physical Receiver is available. Only the phone is virtual.
+2. **Show real packets.** Check Android USB enumeration, permission and the Receiver role. Decode live Meshtastic frames from the paired Transmitter. Show the last point, radio contact age and GPS age. Use synthetic frames and a controllable clock only in automated tests. Add one small offline map before expanding coverage.
+3. **Prove USB under lock early.** As soon as the Receiver is verified, try a minimal USB screen and service without waiting for the full map or search UI. Confirm the selected sender and show live packet counts and times, not raw frames. Repeat the [ten-minute lock and reconnect tests](field-test.md#4-test-android-over-usb). A single update on unlock is not a pass.
+4. **Record and replay a real walk locally.** Keep real tracks on the phone. Check that the saved trail preserves gaps and survives restart. Compare with the reference client before optimizing modes or building the full Poland pack.
 
 ## Walking experience
 
@@ -42,7 +51,7 @@ Previewing must not write anything. After explicit confirmation, show **pending*
 
 ## Android client
 
-Use one Kotlin app module, one activity, Jetpack Compose, Material 3, AndroidX Navigation, ViewModels, coroutines and lifecycle-aware StateFlow. Keep `transport`, `protocol`, `tracking`, `storage`, `maps` and `ui` separate. Inject a `TrackerSource` by constructor: `Replay` first, then `MeshtasticUsb`. Implement the [packet flow](architecture.md#3-android-from-a-packet-to-the-map) as follows:
+Use one Kotlin app module, one activity, Jetpack Compose, Material 3, AndroidX Navigation, ViewModels, coroutines and lifecycle-aware StateFlow. Keep `transport`, `protocol`, `tracking`, `storage`, `maps` and `ui` separate. Inject `MeshtasticUsb` as the live `TrackerSource`. Keep replay fixtures in tests, not in the live UI. Implement the [packet flow](architecture.md#3-android-from-a-packet-to-the-map) as follows:
 
 1. **USB ownership.** A foreground service owns the selected Receiver’s CDC ACM port through [usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android). Request the USB grant on attachment. Handle denial, detach, partial reads, log text, invalid lengths and reconnection. Do not open an arbitrary serial device.
 2. **Protocol.** Reuse the pinned Meshtastic Protobuf schemas and JVM lite types. Follow the [Client API](https://meshtastic.org/docs/development/device/client-api/): `0x94 0xC3`, two-byte big-endian size, at most 512 payload bytes. Match `ToRadio.want_config_id` with `FromRadio.config_complete_id`. Never treat the startup snapshot as live `POSITION_APP` data.
@@ -59,9 +68,21 @@ Use [MapLibre Native Android ≥11.7](https://maplibre.org/maplibre-native/andro
 
 ## Delivery
 
-- **Toolchain:** pin compatible Android Studio tooling, Gradle Wrapper, Android Gradle Plugin, Kotlin, Compose BOM, JDK and SDK. Use Gradle Kotlin DSL and a version catalog. Add a separate Nix Android shell after SDK license review. Keep code, technical docs and commit messages in English.
-- **Tests:** once `android/` exists, run `./gradlew lintDebug testDebugUnitTest assembleDebug`, then `./gradlew installDebug` and `./gradlew connectedDebugAndroidTest`. Cover framing, replay, rotation, Room migrations and UI in CI without private tracks. Use wireless debugging on a trusted LAN when the USB port is occupied; no Wi-Fi dependency on a walk.
-- **Release:** use a stable application ID, rising `versionCode` and the same signing identity for upgrades. Keep debug IDs distinct and signing keys outside Git, build logs and Nix. Install locally or with `adb install -r <signed.apk>`. A Play `bundleRelease` is optional. Do not flash radios in CI or erase a working pair for an app upgrade. Back up firmware independently and rerun pairing checks after approved changes.
+### Local development
+
+Use one checkout and one `nix develop` shell. Prepare the [Android tools](installation.md#android-tools) with `luna setup android` and check them with `luna status android`. Run `nix flake check` locally for the Setup Station. No hosting or automation service is required. Keep code, technical docs and commit messages in English.
+
+Run `luna apk` for the [USB diagnostic APK](installation.md#android-apk). The Gradle Wrapper, Android Gradle Plugin, Kotlin and Compose BOM are pinned. From `android/`:
+
+- Run `./gradlew lintDebug testDebugUnitTest assembleDebug` for lint, framing and replay tests and a debug APK. Use synthetic data only.
+- Run `./gradlew installDebug` and `./gradlew connectedDebugAndroidTest` on a test phone. Cover navigation, rotation, offline startup, Room persistence and migrations. Use [wireless ADB](https://developer.android.com/tools/adb) on a trusted LAN when the Receiver occupies the USB port.
+- Repeat the [native client checklist](field-test.md#6-repeat-with-the-native-luna-client) with debugging and networking off. Verify OTG power, USB recovery and live packets during screen lock.
+
+### Personal releases
+
+Debug builds have a `.debug` application ID suffix. Use the [private release checklist](installation.md#private-android-releases) to prepare a separate release APK and QR without publishing automatically. Sign releases locally with a stable application ID and [signing key](https://developer.android.com/studio/publish/app-signing). Increase `versionCode` and back up the key offline. Keep signing material, radio backups and real tracks out of Git, logs and the Nix store.
+
+Install a signed update with `adb install -r <signed.apk>` and verify history, preferences and offline maps. Do not uninstall the working app to resolve a signature mismatch. An app update must not reconfigure the radios.
 
 ## Decisions and alternatives
 
