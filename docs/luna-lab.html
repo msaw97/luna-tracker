@@ -1,0 +1,1010 @@
+<!doctype html>
+<html lang="pl">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"
+  />
+  <title>Luna Tracker · Symulacja śledzenia</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      font:
+        16px/1.36 system-ui,
+        sans-serif;
+      --ink: #132f30;
+      --muted: #486060;
+      --green: #006454;
+      --light: #daf3e8;
+      --warn: #794008;
+      --line: #dce7e2;
+      --paper: #f8faf6;
+      color: var(--ink);
+      background: #dce7df;
+    }
+    body {
+      margin: 0;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button {
+      border: none;
+      background: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-weight: 700;
+      min-height: 48px;
+      min-width: 48px;
+      padding: 8px;
+      border-radius: 16px;
+    }
+    button:hover {
+      filter: brightness(0.93);
+    }
+    button:active {
+      transform: scale(0.98);
+    }
+    :focus-visible {
+      outline: 3px solid #2286d9;
+      outline-offset: 1px;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 27px;
+      line-height: 1.15;
+      letter-spacing: -0.7px;
+    }
+    h2 {
+      font-size: 20px;
+      line-height: 1.2;
+      letter-spacing: -0.4px;
+    }
+    p {
+      line-height: 1.43;
+    }
+    small,
+    .sub {
+      color: var(--muted);
+      font-size: 14px;
+    }
+    b,
+    strong {
+      font-weight: 750;
+    }
+    .eyebrow {
+      font-size: 12px;
+      letter-spacing: 1.45px;
+      text-transform: uppercase;
+      font-weight: 800;
+    }
+    .ic {
+      height: 23px;
+      width: 23px;
+      flex-shrink: 0;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.95;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .split {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .primary {
+      background: var(--green);
+      color: white;
+      width: 100%;
+      min-height: 55px;
+      font-size: 17px;
+    }
+    .soft {
+      background: #e2f1e9;
+      color: #064c40;
+    }
+    .panel {
+      padding: 16px;
+      background: white;
+      border-radius: 21px;
+      border: 1px solid var(--line);
+    }
+    .scroller {
+      padding: 20px 17px 30px;
+      background: var(--paper);
+    }
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border-radius: 20px;
+      background: #d9f4e3;
+      color: #0b563c;
+      padding: 6px 11px;
+      font-size: 13px;
+      font-weight: 750;
+    }
+    .alert {
+      background: #fff0d3;
+      color: var(--warn);
+    }
+    .bad {
+      background: #ffe5de;
+      color: #8f2f17;
+    }
+    .warnbox {
+      border-radius: 16px;
+      padding: 12px 14px;
+      font-size: 14px;
+    }
+    .warnbox b {
+      display: block;
+      font-size: 16px;
+      margin-bottom: 3px;
+    }
+    #app {
+      background: white;
+      margin: auto;
+      max-width: 480px;
+      height: 100vh;
+      height: 100dvh;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      box-shadow: 0 10px 60px #123b3324;
+      overflow: hidden;
+    }
+    #demo {
+      background: #183734;
+      color: #e3faf2;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      gap: 5px;
+    }
+    #demo label {
+      font-size: 11px;
+      letter-spacing: 1.4px;
+      white-space: nowrap;
+      font-weight: 800;
+      color: #97f2cd;
+    }
+    #scenario {
+      background: #183734;
+      color: white;
+      border: 0;
+      min-height: 48px;
+      max-width: 65%;
+      font-size: 14px;
+      font-weight: 650;
+    }
+    main {
+      overflow: auto;
+      scrollbar-width: thin;
+    }
+    nav {
+      background: #fff;
+      display: flex;
+      justify-content: space-around;
+      box-shadow: 0 -1px 0 var(--line);
+      padding: 4px 5px max(5px, env(safe-area-inset-bottom));
+    }
+    nav button {
+      flex-direction: column;
+      gap: 2px;
+      flex: 1;
+      font-size: 12px;
+      color: #516564;
+      font-weight: 650;
+      padding: 3px 4px;
+    }
+    nav button .ic {
+      width: 53px;
+      height: 31px;
+      padding: 4px;
+      border-radius: 20px;
+    }
+    nav button[aria-current] {
+      color: #005a49;
+      font-weight: 800;
+    }
+    nav button[aria-current] .ic {
+      background: #d5f3e5;
+    }
+    /* The illustration is deliberately synthetic. */
+    .walk {
+      display: flex;
+      min-height: 100%;
+      flex-direction: column;
+      background: #d7e5cd;
+    }
+    .map {
+      min-height: 305px;
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+    .mapdraw {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      inset: 0;
+    }
+    .overlay {
+      position: absolute;
+      inset: 12px 12px auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 8px 7px 15px;
+      border-radius: 22px;
+      background: #fff;
+      box-shadow: 0 3px 13px #122e2730;
+    }
+    .overlay .name {
+      display: flex;
+      flex-direction: column;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      font-size: 20px;
+      line-height: 1.2;
+    }
+    .name small {
+      font-weight: 550;
+      letter-spacing: 0;
+      font-size: 13px;
+    }
+    .connection {
+      font-size: 15px;
+      gap: 6px;
+      padding: 8px 11px;
+    }
+    .sheet {
+      background: white;
+      border-radius: 25px 25px 0 0;
+      padding: 17px 19px;
+      box-shadow: 0 -3px 10px #18393210;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .distance {
+      font-variant-numeric: tabular-nums;
+      font-weight: 790;
+      font-size: 38px;
+      letter-spacing: -1.6px;
+      line-height: 1.15;
+    }
+    .readings {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 8px;
+    }
+    .times {
+      display: grid;
+      gap: 6px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .times span {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0 5px;
+    }
+    .times b {
+      color: var(--ink);
+    }
+    .times .ic {
+      width: 18px;
+      height: 18px;
+    }
+    .mode-link {
+      justify-content: space-between;
+      text-align: left;
+      min-width: 154px;
+      max-width: 185px;
+      padding: 8px 12px;
+      font-size: 15px;
+    }
+    .mode-link small {
+      display: block;
+      color: inherit;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .mode-link .ic {
+      width: 18px;
+    }
+    .choices {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 7px;
+    }
+    .choices button {
+      flex-direction: column;
+      background: white;
+      border: 2px solid var(--line);
+      padding: 12px 0;
+      gap: 4px;
+      font-size: 15px;
+    }
+    .choices button[aria-pressed='true'] {
+      background: var(--green);
+      border-color: var(--green);
+      color: white;
+    }
+    .choices small {
+      color: inherit;
+      font-weight: 500;
+      font-size: 13px;
+    }
+    .preset-info {
+      gap: 10px;
+    }
+    .cadence {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      background: var(--light);
+      border-radius: 15px;
+      text-align: center;
+      padding: 11px 0;
+    }
+    .cadence b {
+      display: block;
+      color: var(--green);
+      font-size: 26px;
+      line-height: 1.15;
+    }
+    .cadence span + span {
+      border-left: 1px solid #afcfbf;
+    }
+    .cadence.adaptive b {
+      font-size: 21px;
+    }
+    #adaptive {
+      text-align: left;
+      padding: 0;
+      border-radius: 8px;
+    }
+    #adaptive .switch {
+      flex: none;
+      width: 48px;
+      padding: 4px;
+      background: #617370;
+      border-radius: 20px;
+    }
+    #adaptive .switch::after {
+      content: '';
+      display: block;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: white;
+    }
+    #adaptive[aria-checked='true'] .switch {
+      background: var(--green);
+    }
+    #adaptive[aria-checked='true'] .switch::after {
+      margin-left: auto;
+    }
+    #rule {
+      margin-top: -7px;
+    }
+    .trial summary {
+      cursor: pointer;
+      color: var(--green);
+      font-weight: 700;
+      padding: 14px 0;
+    }
+    .trial input {
+      display: block;
+      width: 100%;
+      height: 48px;
+      accent-color: var(--green);
+      margin: 0;
+    }
+    .trial output {
+      display: block;
+      padding: 10px;
+      border-radius: 12px;
+      font-size: 14px;
+    }
+    .technical .listrow {
+      padding: 8px 0;
+      gap: 8px;
+      font-size: 14px;
+    }
+    .technical .listrow strong {
+      font-size: 14px;
+    }
+    .technical p {
+      margin-top: 6px;
+      font-size: 13px;
+    }
+    .dark {
+      display: flex;
+      min-height: 100%;
+      flex-direction: column;
+      gap: 15px;
+      background: #0b302f;
+      color: white;
+      align-items: center;
+      justify-content: space-between;
+      padding: 22px 18px 24px;
+      text-align: center;
+    }
+    .dark .sub {
+      color: #c4e7de;
+    }
+    .dark .primary {
+      background: #aaf1d1;
+      color: #0b3931;
+    }
+    .big {
+      font-size: clamp(46px, 8vh, 78px);
+      font-weight: 760;
+      letter-spacing: -3px;
+      line-height: 1.08;
+    }
+    .dial {
+      width: min(88%, 37vh);
+      min-width: 180px;
+    }
+    .listrow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 15px;
+      padding: 12px 0;
+    }
+    .listrow + .listrow {
+      border-top: 1px solid var(--line);
+    }
+    .listrow small {
+      display: block;
+      margin-top: 3px;
+    }
+    .listrow strong {
+      text-align: right;
+      font-size: 15px;
+      max-width: 48%;
+    }
+    .mark {
+      color: #9df2c9;
+    }
+    .hardware .listrow {
+      font-variant-numeric: tabular-nums;
+      font-size: 15px;
+      gap: 8px;
+    }
+    .hardware .listrow strong {
+      overflow-wrap: anywhere;
+      max-width: 55%;
+      font-size: 14px;
+    }
+    .hardware .sub {
+      margin-top: 8px;
+    }
+    .hardware summary {
+      color: var(--green);
+      padding: 14px 0;
+      cursor: pointer;
+      font-weight: 700;
+    }
+    .hardware .tag {
+      width: fit-content;
+    }
+    @media (max-width: 355px) {
+      .sheet {
+        padding: 14px;
+      }
+      .distance {
+        font-size: 32px;
+      }
+      .overlay {
+        padding-left: 12px;
+      }
+      .connection {
+        font-size: 14px;
+      }
+      .mode-link {
+        min-width: 130px;
+        max-width: 146px;
+        gap: 3px;
+        padding: 8px;
+        font-size: 14px;
+      }
+      .choices {
+        gap: 4px;
+      }
+      .scroller {
+        padding: 15px 12px;
+      }
+      .name small {
+        font-size: 12px;
+      }
+    }
+  </style>
+  <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+    <defs>
+      <symbol id="paw" viewBox="0 0 24 24">
+        <g fill="currentColor" stroke="none">
+          <ellipse cx="4" cy="9" rx="2.3" ry="3.2" />
+          <ellipse cx="9" cy="5.1" rx="2.3" ry="3.4" />
+          <ellipse cx="15" cy="5.1" rx="2.3" ry="3.4" />
+          <ellipse cx="20" cy="9" rx="2.3" ry="3.2" />
+          <path d="M5 17Q12 4 19 17C22 23 16 22 12 20C8 22 2 23 5 17" />
+        </g>
+      </symbol>
+      <symbol id="map" viewBox="0 0 24 24">
+        <path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zm7-3v17m6-14v17" />
+      </symbol>
+      <symbol id="find" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M16 8l-2.8 5.2L8 16l2.8-5.2z" />
+      </symbol>
+      <symbol id="gps" viewBox="0 0 24 24">
+        <path d="M12 1v4m0 14v4M1 12h4m14 0h4" />
+        <circle cx="12" cy="12" r="8" />
+        <circle cx="12" cy="12" r="2" />
+      </symbol>
+      <symbol id="kit" viewBox="0 0 24 24">
+        <path
+          d="M5 10Q1 5 6 2m12 0q5 3 1 8M9 8Q6 6 9 4m6 0q3 2 0 4m-3-2v7M6 13h12v9H6zM9 17h1"
+        />
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 24 24">
+        <path d="m21 3-8 18-2-8L3 11z" fill="currentColor" />
+      </symbol>
+      <symbol id="hardware" viewBox="0 0 24 24">
+        <rect x="5" y="5" width="14" height="14" rx="2" />
+        <rect x="9" y="9" width="6" height="6" rx="1" />
+        <path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3" />
+      </symbol>
+      <symbol id="active" viewBox="0 0 24 24">
+        <path d="M2 12h5l4-9 4 18 3-9h4" />
+      </symbol>
+      <symbol id="leaf" viewBox="0 0 24 24">
+        <path d="M5 18C-2 2 14 7 21 3c0 11-2 21-16 15zm-2 3 12-11" />
+      </symbol>
+      <symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5" /></symbol>
+      <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" /></symbol>
+      <symbol id="clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 6v6l4 2" />
+      </symbol>
+    </defs>
+  </svg>
+  <div id="app">
+    <header id="demo">
+      <label for="scenario">Symulacja</label
+      ><select id="scenario" aria-label="Scenariusz symulacji">
+        <option value="normal">Łączność prawidłowa</option>
+        <option value="timeout">Brak potwierdzenia trybu</option>
+        <option value="stale">Nieaktualna pozycja GPS</option>
+        <option value="lost">Brak łączności radiowej</option>
+        <option value="usb">Odłączony odbiornik</option>
+        <option value="phone">Brak pozycji telefonu</option>
+        <option value="heading">Niedokładny kompas</option>
+        <option value="first">Pierwszy pomiar GPS</option>
+      </select>
+    </header>
+    <main id="view"></main>
+    <nav aria-label="Nawigacja"></nav>
+  </div>
+  <script type="application/json" id="hardware-card">null</script>
+  <script>
+    "use strict";
+    const $ = (id) => document.getElementById(id),
+      icon = (id) =>
+        `<svg class="ic" aria-hidden="true"><use href="#${id}"/></svg>`;
+    const screens = {
+      map: "Mapa",
+      find: "Szukaj",
+      hardware: "Sprzęt",
+    };
+    // Only the hardware tab reads the setup snapshot. Walk and mode data stay synthetic.
+    const setupCard = JSON.parse($("hardware-card").textContent);
+    const sampleCard = {
+      tracker: { firmware: '2.7.15.567b8ea', role: 'TRACKER' },
+      receiver: { firmware: '2.7.15.567b8ea', role: 'CLIENT_MUTE' },
+      region: 'EU_868', modem: 'LONG_FAST', powerDbm: 5, slot: 1,
+    };
+    let screen = "map";
+    // Requested timings in seconds, not measured fix rates or radio guarantees.
+    const presets = {
+      walk: {
+        name: "Spacer", symbol: "paw", gps: 30, report: 60,
+        minimum: 30, meters: 75,
+        description: "Do codziennych spacerów. Łączy regularne aktualizacje pozycji z umiarkowanym zużyciem energii.",
+      },
+      active: {
+        name: "Aktywny", symbol: "active", gps: 1, report: 10,
+        minimum: 10, meters: 25, fallback: 30,
+        description: "Najczęstsze aktualizacje pozycji. Ciągła praca GPS zwiększa zużycie energii.",
+      },
+      eco: {
+        name: "Eco", symbol: "leaf", gps: 120, report: 300,
+        minimum: 120, meters: 150,
+        description: "Na długie trasy. Rzadsze pomiary ograniczają zużycie energii, ale ślad może pomijać krótkie zmiany kierunku.",
+      },
+    };
+    // Remember each mode's last verified choice for this simulation session only.
+    const savedAdaptive = { walk: false, active: false, eco: false };
+    let confirmed = "walk", selected = "walk", adaptive = false;
+    let pending = null, unverified = null;
+    const scenarios = {
+      normal: {},
+      timeout: {},
+      // Fixed examples beyond 2T and 3T even for Eco. Changing modes never ages or refreshes a fix.
+      stale: {
+        age: "10 min 46 s",
+        radio: "6 s",
+        old: true,
+        warning: "Pozycja nieaktualna",
+        advice:
+          "Odbiornik nadal otrzymuje dane z nadajnika, ale bez nowej pozycji GPS. Znacznik wskazuje ostatni znany punkt.",
+      },
+      lost: {
+        age: "16 min 12 s",
+        radio: "15 min 51 s",
+        old: true,
+        warning: "Brak łączności z nadajnikiem",
+        advice:
+          "Odbiornik USB jest podłączony. Przejdź na otwarty teren, aby poprawić odbiór sygnału radiowego.",
+      },
+      usb: {
+        age: "2 min 14 s",
+        radio: "2 min 03 s",
+        old: true,
+        warning: "Odbiornik USB odłączony",
+        advice: "Podłącz ponownie odbiornik, aby wznowić śledzenie. Ostatnia znana pozycja pozostaje na mapie.",
+      },
+      phone: {
+        noPhone: true,
+        warning: "Pozycja telefonu niedostępna",
+        advice:
+          "Do obliczenia odległości i kierunku potrzebna jest pozycja telefonu. Sprawdź ustawienia lokalizacji i uprawnienia aplikacji.",
+      },
+      heading: {
+        warning: "Niska dokładność kompasu",
+        advice:
+          "Zamiast strzałki widoczny jest azymut, czyli kąt mierzony od północy zgodnie z ruchem wskazówek zegara.",
+      },
+      first: {
+        waiting: true,
+        age: "—",
+        warning: "Oczekiwanie na pozycję GPS",
+        advice:
+          "Odbiornik wykrył nadajnik, ale nie otrzymał jeszcze pozycji. Pierwszy pomiar GPS najlepiej wykonać na otwartym terenie.",
+      },
+    };
+    function state() {
+      return {
+        age: "8 s",
+        radio: "5 s",
+        ...scenarios[$("scenario").value],
+        id: $("scenario").value,
+      };
+    }
+    function warning(s) {
+      return s.warning
+        ? `<div class="warnbox ${["lost", "usb"].includes(s.id) ? "bad" : "alert"}" role="status"><b>${s.warning}</b>${s.advice}</div>`
+        : "";
+    }
+    function times(s) {
+      return `<div class="times"><span>${icon("clock")} GPS <b>${s.waiting ? 'Brak pozycji' : s.age + ' temu'}</b></span><span>${icon("kit")} Radio <b>${s.radio} temu</b></span></div>`;
+    }
+    function cadence(seconds) {
+      return seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`;
+    }
+    function schedule(key, enabled) {
+      const p = presets[key];
+      const regular = enabled ? (p.fallback ?? p.report) : p.report;
+      const minimum = enabled ? p.minimum : regular;
+      const interval = enabled ? `${minimum}–${regular} s` : `${regular} s`;
+      return { regular, minimum, interval };
+    }
+    function openModes() {
+      chooseMode(pending?.key ?? unverified?.key ?? confirmed);
+    }
+    function chooseMode(key) {
+      const request = pending ?? unverified;
+      adaptive = request?.key === key ? request.adaptive : savedAdaptive[key];
+      selected = key;
+      go("modes");
+      $("mode-" + key).focus({ preventScroll: true });
+    }
+    function toggleAdaptive() {
+      if (pending) return;
+      adaptive = !adaptive;
+      const offset = $("view").scrollTop;
+      go("modes");
+      $("view").scrollTop = offset;
+      $("adaptive").focus({ preventScroll: true });
+    }
+    function sameRequest(request) {
+      return request?.key === selected && request.adaptive === adaptive;
+    }
+    function unchanged() {
+      return !unverified && confirmed === selected && savedAdaptive[confirmed] === adaptive;
+    }
+    function linkUnavailable(s) {
+      return s.id === "lost" || s.id === "usb";
+    }
+    function requestMode() {
+      const s = state();
+      if (pending || linkUnavailable(s) || unchanged()) return;
+      // Snapshot both values; browsing another preset cannot alter an in-flight request.
+      const request = { key: selected, adaptive };
+      const readback = s.id === "timeout" ? null : { ...request };
+      pending = { ...request, timer: setTimeout(() => finishMode(readback), 1600) };
+      unverified = null;
+      go("map");
+    }
+    function finishMode(readback) {
+      clearTimeout(pending.timer);
+      if (readback?.key === pending.key && readback.adaptive === pending.adaptive) {
+        confirmed = readback.key;
+        savedAdaptive[confirmed] = readback.adaptive;
+      } else {
+        unverified = { key: pending.key, adaptive: pending.adaptive };
+      }
+      pending = null;
+      go(screen);
+    }
+    function modeLink(s) {
+      const current = presets[confirmed];
+      let label = `Tryb: ${current.name}`;
+      let hint = savedAdaptive[confirmed] ? `LoRa: ${schedule(confirmed, true).interval}` : `LoRa co ${cadence(current.report)}`;
+      if (pending) {
+        label = `Zmiana: ${presets[pending.key].name}`;
+        hint = "Weryfikacja…";
+      } else if (unverified) {
+        label = "Brak potwierdzenia";
+        hint = `Ostatni: ${current.name}`;
+      } else if (linkUnavailable(s)) {
+        label = `Ostatni: ${current.name}`;
+      }
+      return `<button class="mode-link ${pending || unverified ? 'alert' : 'soft'}" onclick="openModes()" aria-label="Tryby śledzenia. ${label}. ${hint}"><span>${label}<small>${hint}</small></span>${icon('next')}</button>`;
+    }
+    function modeAction(s) {
+      if (pending) return `<div class="warnbox alert" role="status">Trwa weryfikacja ustawień nadajnika dla trybu ${presets[pending.key].name}.</div>`;
+      if (linkUnavailable(s)) return `<div class="warnbox alert"><b>Tylko podgląd</b>${s.id === 'usb' ? 'Podłącz odbiornik USB, aby zastosować zmiany.' : 'Zmiana ustawień wymaga łączności radiowej z nadajnikiem.'}</div>`;
+      if (unchanged()) return `<button class="primary" onclick="go('map')">${icon('map')} Wróć do mapy</button>`;
+      const action = sameRequest(unverified) ? "Ponów próbę" : "Zastosuj zmiany";
+      return `<button class="primary" id="apply-mode" onclick="requestMode()">${icon('tick')} ${action}</button>`;
+    }
+    // A what-if check for one usable fix, not a radio delivery prediction.
+    function reportDecision(p, enabled, elapsed, displacement) {
+      const regular = enabled ? (p.fallback ?? p.report) : p.report;
+      if (elapsed >= regular) return 'regular';
+      if (enabled && elapsed >= p.minimum && displacement >= p.meters) return 'early';
+      return 'wait';
+    }
+    function updateTrial() {
+      const elapsed = $("elapsed").valueAsNumber, distance = $("displacement").valueAsNumber;
+      $("seconds").textContent = `${elapsed} s`;
+      $("metres").textContent = `${distance} m`;
+      const p = presets[selected];
+      const result = reportDecision(p, adaptive, elapsed, distance);
+      const missing = [];
+      if (elapsed < p.minimum) missing.push(`${p.minimum - elapsed} s do minimalnego odstępu`);
+      if (distance < p.meters) missing.push(`${p.meters - distance} m do progu przemieszczenia`);
+      $("outcome").textContent = {
+        wait: `Brak transmisji. Pozostało ${missing.join(' oraz ')}.`,
+        early: 'Raport wcześniejszy. Upłynął wymagany czas i przemieszczenie osiągnęło próg.',
+        regular: 'Raport okresowy. Po upływie ustalonego czasu nadajnik przesyła pozycję niezależnie od ruchu.',
+      }[result];
+      $("outcome").className = result === 'wait' ? 'alert' : 'soft';
+    }
+    function trial(p, regular) {
+      return `<details class="trial" ontoggle="if(this.open) updateTrial()"><summary>Symulacja warunków transmisji</summary>
+        <p class="sub">Przemieszczenie oznacza odległość w linii prostej od ostatniej przesłanej pozycji, a nie długość trasy ani odległość od telefonu.</p>
+        <label><span class="split">Czas od raportu <b id="seconds"></b></span>
+          <input type="range" id="elapsed" min="0" max="${regular}" value="${p.minimum}" oninput="updateTrial()"></label>
+        <label><span class="split">Przemieszczenie <b id="metres"></b></span>
+          <input type="range" id="displacement" min="0" max="${2 * p.meters}" value="${p.meters}" oninput="updateTrial()"></label>
+        <output id="outcome" for="elapsed displacement"></output>
+        <p class="sub">Symulacja zakłada dostępność pomiaru GPS i wolny kanał radiowy. Wartości testowe nie zmieniają ustawień trybu.</p></details>`;
+    }
+    function modes(s) {
+      const p = presets[selected];
+      const { regular, minimum, interval } = schedule(selected, adaptive);
+      const range = (fn) => adaptive ? `${fn(regular)}–${fn(minimum)}` : fn(regular);
+      const airtime = range(t => (100 * 0.64 / t).toFixed(1).replace('.', ','));
+      const current = pending || unverified || linkUnavailable(s) ? "Ostatni potwierdzony tryb" : "Bieżący tryb";
+      return `<div class="scroller stack">
+        <div class="split"><div><h1>Tryb śledzenia</h1><small>${current}: <b>${presets[confirmed].name}${savedAdaptive[confirmed] ? ' · Adaptive Reporting' : ''}</b></small></div>
+          <button class="soft" aria-label="Wróć do mapy bez zmian" onclick="go('map')">${icon('close')}</button></div>
+        <div class="choices" role="group" aria-label="Wybierz tryb, aby zobaczyć jego parametry">
+          ${Object.entries(presets).map(([key, mode]) => {
+            const ar = key === selected ? adaptive : savedAdaptive[key];
+            return `<button id="mode-${key}" aria-pressed="${selected === key}" onclick="chooseMode('${key}')">${icon(mode.symbol)}${mode.name}<small>${ar ? schedule(key, true).interval : 'co ' + cadence(mode.report)}</small></button>`;
+          }).join('')}
+        </div>
+        ${unverified ? `<div class="warnbox alert" role="status"><b>${presets[unverified.key].name}: brak potwierdzenia</b>Brak odczytu z nadajnika. Nie wiadomo, czy zmiana została zastosowana.</div>` : ''}
+        <section class="panel stack preset-info" aria-live="polite">
+          <div class="split"><h2>${p.name}</h2><span class="tag">${range(t => 3600 / t)} raportów/h</span></div>
+          <p class="sub">${p.description}</p>
+          <div class="cadence ${adaptive ? 'adaptive' : ''}"><span><small>Pomiar GPS</small><b>${p.gps} s</b></span><span><small>Raport LoRa</small><b>${interval}</b></span></div>
+          <button id="adaptive" class="split" role="switch" aria-checked="${adaptive}" aria-label="Adaptive Reporting" aria-describedby="rule" onclick="toggleAdaptive()" ${pending ? 'disabled' : ''}>
+            Adaptive Reporting <span class="switch" aria-hidden="true"></span>
+          </button>
+          <p id="rule" class="sub">${adaptive
+            ? `Nadajnik wysyła raport co <b>${regular} s</b>. Może go wysłać już po <b>${minimum} s</b>, jeśli Luna przemieści się o co najmniej <b>${p.meters} m</b> w linii prostej od ostatniej przesłanej pozycji.`
+            : selected === 'active'
+              ? 'Stały odstęp zapewnia najczęstsze raportowanie. Po włączeniu tej funkcji odstęp wydłuża się do 30 s przy niewielkim ruchu.'
+              : 'Po włączeniu tej funkcji nadajnik może przesłać pozycję wcześniej, jeśli Luna oddali się od ostatniej przesłanej pozycji. Częstotliwość pomiarów GPS pozostaje bez zmian.'}</p>
+          ${modeAction(s)}
+        </section>
+        <section class="panel technical"><h2>Parametry symulacji</h2>
+          <p class="sub">GPS określa pozycję Luny. Nadajnik przesyła ją przez radio LoRa. Znacznik na mapie zmienia się dopiero po odebraniu nowszego pomiaru.</p>
+          ${row('Raport okresowy', `co ${regular} s`)}
+          ${adaptive ? row('Raport wcześniejszy', `≥ ${minimum} s i ≥ ${p.meters} m`) + trial(p, regular) : ''}
+          ${row('Region i tryb LoRa', 'EU_868 · LONG_FAST')}
+          ${row('Moc nadawania', '5 dBm')}
+          ${row('Szacowany czas nadawania', `≈ ${airtime}%`)}
+          <details class="trial"><summary>Jak obliczono czas nadawania?</summary>
+            <p class="sub">To część godziny, którą nadajnik przeznacza na przesyłanie pozycji. W obliczeniu przyjęto 55 bajtów i około 0,64 s na raport. Limit 10% obejmuje wszystkie transmisje nadajnika, nie tylko raporty pozycji.</p>
+            ${selected === 'active' ? '<p class="sub">Przy odstępie 5 s same raporty pozycji zajęłyby około 12,8% czasu. Dlatego najkrótszy odstęp w tym trybie wynosi 10 s.</p>' : ''}
+          </details>
+          <p class="sub">Podane odstępy są wartościami docelowymi. Słaby sygnał GPS, ograniczony zasięg lub zajęty kanał radiowy mogą opóźnić aktualizację.</p>
+        </section>
+        <p class="sub">Symulacja nie zmienia ustawień urządzeń.</p>
+      </div>`;
+    }
+    function landscape(s) {
+      return `<svg class="mapdraw" role="img" aria-label="Fikcyjna mapa lasu, północ u góry" viewBox="0 0 390 410" preserveAspectRatio="xMidYMid slice"><defs>
+ <pattern id="wood" width="48" height="56" patternUnits="userSpaceOnUse"><path d="M7 16l4-7 4 7M33 44l4-7 4 7" fill="none" stroke="#7aa584" stroke-width="2" opacity=".37"/></pattern>
+ <g id="roads" fill="none" stroke-linejoin="round"><path d="M-85 0Q5 65 61 149T154 240L232 253 279 230 345 218 470 157M62 149L20 206-11 300-73 314M-50 467L91 314 153 240 186 171 211 108 286-50M279 230L254 304 265 380 342 462M106 296Q86 256 38 242"/></g>
+ </defs><rect x="-150" y="-200" width="720" height="900" fill="#e9eedb"/><path d="M-120-180H600V116L324 144 233 94 204 165 174 189 156 234 95 219 60 290-90 335Z" fill="#b9dabc"/><path d="M-120-180H600V116L324 144 233 94 204 165 174 189 156 234 95 219 60 290-90 335Z" fill="url(#wood)"/><path d="M-95 440L15 361 98 344 161 284 211 302 252 265 349 280 444 196 510 630H-100Z" fill="#c7dfbb"/><path d="M-95 440L15 361 98 344 161 284 211 302 252 265 349 280 444 196 510 630H-100Z" fill="url(#wood)"/><g stroke="#819c78" fill="none" opacity=".32"><path d="M-40 103Q85 81 128 147T221 188Q278 134 319 150T478 57"/><path d="M-40 118Q73 96 114 155T221 202Q280 144 327 164T478 74"/><path d="M-44 133Q62 111 101 163T216 219Q289 155 328 180T478 93"/><path d="M-30 344Q57 370 113 348T260 336Q303 341 326 296L398 280"/><path d="M-34 358Q61 387 116 362T263 349Q310 353 338 310L410 293"/></g>
+ <path d="M322-100C298 36 382 61 330 126S401 238 326 266 268 348 330 381 354 443 361 498" stroke="#7dbee2" stroke-width="17" fill="none"/><use href="#roads" stroke="#cfcfb5" stroke-width="10"/><use href="#roads" stroke="#fffdf5" stroke-width="7"/>
+ <path d="M-68 189L69 200 122 165 182 175 243 144 283 203 216 242 193 300 210 430M162 285L80 253-18 244M137 28L122 165M237 254L303 330 436 361" fill="none" stroke="#98896d" stroke-width="2" stroke-dasharray="5 5"/>
+ <g font-size="13" font-weight="580" fill="#405e49"><text x="56" y="131" font-style="italic">Las Sosnowy</text><text x="183" y="334">Polana</text></g>
+ ${!s.waiting ? `<path d="M98 323L140 290 139 269 166 248 164 216 190 201 213 213 229 206 245 184 266 169" fill="none" stroke="white" stroke-width="8"/><path d="M98 323L140 290 139 269 166 248 164 216 190 201 213 213 229 206 245 184 266 169" fill="none" stroke="${s.old ? "#9c641d" : "#d24a24"}" stroke-linecap="round" stroke-linejoin="round" stroke-width="4.5"/><g transform="translate(266 169)"><circle r="35" fill="#df5118" opacity=".12"/><circle r="20" fill="${s.old ? "#955014" : "#c53d19"}" stroke="white" stroke-width="4" ${s.old ? 'stroke-dasharray="5 3"' : ""}/><svg x="-12" y="-12" width="24" height="24" stroke="white" stroke-width="2" color="white" fill="none"><use href="#${s.old ? "clock" : "paw"}"/></svg><rect x="-61" y="-57" width="122" height="27" rx="13" fill="${s.old ? "#814314" : "#143934"}"/><text text-anchor="middle" y="-39" font-size="13" font-weight="700" fill="white">${s.old ? "Ostatni punkt" : "Luna · " + s.age}</text></g>` : ""}
+ ${!s.noPhone ? `<circle cx="130" cy="300" r="26" fill="#337ccd" opacity=".18"/><circle cx="130" cy="300" r="11" fill="#1868c0" stroke="white" stroke-width="4"/><rect x="65" y="286" width="42" height="27" rx="13" fill="white"/><text x="86" y="305" text-anchor="middle" fill="#15528f" font-size="14" font-weight="750">Ty</text>` : ""}</svg>`;
+    }
+    function map(s) {
+      return `<div class="walk"><div class="map">${landscape(s)}<div class="overlay"><span class="name">Luna<small>28:14 · offline</small></span><button class="connection ${s.id === 'usb' || s.id === 'lost' ? 'bad' : s.old || s.waiting ? 'alert' : 'soft'}" onclick="go('kit')" aria-label="Sprawdź stan połączenia">${icon('kit')} Łączność</button></div></div>
+<div class="sheet">${warning(s)}${s.waiting || s.noPhone ? "" : `<div class="split"><div><div class="eyebrow">${s.old ? "Do ostatniego punktu" : "W linii prostej do Luny"}</div><div class="distance">184 m</div></div><h2 class="row">${s.id === "heading" ? "" : icon("arrow")} NE · 46°</h2></div>`}<div class="readings">${times(s)}${modeLink(s)}</div><button class="primary" onclick="go('${s.waiting || s.noPhone ? "kit" : "find"}')">${icon(s.waiting || s.noPhone ? "kit" : "find")}${s.waiting || s.noPhone ? "Sprawdź łączność" : s.old ? "Kierunek do ostatniej pozycji" : "Znajdź Lunę"}</button></div></div>`;
+    }
+    function find(s) {
+      const off = s.noPhone || s.waiting;
+      if (off) return `<div class="dark"><h1>Kierunek niedostępny</h1>${warning(s)}<button class="primary" onclick="go('map')">${icon('map')} Wróć do mapy</button></div>`;
+      return `<div class="dark"><div class="split" style="width:100%"><span class="row">${icon("paw")} Luna</span><span class="tag ${s.old ? "alert" : ""}">Pomiar GPS: ${s.age} temu</span></div>
+        ${warning(s)}
+        <div><div class="big">184 m</div><p class="sub">w linii prostej do ostatniej znanej pozycji Luny</p></div>
+${s.id === "heading" ? `<div class="big mark">46° NE</div>` : `<svg class="dial" viewBox="0 0 300 300" role="img" aria-label="Obróć się o 34 stopnie w prawo"><circle cx="150" cy="150" r="128" fill="#103c38" stroke="#4f726c"/><g transform="rotate(-12 150 150)">${Array.from({ length: 72 }, (_, i) => `<path d="M150 29v${i % 6 ? 6 : 14}" stroke="${i % 6 ? "#5e9688" : "#c9efda"}" stroke-width="${i % 6 ? 1 : 2.5}" transform="rotate(${i * 5} 150 150)"/>`).join("")}<g font-size="18" font-weight="700" text-anchor="middle" fill="#c0e8d8"><text x="150" y="17">N</text><text x="150" y="297">S</text><text x="10" y="156">W</text><text x="289" y="156">E</text></g></g><path d="M143 20h14l-7 10Z" fill="white"/><g transform="rotate(34 150 150)"><path d="M150 45L96 217 150 185 204 217Z" fill="${s.old ? "#ffc886" : "#a2f5cd"}"/><path d="M150 45V185L204 217Z" fill="${s.old ? "#e7a25b" : "#36bc99"}"/></g></svg>`}
+        <div><h2>${s.id === "heading" ? "Północny wschód" : "Obróć się o 34° w prawo"}</h2>
+          ${s.id === "heading" ? '' : '<p class="sub">Azymut 46° · północny wschód (NE)</p>'}
+        </div>
+        <button class="primary" onclick="go('map')">${icon("map")} Wróć do mapy</button></div>`;
+    }
+    const row = (a, b, c = "") =>
+      `<div class="listrow"><div><b>${a}</b><small>${c}</small></div><strong>${b}</strong></div>`;
+    function kit(s) {
+      return `<div class="scroller stack"><h1>Łączność</h1>${warning(s)}
+        <section class="panel"><h2 class="row">${icon("kit")} Nadajnik Luny</h2>
+          ${row("Ostatni pomiar GPS", s.waiting ? "Brak pomiaru" : s.age + " temu")}
+          ${row("Kontakt radiowy", s.radio + " temu")}
+          <p class="sub">Czas pomiaru GPS dotyczy pozycji Luny. Kontakt radiowy oznacza odbiór dowolnych danych z nadajnika, również bez nowej pozycji.</p>
+        </section>
+        <section class="panel"><h2>Ostatnie potwierdzone ustawienia</h2>
+          ${row("Tryb śledzenia", presets[confirmed].name, pending ? "Trwa weryfikacja" : unverified ? "Bieżący tryb nieznany" : "")}
+          ${row("Adaptive Reporting", savedAdaptive[confirmed] ? "Włączone" : "Wyłączone")}
+        </section>
+        <section class="panel"><h2 class="row">${icon("gps")} Telefon</h2>
+          ${row("Odbiornik USB", s.id === "usb" ? "Odłączony" : "Podłączony")}
+          ${row("Lokalizacja", s.noPhone ? "Brak pozycji" : "Dostępna")}
+          ${row("Kompas", s.id === "heading" ? "Niska dokładność" : "Dostępny")}
+          ${row("Mapa offline", "Dostępna")}
+        </section>
+<button class="primary" onclick="go('map')">${icon('map')} Wróć do mapy</button></div>`;
+    }
+    function hardware() {
+      const hw = setupCard ?? sampleCard;
+      const stamp = setupCard ? new Date(hw.verifiedAt).toLocaleString('pl-PL', {dateStyle: 'medium', timeStyle: 'short'}) : '';
+      const milliwatts = Math.pow(10, hw.powerDbm / 10).toFixed(1).replace('.', ',');
+      return `<div class="scroller stack hardware">
+        <h1>Informacje o sprzęcie</h1>
+        <div class="warnbox ${setupCard ? 'soft' : 'alert'}">
+          ${setupCard
+            ? `<b>Odczyt podczas konfiguracji · ${stamp}</b>Wersje FW i ustawienia radia zapisano podczas weryfikacji obu urządzeń. Nie jest to odczyt na żywo.`
+            : '<b>Dane przykładowe</b>Wersje FW i ustawienia radia przedstawiają konfigurację referencyjną. Nie odczytano ich z podłączonego zestawu.'}
+        </div>
+        <section class="panel"><h2 class="row">${icon('hardware')} Firmware (FW)</h2>
+          <p class="sub">Meshtastic · Seeed XIAO ESP32-S3</p>
+          ${row('Nadajnik', hw.tracker.firmware, hw.tracker.role)}
+          ${row('Odbiornik', hw.receiver.firmware, hw.receiver.role)}
+        </section>
+        <section class="panel"><h2 class="row">${icon('kit')} Zasięg LoRa</h2>
+          ${row('Dane producenta', '2–5 km', 'Seeed Studio · antena U.FL')}
+          ${row('Zasięg zestawu', 'Brak pomiaru')}
+          <p class="sub">Zasięg katalogowy nie określa bezpiecznej odległości od Luny. Nisko umieszczona antena, nierówności terenu, las i zabudowa mogą znacznie ograniczyć odbiór.</p>
+        </section>
+        <section class="panel"><h2>Łącze radiowe</h2>
+          ${row('Moduł LoRa', 'Wio-SX1262')}
+          ${row('Zakres modułu', '862–930 MHz')}
+          ${row('Pasmo ' + hw.region, '869,400–869,650 MHz')}
+          ${row('Częstotliwość środkowa', '869,525 MHz', 'Kanał ' + hw.slot)}
+          ${row('Szerokość kanału', '250 kHz')}
+          ${row('Tryb LoRa', hw.modem)}
+          ${row('Moc nadawania', `${hw.powerDbm} dBm ≈ ${milliwatts} mW`)}
+          <p class="sub">Zakres modułu opisuje możliwości sprzętu. Region i tryb LoRa określają, z której części pasma korzysta zestaw. Zmiana trybu śledzenia nie zmienia częstotliwości.</p>
+          <details><summary>Parametry transmisji</summary>
+            ${row('Współczynnik rozpraszania', hw.modem === 'LONG_FAST' ? 'SF11' : 'SF9')}
+            ${row('Kodowanie', '4/5')}
+            ${row('Limit czasu nadawania', '10% · 360 s/h')}
+            <p class="sub">Wyższy współczynnik rozpraszania ułatwia odbiór słabego sygnału, ale wydłuża transmisję. Limit czasu obejmuje wszystkie transmisje danego urządzenia.</p>
+          </details>
+        </section>
+        <section class="panel"><h2 class="row">${icon('gps')} Pozycjonowanie</h2>
+          ${row('Moduł GNSS', 'Quectel L76K', 'Nadajnik')}
+          ${row('Obsługiwane systemy', 'GPS, BeiDou, GLONASS, QZSS')}
+          ${row('Częstotliwość pomiarów', '1 Hz domyślnie, do 5 Hz')}
+          <p class="sub">Moduł może wyznaczać pozycję do pięciu razy na sekundę. O częstotliwości raportów na telefonie decydują osobne ustawienia transmisji LoRa.</p>
+          <details><summary>Pasma odbioru i dokładność</summary>
+            ${row('GPS L1', '1575,42 MHz')}${row('BeiDou B1', '1561,098 MHz')}${row('GLONASS L1', 'ok. 1602 MHz')}
+            ${row('Dokładność katalogowa', '2 m CEP')}
+            <p class="sub">CEP 2 m oznacza, że w warunkach testu producenta połowa pomiarów mieściła się w promieniu 2 m od rzeczywistej pozycji. To nie jest maksymalny błąd.</p>
+          </details>
+        </section>
+        <section class="panel"><h2>Połączenie z telefonem</h2>
+          ${row('Interfejs odbiornika', 'USB OTG · CDC ACM')}
+          <p class="sub">Telefon z Androidem zasila odbiornik i odbiera dane przez USB. Pozycja telefonu służy wyłącznie do obliczenia odległości i kierunku.</p>
+          <p class="sub">Obie płytki obsługują Wi-Fi 2,4 GHz i Bluetooth LE 5.0. Śledzenie nie wymaga tych połączeń ani dostępu do internetu.</p>
+        </section>
+        <p class="sub">Specyfikacje: Seeed Studio, XIAO ESP32-S3 z Wio-SX1262 oraz L76K GNSS. Modele modułów wynikają z projektu zestawu, a nie z automatycznego wykrywania akcesoriów.</p>
+      </div>`;
+    }
+    function go(next) {
+      screen = next;
+      $("view").innerHTML = { map, find, kit, modes, hardware }[screen](state());
+      $("view").scrollTop = 0;
+      document.querySelector("nav").innerHTML = Object.entries(screens)
+        .map(
+          ([id, title]) =>
+            `<button ${id === screen ? 'aria-current="page"' : ""} onclick="go('${id}')">${icon(id)} ${title}</button>`,
+        )
+        .join("");
+    }
+    $("scenario").onchange = () => {
+      if (pending && (linkUnavailable(state()) || $("scenario").value === 'timeout')) finishMode(null);
+      else go(screen);
+    };
+    go("map");
+  </script>
+</html>

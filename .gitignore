@@ -1,0 +1,14 @@
+.direnv/
+result
+__pycache__/
+*.pyc
+.gradle/
+.idea/
+**/build/
+local.properties
+*.jks
+*.keystore
+*.pmtiles
+*.osm.pbf
+*.gpx
+private/
