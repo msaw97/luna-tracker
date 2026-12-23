@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import time
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 
 from meshtastic.protobuf import mesh_pb2
 from meshtastic.serial_interface import SerialInterface
@@ -24,6 +25,7 @@ def describe_position(pos, fixed, now):
         'source': source,
         'internal_position_candidate': coords and not fixed and source == 'LOC_INTERNAL',
         'reported_age_s': now - stamp if coords and stamp else None,
+        'age_source': ('timestamp' if pos.get('timestamp') else 'time') if coords and stamp else None,
     }
     for key in ('fixQuality', 'fixType', 'satsInView', 'HDOP'):
         if key in pos:
@@ -41,33 +43,47 @@ def check_port(port):
         os.close(fd)
 
 
-def snapshot(port):
+@contextmanager
+def connect(port):
     check_port(port)
-    radio = SerialInterface(devPath=port, connectNow=False, timeout=10)
+    radio = SerialInterface(devPath=port, connectNow=False, timeout=15)
     try:
         radio.connect()
-        if not radio.myInfo or not radio.metadata:
-            raise RuntimeError('No local device metadata')
-        config = radio.localNode.localConfig
-        gps, lora = config.position, config.lora
-        node = radio.getMyNodeInfo() or {}
-        return {
-            'board': mesh_pb2.HardwareModel.Name(radio.metadata.hw_model),
-            'firmware': radio.metadata.firmware_version,
-            'uptime_s': node.get('deviceMetrics', {}).get('uptimeSeconds'),
-            'gps_mode': gps.GpsMode.Name(gps.gps_mode),
-            'fixed_position': gps.fixed_position,
-            'gps_update_s': gps.gps_update_interval,
-            'broadcast_s': gps.position_broadcast_secs,
-            'smart_broadcast': gps.position_broadcast_smart_enabled,
-            'position': describe_position(node.get('position') or {}, gps.fixed_position, int(time.time())),
-            'region': lora.RegionCode.Name(lora.region),
-            'preset': lora.ModemPreset.Name(lora.modem_preset),
-            'tx_setting': lora.tx_enabled,
-        }
+        yield radio
     finally:
         if radio.stream:
             radio.close()
+
+
+def describe_radio(radio):
+    if not radio.myInfo or not radio.metadata:
+        raise RuntimeError('No local device metadata')
+    config = radio.localNode.localConfig
+    gps, lora = config.position, config.lora
+    node = radio.getMyNodeInfo() or {}
+    return {
+        'board': mesh_pb2.HardwareModel.Name(radio.metadata.hw_model),
+        'firmware': radio.metadata.firmware_version,
+        'role': config.device.Role.Name(config.device.role),
+        'uptime_s': node.get('deviceMetrics', {}).get('uptimeSeconds'),
+        'gps_mode': gps.GpsMode.Name(gps.gps_mode),
+        'fixed_position': gps.fixed_position,
+        'gps_update_s': gps.gps_update_interval,
+        'broadcast_s': gps.position_broadcast_secs,
+        'smart_broadcast': gps.position_broadcast_smart_enabled,
+        'smart_min_s': gps.broadcast_smart_minimum_interval_secs,
+        'smart_min_m': gps.broadcast_smart_minimum_distance,
+        'position': describe_position(node.get('position') or {}, gps.fixed_position, int(time.time())),
+        'region': lora.RegionCode.Name(lora.region),
+        'preset': lora.ModemPreset.Name(lora.modem_preset),
+        'tx_setting': lora.tx_enabled,
+    }
+
+
+def snapshot(port):
+    # The upstream library sometimes prints packet contents directly.
+    with open(os.devnull, 'w') as discard, redirect_stdout(discard), redirect_stderr(discard), connect(port) as radio:
+        return describe_radio(radio)
 
 
 def main():

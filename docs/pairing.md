@@ -1,8 +1,8 @@
 # Setup Station guide
 
-[← Documentation](../README.md#documentation) · [Profiles](#setup-station-profiles) · [Pairing steps](#supervised-sequence) · [Hardware card](#offline-hardware-card) · [Recovery](#failure-and-recovery)
+[← Documentation](../README.md#documentation) · [Profiles](#setup-station-profiles) · [Pairing steps](#supervised-sequence) · [Live observation](#live-observation) · [Hardware card](#offline-hardware-card) · [Recovery](#failure-and-recovery)
 
-Use the Setup Station to inspect one board or pair two boards over USB. [The pairing tool](../tools/pair.py) uses Meshtastic Python 2.7.11 and has been tested with simulated peers, **not yet on a physical pair**. It does not flash firmware, perform a factory reset, create a backup or require a phone.
+Use [luna](../tools/station.py) to inspect, pair and monitor two boards over USB. The [pairing engine](../tools/pair.py) uses Meshtastic Python 2.7.11 and has been tested with simulated peers, **not yet on a physical pair**. It does not flash firmware, perform a factory reset, create a backup or require a phone.
 
 ## Before USB
 
@@ -11,26 +11,31 @@ Use the Setup Station to inspect one board or pair two boards over USB. [The pai
 3. For pairing, use two `SEEED_XIAO_S3` boards running Meshtastic `2.7.15.567b8ea`. Start with factory `CLIENT` roles, one factory primary, no other active channels, region `UNSET`, no fixed position, no admin delegation and no power saving. An existing matched Luna pair can also be reconfigured.
 4. Secure backups separately before writing. Keep raw exports, debug logs, device IDs, channel keys and coordinates out of Git, the Nix store, shell history and screenshots. Never print a channel QR on either device.
 
-Run the [offline checks](../README.md#run-the-tools-without-hardware) first. For the commands below, open a shell in the repository root:
+Follow the [Linux installation guide](installation.md) first. For the commands below, use the installed CLI or open a shell in the repository root:
 
 ```sh
-nix develop path:.
+nix develop
 ```
 
 ## Inspect one board on Linux
 
-[probe.py](../tools/probe.py) reads a local Meshtastic USB snapshot. It does not change settings or send a mesh test message. Use a running Meshtastic device, not a bootloader.
+Run `luna --help` or `luna COMMAND --help` for options. `luna status --offline` checks the runtime and packaged assets without USB. `luna devices` discovers matching boards; `luna setup` generates [host USB configuration](installation.md#identify-the-sockets), not radio settings. Use a running Meshtastic device, not a bootloader. `ports` checks the paths, permissions, USB model and distinct device numbers **without opening serial ports**. `status` opens only the requested board(s), reads the [local snapshot](../tools/probe.py) and checks compatibility. Neither changes settings or sends a mesh test.
 
 ```sh
-python tools/probe.py --port /dev/luna-tracker
+luna ports
+luna status tracker
+luna status receiver
+luna status --json
 ```
 
-The default is `/dev/luna-tracker`. If that alias is not configured, substitute a verified device path such as `/dev/ttyACM0`. The output omits coordinates, device identifiers, channel names and keys.
+The default aliases are `/dev/luna-tracker` and `/dev/luna-receiver`. Without aliases, pass verified paths after each command, e.g. `luna status receiver --receiver /dev/ttyACM1`. Never infer roles from the enumeration order. The CLI expects a Seeed USB CDC device (`2886:0059`) and the board/firmware above. A port marked `ready` may still be busy or running different firmware.
+
+`status` without a role checks both boards independently. A missing Receiver does not prevent a Transmitter readback but makes the combined check fail. The output omits coordinates, node identifiers, channel names and keys. A factory board can still show `CLIENT` and `UNSET` regardless of its intended role.
 
 | Field | Interpretation |
 |---|---|
 | `position.internal_position_candidate` | An internal, non-fixed position is present. It may be cached. |
-| `position.reported_age_s` | Based on the position timestamp if available, otherwise the reported time. The fallback need not be the GPS measurement time. |
+| `position.reported_age_s` | Check `position.age_source`: `timestamp` is the measurement timestamp; `time` is only a fallback, not proof of freshness. |
 | `tx_setting` | Configured transmit flag, not proof of radio transmission or reception. |
 
 ## Setup Station profiles
@@ -46,24 +51,21 @@ Choose **one profile for the entire sequence**. Start with `walk`. These setting
 The built-ins use `LONG_FAST` and 5 dBm. The CLI selects `EU_868`, slot 1, with duty-cycle enforcement. When Adaptive Reporting is off, the [effective minimum interval](radio-evidence.md#adaptive-reporting) equals the regular period even if the preview shows a different `smart_s`.
 
 ```sh
-python tools/pair.py preview --profile walk
+luna profiles
+luna preview --profile walk --json
 ```
 
-`preview` is the default and the only phase that runs without USB. A local JSON file can replace the profile name. Use the exact public fields and limits in [presets.py](../tools/presets.py), never a radio export. The CLI rejects extra fields, duplicate keys and invalid values before opening either port.
+`profiles` and `preview` run offline. A local JSON file can replace the profile name. Use the exact public fields and limits in [presets.py](../tools/presets.py), never a radio export. The CLI rejects extra fields, duplicate keys and invalid values before opening either port.
 
 ## Supervised sequence
 
-Read the [pairing diagram](architecture.md#2-at-home-pairing-on-the-setup-station) first. Set both variables to **verified, distinct ports**. `/dev/luna-receiver` is an example, not an installed alias. The helper below runs one phase at a time; the last line only inspects the devices.
+Read the [pairing diagram](architecture.md#2-at-home-pairing-on-the-setup-station) first. Confirm the physical roles with `luna ports` and `luna status`. `luna inspect` opens both devices together. It checks two distinct node identities and rejects unrelated private channels. It does not generate a key or change settings.
 
 ```sh
-TX_PORT=/dev/luna-tracker
-RX_PORT=/dev/luna-receiver
-PROFILE=walk
-luna() {
-  python tools/pair.py --tracker "$TX_PORT" --receiver "$RX_PORT" --profile "$PROFILE" "$@"
-}
 luna inspect
 ```
+
+Commands below assume the default aliases and `walk`. When using another profile, supply `--profile NAME` on `stage`, `arm`, `test`, `verify` and `watch receiver`.
 
 **Do not automate the sequence.** After a write, let both boards finish saving, restart both, verify the USB paths and start a fresh invocation. Disconnecting USB may not restart a battery-powered Transmitter. Confirm operation in Poland, antenna gain and applicable power and [airtime limits](radio-evidence.md#airtime-budget) before enabling transmission.
 
@@ -78,9 +80,24 @@ luna inspect
 
 The peer check matches the source, broadcast destination, private channel index, application and payload. It requires negative RSSI, an unchanged one-hop limit and no MQTT. Record the reported RSSI and SNR for both directions. Passing `verify` confirms settings, not GPS freshness, operating range or runtime.
 
+## Live observation
+
+Use one [monitor](../tools/monitor.py) at a time. Both modes listen without requesting a position, editing settings or sending test traffic. Run the first on the GPS-enabled Transmitter; run the second **only after `verify`**, with the Transmitter on battery.
+
+```sh
+luna watch tracker --seconds 300
+luna watch receiver --seconds 600
+```
+
+- **Tracker:** counts valid, locked [firmware GPS publications](https://github.com/meshtastic/firmware/blob/567b8ea/src/gps/GPS.cpp#L1059-L1073). Reads only the measurement timestamp, lock state and reported satellite count. If firmware logging is unavailable, the result is inconclusive, not proof of a GPS fault.
+- **Receiver:** checks the local profile, private primary and unique external favorite. Counts unique decoded packets with RF metadata from that peer on channel 0, excluding MQTT. Displays radio silence separately from fix age. `from_start_m` is displacement from the first accepted position, not path length. Neither a favorite nor an RF packet proves the sender’s identity.
+- **Both:** synchronize the Setup Station clock first. Only strictly increasing measurements dated within the test count as new fixes. Summary age statistics describe fixes **at arrival**, not time spent without updates. The [50 m test](field-test.md#3-prove-live-positions-on-the-setup-station) still requires a person to move the Transmitter and assess the result.
+
+`--json` emits an array for `devices`, a single object for `ports`, `status`, `profiles` and `preview`, or one JSON object per event for `watch`. No files are recorded automatically. Exit codes: `0` success (`watch`: at least two new fixes), `1` access/read failure, `2` invalid arguments or refused operation, `3` inconclusive observation, `130` interrupted.
+
 ## Offline hardware card
 
-After restarting both boards, run this **instead of** the final `luna verify`, using the helper and profile above:
+After restarting both boards, run this **instead of** the final `luna verify`, using the same profile:
 
 ```sh
 luna verify --setup-html "$HOME/Luna-setup.html"

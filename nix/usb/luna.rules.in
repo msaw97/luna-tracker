@@ -1,0 +1,3 @@
+# Luna Setup Station: these roles follow USB sockets, not device numbers.
+SUBSYSTEM=="tty", KERNEL=="ttyACM*", ENV{ID_VENDOR_ID}=="2886", ENV{ID_MODEL_ID}=="0059", ENV{ID_PATH}=="@tracker@", GROUP:="@group@", MODE:="0660", SYMLINK+="luna-tracker"
+SUBSYSTEM=="tty", KERNEL=="ttyACM*", ENV{ID_VENDOR_ID}=="2886", ENV{ID_MODEL_ID}=="0059", ENV{ID_PATH}=="@receiver@", GROUP:="@group@", MODE:="0660", SYMLINK+="luna-receiver"

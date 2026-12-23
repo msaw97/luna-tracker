@@ -7,17 +7,16 @@ import os
 import secrets
 import sys
 import time
-from contextlib import ExitStack, contextmanager, redirect_stdout, redirect_stderr
+from contextlib import ExitStack, redirect_stdout, redirect_stderr
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event
 
 from meshtastic.protobuf import channel_pb2, config_pb2, mesh_pb2, portnums_pb2
-from meshtastic.serial_interface import SerialInterface
 from pubsub import pub
 
 from presets import Refuse, load, require
-from probe import check_port
+from probe import connect
 
 LoRa = config_pb2.Config.LoRaConfig
 Position = config_pb2.Config.PositionConfig
@@ -47,48 +46,62 @@ def primary(node):
     return node.channels[0].settings
 
 
+def check_board(radio, role):
+    require(role in ROLES, 'Unknown USB role.')
+    num = identity(radio)
+    node = radio.localNode
+    cfg = node.localConfig
+    require(all(cfg.HasField(k) for k in ('device', 'lora', 'position', 'power', 'bluetooth', 'security'))
+            and all(node.moduleConfig.HasField(k) for k in ('mqtt', 'telemetry')),
+            'Incomplete local snapshot; stop.')
+    expected = Device.TRACKER if role == 'tracker' else Device.CLIENT_MUTE
+    require(cfg.device.role in (Device.CLIENT, expected) and not cfg.position.fixed_position
+            and not cfg.power.is_power_saving, 'Check port roles, fixed position and power saving.')
+    require(cfg.lora.region in (LoRa.UNSET, LoRa.EU_868), 'Not an EU_868 or fresh board.')
+    require(not cfg.security.is_managed and not cfg.security.admin_channel_enabled
+            and not any(cfg.security.admin_key) and not cfg.lora.ignore_incoming,
+            'Review existing admin or filtering policy first.')
+    primary(node)
+    return num
+
+
+def external_favorites(receiver):
+    return {n for n, data in list(receiver.nodesByNum.items())
+            if n != receiver.myInfo.my_node_num and data.get('isFavorite')}
+
+
 def preflight(radios):
-    ids = tuple(identity(r) for r in radios)
+    ids = tuple(check_board(r, role) for r, role in zip(radios, ROLES, strict=True))
     require(len(set(ids)) == 2, 'Expected two distinct nodes.')
-    for i, r in enumerate(radios):
-        node = r.localNode
-        cfg = node.localConfig
-        require(all(cfg.HasField(k) for k in ('device', 'lora', 'position', 'power', 'bluetooth', 'security'))
-                and all(node.moduleConfig.HasField(k) for k in ('mqtt', 'telemetry')),
-                'Incomplete local snapshot; stop.')
-        expected = Device.TRACKER if i == 0 else Device.CLIENT_MUTE
-        require(cfg.device.role in (Device.CLIENT, expected) and not cfg.position.fixed_position
-                and not cfg.power.is_power_saving, 'Check port roles, fixed position and power saving.')
-        require(cfg.lora.region in (LoRa.UNSET, LoRa.EU_868), 'Not an EU_868 or fresh board.')
-        require(not cfg.security.is_managed and not cfg.security.admin_channel_enabled
-                and not any(cfg.security.admin_key) and not cfg.lora.ignore_incoming,
-                'Review existing admin or filtering policy first.')
-        primary(node)
-    favorites = {n for n, data in list(radios[1].nodesByNum.items())
-                 if n != ids[1] and data.get('isFavorite')}
+    favorites = external_favorites(radios[1])
     require(not favorites - {ids[0]}, 'Receiver already has other favorites; review manually.')
     return ids, ids[0] in favorites
 
 
-def select_key(nodes, staging):
-    # Never overwrite an unrelated channel. An interrupted first stage may leave
-    # one new private primary and one untouched factory primary; resume in place.
+def factory_primary(node):
+    s = primary(node)
+    return node.localConfig.lora.region == LoRa.UNSET and s.name in ('', 'LongFast') and s.psk == b'\x01'
+
+
+def private_primary(node):
+    s = primary(node)
+    require(s.name == 'LUNA' and len(s.psk) == 32 and len(set(s.psk)) > 1,
+            'Expected factory UNSET or a previously staged Luna primary.')
+    require(not s.uplink_enabled and not s.downlink_enabled, 'Unexpected channel forwarding.')
+    return s
+
+
+def existing_key(nodes, staging):
+    # An interrupted stage may leave one new primary and one factory primary.
     existing = []
     for node in nodes:
-        s = primary(node)
-        fresh = (node.localConfig.lora.region == LoRa.UNSET and s.name in ('', 'LongFast')
-                 and s.psk == b'\x01')
-        if fresh and staging:
+        if staging and factory_primary(node):
             continue
-        require(s.name == 'LUNA' and len(s.psk) == 32 and len(set(s.psk)) > 1,
-                'Expected factory UNSET or a previously staged Luna primary.')
-        if not staging:
-            require(not s.uplink_enabled and not s.downlink_enabled, 'Unexpected channel forwarding.')
-        existing.append(s.psk)
+        existing.append(private_primary(node).psk)
     require(len(set(existing)) <= 1, 'Different private pairs. Refusing to replace either.')
     require(len(existing) != 1 or all(n.localConfig.lora.region == LoRa.UNSET for n in nodes),
             'Do not merge a fresh device with an active pair.')
-    return existing[0] if existing else secrets.token_bytes(32)
+    return existing[0] if existing else None
 
 
 def settings(p, tracking, tracker=True):
@@ -128,7 +141,7 @@ def check_settings(node, p, tracking, armed, tracker):
     if armed:
         require(lora.region == LoRa.EU_868 and lora.tx_enabled, 'Not armed for EU_868.')
     else:
-        require(lora.region == LoRa.UNSET or not lora.tx_enabled, 'Not staged for arm.')
+        require(not lora.tx_enabled, 'TX still enabled after staging. Stop before selecting the region.')
 
 
 def write(node, sections, channel=None):
@@ -206,15 +219,21 @@ def run(phase, radios, profile):
     nodes = [r.localNode for r in radios]
     for role, node in zip(ROLES, nodes):
         lora, pos = node.localConfig.lora, node.localConfig.position
-        report(f'{role}: {FIRMWARE}, {LoRa.RegionCode.Name(lora.region)}, '
-              f'{LoRa.ModemPreset.Name(lora.modem_preset)}, GPS {Position.GpsMode.Name(pos.gps_mode)}, '
-              f'GPS/regular {pos.gps_update_interval}/{pos.position_broadcast_secs}s')
+        actual = Device.Role.Name(node.localConfig.device.role)
+        report(f'{role:8}  {actual:11}  {FIRMWARE}  {LoRa.RegionCode.Name(lora.region)}  '
+               f'{LoRa.ModemPreset.Name(lora.modem_preset)}  GPS {Position.GpsMode.Name(pos.gps_mode)}  '
+               f'GPS/report {pos.gps_update_interval}/{pos.position_broadcast_secs} s')
+    key = existing_key(nodes, phase in ('stage', 'inspect'))
     if phase == 'inspect':
+        fresh = sum(factory_primary(node) for node in nodes)
+        report(('Matching private primary.', 'Incomplete stage: one factory board.', 'Two factory primaries.')[fresh],
+               'Read-only inspection; no profile or RF verification.')
         return
-    key = select_key(nodes, phase == 'stage')
     if phase == 'stage':
         confirm('STAGE', 'Confirm physical tracker / receiver ports, antennas and backups. '
                 'Write private USB-only setup, disable Bluetooth, MQTT, GPS and TX. No new region.')
+        if key is None:
+            key = secrets.token_bytes(32)
         for role, node in zip(ROLES, nodes):
             report(f'Staging {role} ...')
             fields = settings(profile, False, role == 'tracker')
@@ -280,16 +299,20 @@ def write_setup_html(destination, card):
     report('Offline HTML created. Hardware card only; tracking remains a simulation.')
 
 
-@contextmanager
-def connect(path):
-    check_port(path)
-    radio = SerialInterface(devPath=path, connectNow=False, timeout=15)
-    try:
-        radio.connect()
-        yield radio
-    finally:
-        if radio.stream:
-            radio.close()
+def commission(phase, paths, profile, setup_html=None):
+    require(phase in PHASES and phase != 'preview', 'Unknown USB phase.')
+    require(sys.stdin.isatty() or phase in ('inspect', 'verify'), 'Writes require an interactive terminal.')
+    require(len(paths) == 2 and len({os.stat(path).st_rdev for path in paths}) == 2,
+            'Two distinct serial ports required.')
+    if setup_html is not None:
+        require(phase == 'verify' and setup_html.suffix.lower() == '.html', 'Use verify and a new .html file.')
+    global console
+    console = sys.stdout
+    with open(os.devnull, 'w') as discard, redirect_stdout(discard), redirect_stderr(discard), ExitStack() as stack:
+        radios = [stack.enter_context(connect(path)) for path in paths]
+        card = run(phase, radios, profile)
+    if setup_html is not None:
+        write_setup_html(setup_html, card)
 
 
 def main():
@@ -310,17 +333,7 @@ def main():
         if args.phase == 'preview':
             print('Offline preview only. EU_868 slot 1; stage -> arm -> test -> verify. Read docs/pairing.md.')
             return
-        paths = (args.tracker, args.receiver)
-        require(sys.stdin.isatty() or args.phase in ('inspect', 'verify'),
-                'Writes require an interactive terminal.')
-        require(len({os.stat(path).st_rdev for path in paths}) == 2, 'Two distinct serial ports required.')
-        global console
-        console = sys.stdout
-        with open(os.devnull, 'w') as discard, redirect_stdout(discard), redirect_stderr(discard), ExitStack() as stack:
-            radios = [stack.enter_context(connect(path)) for path in paths]
-            card = run(args.phase, radios, profile)
-        if args.setup_html is not None:
-            write_setup_html(args.setup_html, card)
+        commission(args.phase, (args.tracker, args.receiver), profile, args.setup_html)
     except Refuse as exc:
         parser.exit(2, f'Stopped: {exc}\n')
     except (Exception, KeyboardInterrupt, SystemExit) as exc:
