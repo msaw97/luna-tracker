@@ -14,6 +14,7 @@
         root = ./.;
         fileset = lib.fileset.unions [
           (lib.fileset.fileFilter (f: f.hasExt "py") ./tools)
+          ./android/delivery.py
           ./docs/luna-lab.html
           ./nix/usb/luna.rules.in
         ];

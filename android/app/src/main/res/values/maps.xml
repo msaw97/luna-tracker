@@ -1,0 +1,17 @@
+<resources>
+    <string name="maps_menu">Offline maps</string>
+    <string name="maps_empty">No offline map</string>
+    <string name="maps_empty_hint">Tracking works without a map.</string>
+    <string name="maps_import">Import PMTiles</string>
+    <string name="maps_loading">Checking map…</string>
+    <string name="maps_error">Map unavailable. Check the file format and free space.</string>
+    <string name="maps_outside">Position outside map coverage</string>
+    <string name="maps_credits" translatable="false">© OpenStreetMap contributors · ODbL · BBBike</string>
+    <string name="maps_license" translatable="false">openstreetmap.org/copyright · extract.bbbike.org\nMapLibre · Noto Sans (SIL OFL 1.1)</string>
+    <string name="maps_details">%1$s · Imported %2$s\nCoverage: %3$.3f°, %4$.3f° – %5$.3f°, %6$.3f°</string>
+    <string name="maps_overview">Show entire region</string>
+    <string name="maps_format">Choose an extracted BBBike Shortbread .pmtiles file from this device. A successful import replaces the previous map.\nFree space: %1$s</string>
+    <string name="maps_owner">You</string>
+    <string name="maps_tracker">Luna</string>
+    <string name="maps_stale">Luna · old fix</string>
+</resources>

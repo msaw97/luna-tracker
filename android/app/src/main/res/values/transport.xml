@@ -1,0 +1,9 @@
+<resources>
+    <string name="transport_channel">USB receiver</string>
+    <string name="transport_active">Checking the USB receiver…</string>
+    <string name="transport_select">Confirm the transmitter in Luna Tracker.</string>
+    <string name="transport_packets">Packets: %1$d</string>
+    <string name="transport_first">Waiting for the first signal</string>
+    <string name="transport_since">Time since last signal</string>
+    <string name="transport_disconnect">Disconnect USB</string>
+</resources>

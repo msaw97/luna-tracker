@@ -2,7 +2,7 @@
 
 [← Documentation](../README.md#documentation) · [Milestones](#milestones) · [Walking experience](#walking-experience) · [Android client](#android-client) · [Offline maps](#offline-maps) · [Delivery](#delivery)
 
-**USB diagnostics shipped as source; live tracking is planned.** The app must answer three questions without mobile coverage: where was Luna last seen, how old is that position, and which way should I turn? The [Polish prototype](luna-lab.html) demonstrates the interaction, not the native implementation.
+**First native tracking build; hardware acceptance pending.** It contains the [USB and Meshtastic client](meshtastic-protocol.md), [Shortbread map import](offline-maps.md), search and equipment screens. No walking history, remote writes or simulated positions in this build. The app must answer three questions without mobile coverage: where was Luna last seen, how old is that position, and which way should I turn? The [Polish prototype](luna-lab.html) demonstrates the interaction, not the native implementation.
 
 ## Milestones
 
@@ -53,8 +53,8 @@ Previewing must not write anything. After explicit confirmation, show **pending*
 
 Use one Kotlin app module, one activity, Jetpack Compose, Material 3, AndroidX Navigation, ViewModels, coroutines and lifecycle-aware StateFlow. Keep `transport`, `protocol`, `tracking`, `storage`, `maps` and `ui` separate. Inject `MeshtasticUsb` as the live `TrackerSource`. Keep replay fixtures in tests, not in the live UI. Implement the [packet flow](architecture.md#3-android-from-a-packet-to-the-map) as follows:
 
-1. **USB ownership.** A foreground service owns the selected Receiver’s CDC ACM port through [usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android). Request the USB grant on attachment. Handle denial, detach, partial reads, log text, invalid lengths and reconnection. Do not open an arbitrary serial device.
-2. **Protocol.** Reuse the pinned Meshtastic Protobuf schemas and JVM lite types. Follow the [Client API](https://meshtastic.org/docs/development/device/client-api/): `0x94 0xC3`, two-byte big-endian size, at most 512 payload bytes. Match `ToRadio.want_config_id` with `FromRadio.config_complete_id`. Never treat the startup snapshot as live `POSITION_APP` data.
+1. **USB ownership.** A foreground service owns the selected Receiver’s CDC ACM port via Android’s `UsbManager`, with no third-party serial driver. Request the USB grant on explicit connection. Handle denial, detach, partial reads, log text, invalid lengths and reconnection. Do not open an arbitrary serial device.
+2. **Protocol.** Decode a bounded [subset of the pinned Meshtastic Protobuf schemas](meshtastic-protocol.md) using the JVM lite runtime. Follow the [Client API](https://meshtastic.org/docs/development/device/client-api/): `0x94 0xC3`, two-byte big-endian size, at most 512 payload bytes. Match `ToRadio.want_config_id` with `FromRadio.config_complete_id`. Never treat the startup snapshot as live `POSITION_APP` data.
 3. **Selection and freshness.** Exclude the Receiver itself from favorites. Suggest the sole external favorite, then require confirmation. Filter sender and channel, deduplicate packet IDs and prevent late packets from moving the marker backwards. Store receipt time, monotonic elapsed time, trustworthy GNSS timestamps and available precision, quality and link metrics. Missing values remain unknown.
 4. **Lifecycle.** Start the visible service while the activity is foregrounded. Declare `connectedDevice` and the required permissions. Add `location` and its runtime requirements only for the phone’s own position. Request notification permission as appropriate. Do not require always-on location. Stop on user action; save interrupted walks. Reserve WorkManager for deferred work, not serial I/O.
 5. **Storage.** A bounded queue separates decoding from rendering. Expose typed state, never raw packets or secrets. Store sessions and observations in Room, preferences in DataStore. Keep history out of logs, analytics and automatic cloud backup. Support explicit export and deletion of one or all sessions. Show owner and dog distances separately; sparse points underestimate distance.
@@ -72,7 +72,7 @@ Use [MapLibre Native Android ≥11.7](https://maplibre.org/maplibre-native/andro
 
 Use one checkout and one `nix develop` shell. Prepare the [Android tools](installation.md#android-tools) with `luna setup android` and check them with `luna status android`. Run `nix flake check` locally for the Setup Station. Local development works independently of [GitHub Actions](installation.md#github-actions), which builds Android PRs and publishes signed releases from `main`. Keep code, technical docs and commit messages in English.
 
-Run `luna apk` for the [USB diagnostic APK](installation.md#android-apk). The Gradle Wrapper, Android Gradle Plugin, Kotlin and Compose BOM are pinned. From `android/`:
+Run `luna apk` for the [debug APK](installation.md#android-apk) and `luna emulator install` to install it on the running Luna AVD. The Gradle Wrapper, Android Gradle Plugin, Kotlin and Compose BOM are pinned. From `android/`:
 
 - Run `./gradlew lintDebug testDebugUnitTest assembleDebug` for lint, framing and replay tests and a debug APK. Use synthetic data only.
 - Run `./gradlew installDebug` and `./gradlew connectedDebugAndroidTest` on a test phone. Cover navigation, rotation, offline startup, Room persistence and migrations. Use [wireless ADB](https://developer.android.com/tools/adb) on a trusted LAN when the Receiver occupies the USB port.

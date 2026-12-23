@@ -13,3 +13,7 @@ compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 activity = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose" }
 material3 = { module = "androidx.compose.material3:material3" }
+lifecycle-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version = "2.9.4" }
+maplibre = { module = "org.maplibre.gl:android-sdk", version = "12.3.1" }
+protobuf-lite = { module = "com.google.protobuf:protobuf-javalite", version = "4.32.1" }
+junit = { module = "junit:junit", version = "4.13.2" }

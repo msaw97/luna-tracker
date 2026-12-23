@@ -1,0 +1,15 @@
+<resources>
+    <string name="maps_menu">Mapy offline</string>
+    <string name="maps_empty">Brak mapy offline</string>
+    <string name="maps_empty_hint">Śledzenie działa również bez mapy.</string>
+    <string name="maps_import">Importuj PMTiles</string>
+    <string name="maps_loading">Sprawdzanie mapy…</string>
+    <string name="maps_error">Nie udało się wczytać mapy. Sprawdź format pliku i wolne miejsce.</string>
+    <string name="maps_outside">Pozycja poza zasięgiem mapy</string>
+    <string name="maps_details">%1$s · Import: %2$s\nZasięg: %3$.3f°, %4$.3f° – %5$.3f°, %6$.3f°</string>
+    <string name="maps_overview">Pokaż cały region</string>
+    <string name="maps_format">Wybierz z urządzenia rozpakowany plik .pmtiles w formacie BBBike Shortbread. Po udanym imporcie nowa mapa zastąpi poprzednią.\nWolne miejsce: %1$s</string>
+    <string name="maps_owner">Ty</string>
+    <string name="maps_tracker">Luna</string>
+    <string name="maps_stale">Luna · stara pozycja</string>
+</resources>

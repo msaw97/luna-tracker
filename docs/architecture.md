@@ -64,7 +64,7 @@ sequenceDiagram
 
 ## 3. Android: from a packet to the map
 
-The [planned Android client](plan.md#android-client) keeps two independent clocks. **Radio contact** advances on a new packet from the selected Transmitter. **Position age** depends on the last valid GPS measurement. A receiver heartbeat, duplicate or cached point cannot make an old position current.
+The [native Android client](meshtastic-protocol.md) keeps two independent clocks. The diagram also shows planned components, including Room storage and hardware card import. **Radio contact** advances on a new packet from the selected Transmitter. **Position age** depends on the last valid GPS measurement. A receiver heartbeat, duplicate or cached point cannot make an old position current.
 
 ```mermaid
 flowchart TD

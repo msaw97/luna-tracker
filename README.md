@@ -2,7 +2,7 @@
 
 Luna Tracker is designed to help find Luna outside mobile coverage, without a SIM, account or internet connection. A **Transmitter** on Luna’s harness sends GPS positions over LoRa to a **Receiver**. An **Android phone** with USB host support (OTG) powers the Receiver and displays the last known position. The **Setup Station** is a computer used to pair the radios before a walk.
 
-**Status: prototype.** The repository contains a Polish browser simulator and Python tools for Meshtastic radios. A 310 s USB observation confirmed [two independent GPS fixes](docs/field-test.md#recorded-observations) on the Transmitter. Pairing has been tested with simulated devices only. The [native Android APK](docs/installation.md#android-apk) checks USB host support and counts compatible boards only. Live tracking, field range, runtime and locked-screen USB operation remain unverified.
+**Status: prototype, not yet field-validated.** Both radios passed read-only USB inspection. A 310 s observation confirmed [two independent GPS fixes](docs/field-test.md#recorded-observations) on the Transmitter. Physical pairing, two-way RF and locked-screen operation still need supervised tests. The [Android app](docs/installation.md#android-apk) now includes a USB foreground service, a [native Meshtastic client](docs/meshtastic-protocol.md), a [regional offline map](docs/offline-maps.md) and directions to the last received point. It has no simulated source or Internet permission. A successful build is not evidence of live reception.
 
 ## Documentation
 
@@ -41,7 +41,10 @@ luna status --offline
 | Check the Android tools without a phone | `luna status android` |
 | Prepare the optional [Android emulator](docs/installation.md#android-emulator) | `luna setup emulator` then `luna status emulator` |
 | Open the virtual phone without taking over USB | `luna emulator start` |
-| Build and verify the [Android diagnostic app](docs/installation.md#android-apk) locally | `luna apk` |
+| Build and verify the [Android debug app](docs/installation.md#android-apk) locally | `luna apk` |
+| Update only the booted Luna emulator and open the debug app | `luna emulator install` |
+| Test a [verified Receiver](docs/pairing.md#supervised-sequence) on the desktop | `luna emulator start --receiver`, then `luna emulator check` in another shell |
+| Download a separate [Łódź vector basemap](docs/offline-maps.md) into an existing directory | `python3 tools/map_pack.py "$HOME/Downloads"` |
 | [Build PRs and publish signed releases from `main`](docs/installation.md#github-actions) | Configure `android-release` once; push to `main` for an update |
 | Prepare [signed release files and an installation QR](docs/installation.md#private-android-releases) locally without uploading | `luna deploy --repo OWNER/luna-tracker` |
 | Select sockets and generate [USB configuration](docs/installation.md#identify-the-sockets) | `luna devices`, then `luna setup usb` |

@@ -1,0 +1,135 @@
+package pl.lunatracker.app.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+import pl.lunatracker.app.R
+import pl.lunatracker.app.tracking.*
+import pl.lunatracker.app.transport.LinkState
+import pl.lunatracker.app.transport.RadioLink
+
+private fun LinkState.message(reception: Reception): Pair<Int, Int?> = when (reception) {
+    Reception.CURRENT -> R.string.current_fix to null
+    Reception.STALE -> R.string.old_fix to R.string.fix_hint
+    Reception.SILENT -> R.string.lost_radio to R.string.lost_hint
+    Reception.WAITING -> R.string.monitoring to null
+    Reception.NO_FIX -> R.string.no_fix to R.string.fix_hint
+    Reception.SELECT -> R.string.choose_sender to null
+    Reception.OFFLINE -> when (status) {
+        "IDLE" -> R.string.idle to R.string.idle_hint
+        "UNSUPPORTED" -> R.string.missing_host to R.string.missing_host_hint
+        "MISSING" -> R.string.disconnected to R.string.idle_hint
+        "MULTIPLE" -> R.string.ambiguous to R.string.ambiguous_hint
+        "PERMISSION" -> R.string.permission_usb to null
+        "DENIED" -> R.string.denied_usb to R.string.idle_hint
+        "HANDSHAKE", "CONNECTING" -> R.string.checking_usb to null
+        "DETACHED" -> R.string.removed_usb to R.string.usb_retry
+        "TIMEOUT" -> R.string.timeout_usb to R.string.usb_retry
+        "PROTOCOL_ERROR" -> when (radio.error) {
+            "REBOOTED" -> R.string.reboot_usb to R.string.usb_retry
+            "CHANNEL" -> R.string.bad_channel to R.string.bad_config_hint
+            "FAVORITE" -> R.string.bad_favorite to R.string.bad_config_hint
+            else -> R.string.bad_receiver to R.string.bad_config_hint
+        }
+        else -> R.string.usb_error to R.string.usb_retry
+    }
+}
+
+@Composable
+internal fun age(ms: Long?): String {
+    val s = ms?.coerceAtLeast(0)?.div(1000) ?: return "—"
+    return when {
+        s < 60 -> stringResource(R.string.seconds_fmt, s)
+        s < 3600 -> stringResource(R.string.minutes_fmt, s / 60, s % 60)
+        else -> stringResource(R.string.hours_fmt, s / 3600, s / 60 % 60)
+    }
+}
+
+@Composable
+internal fun distance(m: Double?): String = when {
+    m == null -> "—"
+    m < 1000 -> stringResource(R.string.range_m, m.roundToInt())
+    else -> stringResource(R.string.range_km, m / 1000)
+}
+
+@Composable
+private fun RowScope.Metric(label: Int, value: String) {
+    Column(Modifier.weight(1f)) {
+        Text(stringResource(label), style = MaterialTheme.typography.labelMedium)
+        Text(value, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+internal fun ConnectionCard(
+    link: LinkState, reception: Reception, now: Long, period: Int, target: Direction?,
+    connect: () -> Unit, disconnect: () -> Unit, selectPeriod: (Int) -> Unit,
+) {
+    val (title, hint) = link.message(reception)
+    val historical = link.radio.fix != null && reception != Reception.CURRENT
+    val active = link.status in setOf("READY", "PERMISSION", "CONNECTING", "HANDSHAKE")
+    val background = when {
+        historical || reception == Reception.SILENT -> Color(0xFFFFE6B9)
+        reception == Reception.CURRENT -> MaterialTheme.colorScheme.secondaryContainer
+        else -> Color(0xFFE0ECE5)
+    }
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
+        color = background, contentColor = Color(0xFF0B3735)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
+            if (historical) Text(stringResource(R.string.historical_fix))
+            if (hint != null) Text(stringResource(hint), style = MaterialTheme.typography.bodyMedium)
+            if (link.radio.confirmed || link.radio.contactMs != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Metric(R.string.since_gps, age(link.radio.fix?.ageMs(now)))
+                    Metric(R.string.since_radio, age(link.radio.contactMs?.let { now - it }))
+                    if (target != null) Metric(R.string.distance, distance(target.distanceM))
+                }
+            }
+            val id = link.radio.candidate
+            if (reception == Reception.SELECT && id != null) {
+                Text(stringResource(R.string.confirm_help, "!" + id.toUInt().toString(16).padStart(8, '0')))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(60, 120, 300).forEach { interval ->
+                        FilterChip(selected = period == interval, onClick = { selectPeriod(interval) },
+                            label = { Text(stringResource(R.string.seconds_fmt, interval)) })
+                    }
+                }
+                Button(onClick = { RadioLink.confirm(id, period) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.confirm_sender))
+                }
+            }
+            if (active) {
+                TextButton(onClick = disconnect, modifier = Modifier.align(Alignment.End)) {
+                    Text(stringResource(R.string.stop_listening))
+                }
+            } else Button(onClick = connect, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.connect)) }
+        }
+    }
+}
+
+@Composable
+internal fun PhoneCard(phone: Phone) {
+    CardBlock(R.string.phone) {
+        Text(when (phone.status) {
+            GpsStatus.VIRTUAL -> stringResource(R.string.phone_virtual)
+            GpsStatus.AVAILABLE -> stringResource(R.string.phone_ready, phone.owner!!.accuracyM.roundToInt())
+            GpsStatus.WAITING -> stringResource(R.string.phone_waiting)
+            GpsStatus.DENIED -> stringResource(R.string.phone_denied)
+            GpsStatus.DISABLED -> stringResource(R.string.phone_disabled)
+            GpsStatus.OFF -> stringResource(R.string.phone_off)
+        })
+        if (phone.status != GpsStatus.VIRTUAL) {
+            val off = phone.status == GpsStatus.OFF || phone.status == GpsStatus.DENIED
+            OutlinedButton(onClick = phone.toggle, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(if (off) R.string.gps_on else R.string.gps_off))
+            }
+        }
+    }
+}

@@ -1,0 +1,77 @@
+{
+  "version": 8,
+  "name": "Luna · Shortbread",
+  "glyphs": "asset://maps/glyphs/{fontstack}/{range}.pbf",
+  "sources": {
+    "region": {
+      "type": "vector",
+      "url": "pmtiles://LOCAL_FILE",
+      "attribution": "© OpenStreetMap contributors · ODbL"
+    }
+  },
+  "layers": [
+    {
+      "id": "paper", "type": "background",
+      "paint": {"background-color": "#f6f2e7"}
+    },
+    {
+      "id": "land", "type": "fill", "source": "region", "source-layer": "land",
+      "paint": {"fill-color": ["match", ["get", "kind"],
+        ["forest", "wood"], "#a6cea7",
+        ["park", "garden", "cemetery", "allotments", "orchard"], "#baddae",
+        ["meadow", "grass", "grassland", "scrub", "pitch"], "#d2e8bb",
+        ["farmland", "farmyard"], "#ede6c6",
+        ["industrial", "commercial", "retail"], "#e2dbe1",
+        "residential", "#e9e6de", "#f1efe3"]}
+    },
+    {
+      "id": "water", "type": "fill", "source": "region", "source-layer": "water_polygons",
+      "paint": {"fill-color": "#88c7df"}
+    },
+    {
+      "id": "sea", "type": "fill", "source": "region", "source-layer": "ocean",
+      "paint": {"fill-color": "#88c7df"}
+    },
+    {
+      "id": "streams", "type": "line", "source": "region", "source-layer": "water_lines",
+      "paint": {"line-color": "#65b1d2", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.8, 17, 3]}
+    },
+    {
+      "id": "buildings", "type": "fill", "source": "region", "source-layer": "buildings",
+      "paint": {"fill-color": "#d4c6b7", "fill-outline-color": "#bcae9e"}
+    },
+    {
+      "id": "road-edge", "type": "line", "source": "region", "source-layer": "streets",
+      "filter": ["!in", "kind", "track", "path", "footway", "cycleway", "steps"],
+      "layout": {"line-join": "round", "line-cap": "round"},
+      "paint": {"line-color": "#b9b5a7", "line-width": ["interpolate", ["exponential", 1.4], ["zoom"], 8, 1, 13, 3, 17, 10, 20, 33]}
+    },
+    {
+      "id": "roads", "type": "line", "source": "region", "source-layer": "streets",
+      "filter": ["!in", "kind", "track", "path", "footway", "cycleway", "steps"],
+      "layout": {"line-join": "round", "line-cap": "round"},
+      "paint": {
+        "line-color": ["match", ["get", "kind"], ["motorway", "trunk", "primary"], "#edac60", ["secondary", "tertiary"], "#ffdc90", ["rail", "tram"], "#8c8690", "#ffffff"],
+        "line-width": ["interpolate", ["exponential", 1.4], ["zoom"], 8, 0.6, 13, 2, 17, 8, 20, 31]
+      }
+    },
+    {
+      "id": "paths", "type": "line", "source": "region", "source-layer": "streets",
+      "filter": ["in", "kind", "track", "path", "footway", "cycleway", "steps"],
+      "paint": {
+        "line-color": ["match", ["get", "kind"], "cycleway", "#137f8e", "#8f5a37"],
+        "line-dasharray": [2, 1.3], "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1, 18, 2.8]
+      }
+    },
+    {
+      "id": "places", "type": "symbol", "source": "region", "source-layer": "place_labels",
+      "layout": {"text-field": "{name}", "text-font": ["Noto"], "text-size": ["match", ["get", "kind"], "city", 19, "town", 16, 13]},
+      "paint": {"text-color": "#244643", "text-halo-color": "#ffffff", "text-halo-width": 1.8}
+    },
+    {
+      "id": "street-names", "type": "symbol", "source": "region", "source-layer": "street_labels", "minzoom": 13,
+      "layout": {"symbol-placement": "line", "text-field": "{name}", "text-font": ["Noto"], "text-size": 12},
+      "paint": {"text-color": "#49483f", "text-halo-color": "#ffffff", "text-halo-width": 1.5}
+    }
+  ]
+}

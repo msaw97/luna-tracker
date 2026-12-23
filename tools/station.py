@@ -5,9 +5,12 @@ import json
 import logging
 import os
 import platform
+import runpy
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from contextlib import redirect_stderr, redirect_stdout
 from importlib.metadata import version
 from pathlib import Path
@@ -41,7 +44,7 @@ def parser():
         'status': 'check Android tools or read one or both boards (--offline skips USB)',
         'devices': 'list supported USB sockets and current aliases without opening ports',
         'setup': 'check local setup, generate USB configuration or prepare Android tools',
-        'emulator': 'launch the Luna Android virtual device or check its USB host support',
+        'emulator': 'start the Luna virtual device, install the debug APK or check USB host support',
         'apk': 'build and verify the signed Android debug APK in this checkout',
         'deploy': 'prepare signed APK and QR for GitHub Releases locally; no upload',
         'ports': 'check both USB paths and permissions without opening a port',
@@ -62,6 +65,8 @@ def parser():
             actions = sub.add_subparsers(dest='action', required=True)
             start = actions.add_parser('start', allow_abbrev=False, help='start a local Android window without USB by default')
             start.add_argument('--receiver', action='store_true', help='pass through only the verified Receiver socket')
+            actions.add_parser('install', help='install and open the local debug APK on the running Luna guest',
+                               description='Build with luna apk first. Update the debug app on Luna_API_36 without wiping data.')
             actions.add_parser('check', help='check the running Luna guest over ADB, not a physical phone')
             continue
         if name == 'setup':
@@ -343,34 +348,82 @@ def start_emulator(receiver):
     command = [Path(env['ANDROID_HOME']) / 'emulator/emulator', '-avd', AVD, '-port', CONSOLE,
                '-no-snapshot', '-accel', 'on']
     if receiver:
-        selector = usb_setup.receiver_usb()
         require(sys.stdin.isatty(), 'Confirm the Receiver socket in an interactive terminal.')
+        help_text = subprocess.run([command[0], '-help-usb-passthrough'], env=env, text=True, capture_output=True,
+                                   timeout=10, check=False)
+        syntax = '-usb-passthrough vendorid=VID,productid=PID[,hostbus=BUS,hostport=PORT]'
+        require(help_text.returncode == 0 and any(line.strip() == syntax for line in help_text.stdout.splitlines()),
+                'Cannot confirm socket-specific USB passthrough. Both boards share a USB model. Start without --receiver.')
+        target = usb_setup.receiver_usb()
         print('Close serial clients. USB handoff can reset the board. Aliases identify sockets, not roles.')
         require(input('Type RECEIVER if /dev/luna-receiver is the physical Receiver: ') == 'RECEIVER', 'USB cancelled.')
-        require(usb_setup.receiver_usb() == selector, 'Receiver changed while confirming. Check the sockets.')
-        command.extend(['-usb-passthrough', selector])
+        require(usb_setup.receiver_usb() == target, 'Receiver changed while confirming. Check the sockets.')
+        command.extend(['-usb-passthrough', target.selector])
     return subprocess.run(command, env=env, check=False).returncode
 
 
-def check_emulator():
-    """Never implicitly select a phone, print ADB device lists or dump USB history."""
+def guest_adb(*args, timeout=10):
+    """Never implicitly select a phone, use a remote server or echo ADB output."""
     adb = android_home() / 'sdk/platform-tools/adb'
     require(os.access(adb, os.X_OK), 'Run luna setup android first.')
+    env = os.environ.copy()
+    for key in ('ANDROID_SERIAL', 'ADB_SERVER_SOCKET', 'ANDROID_ADB_SERVER_ADDRESS', 'ANDROID_ADB_SERVER_PORT'):
+        env.pop(key, None)
+    try:
+        result = subprocess.run([adb, '-s', f'emulator-{CONSOLE}', *args], env=env, text=True, capture_output=True,
+                                timeout=timeout, check=False)
+    except subprocess.TimeoutExpired:
+        raise Refuse(f'ADB timed out. Check {AVD} before retrying.') from None
+    if args[0] == 'install':
+        require(result.returncode == 0 and 'Failure [' not in result.stdout + (result.stderr or ''),
+                f'Debug APK update failed. Check the signature and installed version on {AVD}. Not uninstalling.')
+    require(result.returncode == 0, f'ADB command failed. Check that {AVD} is running and booted.')
+    return result.stdout.strip()
 
-    def query(*args):
-        result = subprocess.run([adb, '-s', f'emulator-{CONSOLE}', *args], text=True, capture_output=True,
-                                timeout=10, check=False)
-        require(result.returncode == 0, 'Cannot query the Luna emulator. Start it and wait for Android to boot.')
-        return result.stdout.strip()
 
-    require(query('emu', 'avd', 'name').splitlines()[:1] == [AVD], 'Unexpected virtual device. Not querying it.')
-    require(query('shell', 'getprop', 'sys.boot_completed') == '1', 'Android is still booting. Try again shortly.')
-    host = 'feature:android.hardware.usb.host' in query('shell', 'pm', 'list', 'features').splitlines()
+def require_luna_guest():
+    name = guest_adb('emu', 'avd', 'name').splitlines()
+    require(name in ([AVD], [AVD, 'OK']), f'Expected {AVD} on emulator-{CONSOLE}. Refusing another guest.')
+    require(guest_adb('shell', 'getprop', 'sys.boot_completed') == '1', 'Android is still booting. Try again shortly.')
+
+
+def install_emulator():
+    require(android_status()['ready'], 'Run luna setup android first.')
+    checkout = os.environ.get('LUNA_CHECKOUT')
+    require(checkout, 'Run nix develop from the root of your Luna Tracker checkout first.')
+    source = Path(checkout) / 'android/app/build/outputs/apk/debug/app-debug.apk'
+    require(source.is_file(), 'Missing local debug APK. Run luna apk first.')
+    # Use the same verifier as luna apk, from the CLI source, on the exact bytes sent to the guest.
+    verify = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'android/delivery.py'))['verify']
+    with tempfile.TemporaryDirectory() as folder:
+        apk = Path(folder) / source.name
+        shutil.copyfile(source, apk)
+        try:
+            verify(android_home() / 'sdk/build-tools/36.0.0', apk, debug=True)
+        except (SystemExit, subprocess.CalledProcessError):
+            raise Refuse('Invalid signature, variant or launcher. Rebuild with luna apk.') from None
+        require_luna_guest()
+        result = guest_adb('install', '-r', apk, timeout=120)
+        require('Success' in result.splitlines(), 'Debug APK installation not confirmed. Not launching.')
+    require_luna_guest()
+    component = 'pl.lunatracker.app.debug/pl.lunatracker.app.MainActivity'
+    launch = guest_adb('shell', 'am', 'start', '-W', '-n', component, timeout=30)
+    require('Status: ok' in launch.splitlines(), f'Installed. Open Luna Tracker manually on {AVD}.')
+    print(f'ANDROID   Luna Tracker debug installed and opened on {AVD}.')
+    return 0
+
+
+def check_emulator():
+    require_luna_guest()
+    host = 'feature:android.hardware.usb.host' in guest_adb('shell', 'pm', 'list', 'features').splitlines()
     print(f'ANDROID   {AVD} booted  ·  USB host feature: {"yes" if host else "no"}')
+    if not host:
+        print('This image does not advertise Android USB host support. Use a physical OTG phone for Receiver tests.')
+        return 1
     model = ':'.join(usb_setup.USB_MODEL)
-    matches = sum(model in line.lower().split() for line in query('shell', 'lsusb').splitlines())
+    matches = sum(model in line.lower().split() for line in guest_adb('shell', 'lsusb').splitlines())
     print(f'USB       matching XIAO devices: {matches}  ·  not proof of app permission, role or radio traffic')
-    return 0 if host and matches == 1 else 1
+    return 0 if matches == 1 else 1
 
 
 def environment():
@@ -433,7 +486,9 @@ def execute(args):
         return subprocess.run([sys.executable, '-IB', 'delivery.py', command, *options],
                               cwd=Path(checkout) / 'android', check=False).returncode
     if command == 'emulator':
-        return start_emulator(args.receiver) if args.action == 'start' else check_emulator()
+        if args.action == 'start':
+            return start_emulator(args.receiver)
+        return install_emulator() if args.action == 'install' else check_emulator()
     if command == 'devices':
         devices = usb_setup.discover()
         if args.json:

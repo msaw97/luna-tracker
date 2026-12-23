@@ -74,9 +74,10 @@ class UsbSetupTests(unittest.TestCase):
             return {50: tracker, 53: receiver}[number]
 
         with patch('usb_setup.os.stat', side_effect=lookup), patch('usb_setup.os.access', return_value=True) as access, \
-                patch('usb_setup.pyudev.Devices.from_device_number', side_effect=tty):
-            self.assertEqual(usb_setup.receiver_usb(),
-                             'hostbus=1,hostport=2.3,hostaddr=9,vendorid=0x2886,productid=0x0059')
+                patch('usb_setup.pyudev.Context'), patch('usb_setup.pyudev.Devices.from_device_number', side_effect=tty):
+            target = usb_setup.receiver_usb()
+            self.assertEqual(target.selector, 'vendorid=0x2886,productid=0x0059,hostbus=1,hostport=2.3')
+            self.assertEqual(target.address, '9')
             for values, key, wrong in ((devices, '/dev/luna-tracker', 53), (devices, '/dev/bus/usb/001/009', 103),
                                        (topology, 'devpath', '2,hostaddr=7'), (topology, 'devnum', '0'),
                                        (topology, 'busnum', ''), (usb.attributes, 'idProduct', b'0000')):

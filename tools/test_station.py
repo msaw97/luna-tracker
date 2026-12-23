@@ -117,7 +117,8 @@ class EmulatorTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, XDG_STATE_HOME=folder, LUNA_FLAKE='/nix/store/test-source'))
         self.enterContext(patch('station.sys.stdin.isatty', return_value=True))
         self.android = self.enterContext(patch('station.android_status', return_value={'ready': True}))
-        self.usb = self.enterContext(patch('usb_setup.receiver_usb', return_value='hostbus=3,hostport=2,hostaddr=7'))
+        self.target = station.usb_setup.ReceiverUSB('vendorid=0x2886,productid=0x0059,hostbus=3,hostport=2', '7')
+        self.usb = self.enterContext(patch('usb_setup.receiver_usb', return_value=self.target))
         self.run = self.enterContext(patch('station.subprocess.run'))
         self.run.return_value.returncode = 0
         self.env = station.emulator_env()
@@ -203,20 +204,32 @@ class EmulatorTests(unittest.TestCase):
         self.image()
         self.avd()
         self.enterContext(patch('station.host_checks', return_value={'kvm': True, 'display': True}))
+        self.run.return_value.stdout = '-usb-passthrough vendorid=VID,productid=PID'
+        with patch('builtins.input') as prompt:
+            self.assertEqual(run_cli('emulator', 'start', '--receiver')[0], 2)
+            self.usb.assert_not_called()
+            prompt.assert_not_called()
+        self.run.return_value.stdout = '  -usb-passthrough vendorid=VID,productid=PID[,hostbus=BUS,hostport=PORT]\n'
         with patch('builtins.input', return_value=''):
             self.assertEqual(run_cli('emulator', 'start', '--receiver')[0], 2)
         with patch('builtins.input', return_value='RECEIVER'):
-            self.usb.side_effect = ['old', 'new']
-            self.assertEqual(run_cli('emulator', 'start', '--receiver')[0], 2)
-            self.run.assert_not_called()
+            for change in (self.target._replace(address='8'), self.target._replace(selector='another socket')):
+                self.usb.side_effect = [self.target, change]
+                self.assertEqual(run_cli('emulator', 'start', '--receiver')[0], 2)
             self.usb.side_effect = None
             self.assertEqual(run_cli('emulator', 'start', '--receiver')[0], 0)
-        self.assertEqual(self.run.call_args.args[0][-2:], ['-usb-passthrough', self.usb.return_value])
+        for call in self.run.call_args_list[:-1]:
+            self.assertEqual(call.args[0][1:], ['-help-usb-passthrough'])
+        self.assertEqual(self.run.call_args.args[0][-2:], ['-usb-passthrough', self.target.selector])
 
-    def test_check_pins_adb_to_the_luna_guest_and_redacts_other_devices(self):
+    def adb(self):
         adb = station.android_home() / 'sdk/platform-tools/adb'
         adb.parent.mkdir(parents=True)
         adb.touch(mode=0o755)
+        return adb
+
+    def test_check_pins_adb_to_the_luna_guest_and_redacts_other_devices(self):
+        adb = self.adb()
         self.run.return_value.stdout = 'Another_AVD\nOK\n'
         self.assertEqual(run_cli('emulator', 'check')[0], 2)
         self.run.assert_called_once()
@@ -227,8 +240,78 @@ class EmulatorTests(unittest.TestCase):
             code, out, err = run_cli('emulator', 'check')
             self.assertEqual(code, expected)
             self.assertNotIn('private', out + err)
+            if not host:
+                self.assertIn('OTG phone', out)
+                self.assertEqual(self.run.call_args.args[0][-3:], ['pm', 'list', 'features'])
         for call in self.run.call_args_list:
             self.assertEqual(call.args[0][:3], [adb, '-s', 'emulator-5560'])
+
+    def debug_build(self):
+        root = station.android_home().parent / 'checkout'
+        self.enterContext(patch.dict(os.environ, LUNA_CHECKOUT=str(root), ANDROID_SERIAL='phone',
+                                     ADB_SERVER_SOCKET='tcp:remote:5037', ANDROID_ADB_SERVER_PORT='7777'))
+        apk = root / 'android/app/build/outputs/apk/debug/app-debug.apk'
+        apk.parent.mkdir(parents=True)
+        apk.write_bytes(b'local debug build')
+        self.metadata = ("package: name='pl.lunatracker.app.debug'\napplication-debuggable\n"
+                         "launchable-activity: name='pl.lunatracker.app.MainActivity'\n")
+        return apk
+
+    def replies(self, *outputs):
+        self.run.reset_mock()
+        self.run.side_effect = [subprocess.CompletedProcess([], 0, text, '') for text in outputs]
+
+    def test_install_checks_debug_signature_variant_and_launcher_before_adb(self):
+        apk = self.debug_build()
+        self.adb()
+        apk.unlink()
+        self.assertEqual(run_cli('emulator', 'install')[0], 2)
+        self.run.assert_not_called()
+        apk.write_bytes(b'unverified')
+        self.run.side_effect = subprocess.CalledProcessError(1, 'apksigner')
+        self.assertEqual(run_cli('emulator', 'install')[0], 2)
+        self.run.assert_called_once()
+        for wrong in ('.debug', 'application-debuggable', 'MainActivity'):
+            self.replies('', self.metadata.replace(wrong, ''))
+            self.assertEqual(run_cli('emulator', 'install')[0], 2)
+            self.assertEqual(self.run.call_count, 2)
+        self.usb.assert_not_called()
+
+    def test_install_only_updates_and_opens_verified_debug_build_on_booted_luna(self):
+        source = self.debug_build()
+        adb = self.adb()
+        self.replies('', self.metadata, 'Luna_API_36\nOK', '1', 'Success\n', 'Luna_API_36\nOK', '1', 'Status: ok\n')
+        self.assertEqual(run_cli('emulator', 'install')[0], 0)
+        sign, badging, *guest = self.run.call_args_list
+        apk = sign.args[0][-1]
+        self.assertNotEqual(apk, source)
+        self.assertFalse(apk.exists())
+        self.assertEqual(sign.args[0][0].name, 'apksigner')
+        self.assertEqual(sign.args[0][1], 'verify')
+        self.assertEqual(badging.args[0][1:], ['dump', 'badging', apk])
+        for call in guest:
+            self.assertEqual(call.args[0][:3], [adb, '-s', 'emulator-5560'])
+            for key in ('ANDROID_SERIAL', 'ADB_SERVER_SOCKET', 'ANDROID_ADB_SERVER_PORT'):
+                self.assertNotIn(key, call.kwargs['env'])
+        identity = [['emu', 'avd', 'name'], ['shell', 'getprop', 'sys.boot_completed']]
+        self.assertEqual([call.args[0][3:] for call in guest], [
+            *identity, ['install', '-r', apk], *identity,
+            ['shell', 'am', 'start', '-W', '-n', 'pl.lunatracker.app.debug/pl.lunatracker.app.MainActivity'],
+        ])
+        self.usb.assert_not_called()
+
+    def test_no_install_or_launch_on_wrong_guest_incomplete_boot_or_failed_update(self):
+        self.debug_build()
+        self.adb()
+        name = 'Luna_API_36\nOK'
+        for responses in (['private guest'], [name, '0'], [name, '1', 'Failure [private]'],
+                          [name, '1', 'Success', 'private guest'], [name, '1', 'Success', name, '1', 'Error']):
+            self.replies('', self.metadata, *responses)
+            code, out, err = run_cli('emulator', 'install')
+            self.assertEqual(code, 2)
+            self.assertNotIn('private', out + err)
+            self.assertEqual(self.run.call_count, 2 + len(responses))
+        self.usb.assert_not_called()
 
 
 class StationTests(unittest.TestCase):

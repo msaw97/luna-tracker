@@ -5,6 +5,7 @@ import re
 import stat
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 import pyudev
 from presets import Refuse, require
@@ -43,6 +44,11 @@ def discover():
     return sorted(rows, key=lambda row: row['port'])
 
 
+class ReceiverUSB(NamedTuple):
+    selector: str
+    address: str  # Detect re-enumeration during confirmation; not an emulator option.
+
+
 def receiver_usb():
     """Resolve the socket alias to one raw USB node, without opening either radio."""
     context = pyudev.Context()
@@ -75,7 +81,9 @@ def receiver_usb():
     except (OSError, KeyError, ValueError, pyudev.DeviceNotFoundError):
         raise Refuse('Cannot resolve /dev/luna-receiver. Check the sockets with luna devices.') from None
     vendor, product = USB_MODEL
-    return f'hostbus={bus},hostport={port},hostaddr={address},vendorid=0x{vendor},productid=0x{product}'
+    # Emulator 37.3.9 -help-usb-passthrough: always include the bus and physical port.
+    # The two boards share VID/PID, so a model-only fallback could take the Transmitter.
+    return ReceiverUSB(f'vendorid=0x{vendor},productid=0x{product},hostbus={bus},hostport={port}', address)
 
 
 def print_devices(rows, file):
