@@ -42,7 +42,8 @@ luna status --offline
 | Prepare the optional [Android emulator](docs/installation.md#android-emulator) | `luna setup emulator` then `luna status emulator` |
 | Open the virtual phone without taking over USB | `luna emulator start` |
 | Build and verify the [Android diagnostic app](docs/installation.md#android-apk) locally | `luna apk` |
-| Prepare [signed release files and an installation QR](docs/installation.md#private-android-releases) without uploading | `luna deploy --repo OWNER/REPO` |
+| [Build PRs and publish signed releases from `main`](docs/installation.md#github-actions) | Configure `android-release` once; push to `main` for an update |
+| Prepare [signed release files and an installation QR](docs/installation.md#private-android-releases) locally without uploading | `luna deploy --repo OWNER/luna-tracker` |
 | Select sockets and generate [USB configuration](docs/installation.md#identify-the-sockets) | `luna devices`, then `luna setup usb` |
 | Check access without opening the ports | `luna ports` |
 | Read firmware and settings from both radios | `luna status` |

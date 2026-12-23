@@ -1,0 +1,137 @@
+name: Android
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check Gradle wrapper and prepare Android SDK
+        run: |
+          echo '81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  android/gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Lint, test and build without release credentials
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon --console=plain -I ../.github/android-version.gradle \
+            -PlunaBuildNumber="$GITHUB_RUN_NUMBER" :app:lintDebug :app:testDebugUnitTest \
+            :app:assembleDebug :app:assembleRelease
+      - name: Save installable debug APK for PR testing
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: luna-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - name: Save unsigned release APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: luna-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  release:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: android-release
+    concurrency:
+      group: android-latest
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      TAG: android-${{ github.run_number }}
+    # Fresh runner: do not check out the project or run Gradle with the release key.
+    steps:
+      - name: Skip superseded commits and published runs
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head_sha=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
+            echo 'A newer main commit superseded this build.'
+          elif draft=$(gh release view "$TAG" --json isDraft --jq '.isDraft' 2>/dev/null); then
+            if [[ "$draft" == true ]]; then
+              echo '::error::Incomplete draft exists. Inspect it before retrying.'
+              exit 1
+            fi
+            echo 'This release already exists. Not replacing it.'
+          else
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.check.outputs.publish == 'true'
+        with:
+          name: luna-unsigned
+          path: input
+      - name: Verify the build identity and generate the stable QR
+        if: steps.check.outputs.publish == 'true'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          metadata=$("$tools/aapt2" dump badging input/app-release-unsigned.apk)
+          [[ "$metadata" == "package: name='pl.lunatracker.app' versionCode='$((GITHUB_RUN_NUMBER + 1))' "* ]]
+          [[ "$metadata" != *application-debuggable* ]]
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qrencode
+          qrencode -s 10 -m 4 -o install.png "$GITHUB_SERVER_URL/$GH_REPO/releases/latest/download/luna.apk"
+      - name: Sign, verify and checksum the APK
+        if: steps.check.outputs.publish == 'true'
+        env:
+          LUNA_KEYSTORE_BASE64: ${{ secrets.LUNA_KEYSTORE_BASE64 }}
+          LUNA_KEYSTORE_PASSWORD: ${{ secrets.LUNA_KEYSTORE_PASSWORD }}
+        run: |
+          : "${LUNA_KEYSTORE_BASE64:?Configure LUNA_KEYSTORE_BASE64 in android-release}"
+          : "${LUNA_KEYSTORE_PASSWORD:?Configure LUNA_KEYSTORE_PASSWORD in android-release}"
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/luna.XXXXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$LUNA_KEYSTORE_BASE64" | base64 --decode > "$key"
+          unset LUNA_KEYSTORE_BASE64
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$signer" sign --ks "$key" --ks-key-alias luna --ks-pass env:LUNA_KEYSTORE_PASSWORD \
+            --key-pass env:LUNA_KEYSTORE_PASSWORD --out luna.apk input/app-release-unsigned.apk
+          unset LUNA_KEYSTORE_PASSWORD
+          "$signer" verify --verbose luna.apk
+          sha256sum luna.apk > luna.apk.sha256
+      - name: Publish the complete release on the exact main commit
+        if: steps.check.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head_sha=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
+            echo 'New main commit detected. Leaving Latest unchanged.'
+            exit 0
+          fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --latest \
+            --title "Luna Tracker · Android #$GITHUB_RUN_NUMBER" \
+            --notes "Signed Android APK built from $GITHUB_SHA. Scan install.png for the latest release." \
+            luna.apk luna.apk.sha256 install.png

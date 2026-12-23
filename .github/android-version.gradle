@@ -1,0 +1,12 @@
+// Only CI passes this init script. Keep the project's normal local version unchanged.
+// A re-run uses the same number. New runs (including PRs) may leave gaps in releases.
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin('com.android.application') {
+        def number = project.providers.gradleProperty('lunaBuildNumber').get().toInteger()
+        assert number > 0 && number < 2100000000
+        project.androidComponents.finalizeDsl { dsl ->
+            dsl.defaultConfig.versionCode = number + 1
+            dsl.defaultConfig.versionName = "${dsl.defaultConfig.versionName}+${number}"
+        }
+    }
+}

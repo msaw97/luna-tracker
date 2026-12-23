@@ -70,7 +70,7 @@ Use [MapLibre Native Android ≥11.7](https://maplibre.org/maplibre-native/andro
 
 ### Local development
 
-Use one checkout and one `nix develop` shell. Prepare the [Android tools](installation.md#android-tools) with `luna setup android` and check them with `luna status android`. Run `nix flake check` locally for the Setup Station. No hosting or automation service is required. Keep code, technical docs and commit messages in English.
+Use one checkout and one `nix develop` shell. Prepare the [Android tools](installation.md#android-tools) with `luna setup android` and check them with `luna status android`. Run `nix flake check` locally for the Setup Station. Local development works independently of [GitHub Actions](installation.md#github-actions), which builds Android PRs and publishes signed releases from `main`. Keep code, technical docs and commit messages in English.
 
 Run `luna apk` for the [USB diagnostic APK](installation.md#android-apk). The Gradle Wrapper, Android Gradle Plugin, Kotlin and Compose BOM are pinned. From `android/`:
 
@@ -80,7 +80,7 @@ Run `luna apk` for the [USB diagnostic APK](installation.md#android-apk). The Gr
 
 ### Personal releases
 
-Debug builds have a `.debug` application ID suffix. Use the [private release checklist](installation.md#private-android-releases) to prepare a separate release APK and QR without publishing automatically. Sign releases locally with a stable application ID and [signing key](https://developer.android.com/studio/publish/app-signing). Increase `versionCode` and back up the key offline. Keep signing material, radio backups and real tracks out of Git, logs and the Nix store.
+Debug builds have a `.debug` application ID suffix. Configure the [private release workflow](installation.md#github-actions) once to publish on `main`. The [local alternative](installation.md#private-android-releases) prepares an APK and QR without uploading. Keep the application ID and [signing key](https://developer.android.com/studio/publish/app-signing) stable across updates. Increase `versionCode` and back up the key offline. Keep signing material, radio backups and real tracks out of Git, logs and the Nix store.
 
 Install a signed update with `adb install -r <signed.apk>` and verify history, preferences and offline maps. Do not uninstall the working app to resolve a signature mismatch. An app update must not reconfigure the radios.
 
