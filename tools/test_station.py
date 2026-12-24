@@ -326,7 +326,8 @@ class EmulatorTests(unittest.TestCase):
         apk = root / 'android/app/build/outputs/apk/debug/app-debug.apk'
         apk.parent.mkdir(parents=True)
         apk.write_bytes(b'local debug build')
-        self.metadata = ("package: name='pl.lunatracker.app.debug'\napplication-debuggable\n"
+        self.metadata = ("package: name='pl.lunatracker.app.debug' versionCode='4' versionName='0.4.0-debug'\n"
+                         "application-debuggable\n"
                          "launchable-activity: name='pl.lunatracker.app.MainActivity'\n")
         return apk
 

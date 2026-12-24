@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -36,30 +37,35 @@ def download_url(repo=None, *, check=False):
 
 
 def github_metadata(endpoint, hint):
-    # Let gh handle credentials. Neither its output nor exceptions belong in terminal messages.
+    # Match the access of a signed-out phone, regardless of local gh credentials.
+    connection = http.client.HTTPSConnection('api.github.com', timeout=20)
     try:
-        result = subprocess.run(['gh', 'api', '--hostname', 'github.com', '--method', 'GET', endpoint],
-                                stdin=subprocess.DEVNULL, capture_output=True, timeout=20, check=False,
-                                env={**os.environ, 'GH_PROMPT_DISABLED': '1', 'GH_NO_UPDATE_NOTIFIER': '1'})
-        require(result.returncode == 0, hint)
-        data = json.loads(result.stdout)
-    except FileNotFoundError:
-        raise SystemExit('GitHub CLI (gh) is required for --check. Run nix develop first.') from None
-    except (OSError, subprocess.SubprocessError, ValueError, RecursionError):
+        connection.request('GET', f'/{endpoint}', headers={
+            'User-Agent': 'Luna-Tracker-CLI', 'Accept': 'application/vnd.github+json'})
+        response = connection.getresponse()
+        require(response.status not in (403, 429), 'GitHub API denied or rate-limited the check. Retry later.')
+        require(response.status == 200, f'{hint} (HTTP {response.status})')
+        limit = 512 * 1024
+        body = response.read(limit + 1)
+        require(len(body) <= limit, hint)
+        data = json.loads(body)
+    except (OSError, http.client.HTTPException, ValueError, RecursionError):
         raise SystemExit(hint) from None
+    finally:
+        connection.close()
     require(isinstance(data, dict), hint)
     return data
 
 
 def check_latest(repo):
     endpoint = f'repos/{repo}'
-    details = github_metadata(endpoint, 'Cannot read repository. Check access or run gh auth login --hostname github.com.')
+    details = github_metadata(endpoint, 'Cannot read the public repository. Check its name and visibility.')
     full_name = details.get('full_name')
     require(isinstance(full_name, str) and full_name.isascii() and full_name.lower() == repo.lower()
-            and details.get('private') is True and details.get('visibility') == 'private',
-            'Expected the requested private GitHub.com repository. Check origin or --repo.')
+            and details.get('private') is False and details.get('visibility') == 'public',
+            'Expected the requested public GitHub.com repository. Check origin or --repo.')
 
-    hint = 'Cannot verify a published full Latest release. Check release status and GitHub access.'
+    hint = 'Cannot verify a published full Latest release. Check the Android release job and signing setup.'
     latest = github_metadata(f'{endpoint}/releases/latest', hint)
     published = latest.get('published_at')
     require(latest.get('draft') is False and latest.get('prerelease') is False
@@ -114,10 +120,19 @@ def verify(tools, apk, debug):
     subprocess.run([tools / 'apksigner', 'verify', '--verbose', apk], check=True)
     metadata = subprocess.check_output([tools / 'aapt2', 'dump', 'badging', apk], text=True)
     package = PACKAGE + ('.debug' if debug else '')
-    require(f"package: name='{package}'" in metadata and "launchable-activity: name='pl.lunatracker.app.MainActivity'" in metadata
-            and ('application-debuggable' in metadata) == debug, 'Unexpected APK identity, variant or launcher.')
+    # Match the entire package line, allowing aapt2's trailing SDK attributes, not a truncated name.
+    version = re.fullmatch(
+        rf"package: name='{re.escape(package)}' versionCode='([1-9][0-9]{{0,9}})' "
+        r"versionName='([a-zA-Z0-9.+_-]{1,64})'(?: (?:platformBuild|compileSdk)[a-zA-Z]+='[^']*')* *",
+        metadata.partition('\n')[0])
+    require(version, 'Unexpected APK package or version.')
+    code = int(version[1])
+    require(code <= 2_100_000_000, 'APK version code out of range.')
+    require("launchable-activity: name='pl.lunatracker.app.MainActivity'" in metadata
+            and ('application-debuggable' in metadata) == debug, 'Unexpected APK variant or launcher.')
     with apk.open('rb') as file:
-        return hashlib.file_digest(file, 'sha256').hexdigest()
+        digest = hashlib.file_digest(file, 'sha256').hexdigest()
+    return {'versionCode': code, 'versionName': version[2], 'sha256': digest}
 
 
 def release(tools, unsigned, url, key):
@@ -127,14 +142,16 @@ def release(tools, unsigned, url, key):
         apk = Path(folder) / 'luna.apk'
         subprocess.run([tools / 'apksigner', 'sign', '--ks', key, '--ks-key-alias', 'luna',
                         '--out', apk, unsigned], check=True)
-        digest = verify(tools, apk, False)
+        update = verify(tools, apk, False)
         checksum = apk.with_suffix('.apk.sha256')
-        checksum.write_text(f'{digest}  luna.apk\n', encoding='ascii')
+        checksum.write_text(f"{update['sha256']}  luna.apk\n", encoding='ascii')
+        manifest = apk.with_name('luna-update.json')
+        manifest.write_text(json.dumps(update) + '\n', encoding='ascii')
         qr = apk.with_name('install.png')
         write_qr(url, qr)
-        for item in (apk, checksum, qr):
+        for item in (apk, checksum, qr, manifest):
             item.replace(OUTPUT / item.name)
-    print(f'Prepared {OUTPUT.resolve()}: luna.apk, luna.apk.sha256 and install.png')
+    print(f'Prepared {OUTPUT.resolve()}: luna.apk, luna.apk.sha256, luna-update.json and install.png')
     print(f'QR target: {url}\nNot uploaded. Publish a full GitHub release marked Latest with these assets.')
 
 
@@ -147,7 +164,7 @@ def install(tools):
     with tempfile.TemporaryDirectory() as folder:
         apk = Path(folder) / source.name
         shutil.copyfile(source, apk)
-        digest = verify(tools, apk, False)
+        digest = verify(tools, apk, False)['sha256']
         require(checksum.read_text(encoding='ascii').strip() == f'{digest}  luna.apk',
                 'APK checksum mismatch. Not installing. Check the local release files.')
         install_usb(Path(os.environ['ANDROID_HOME']) / 'platform-tools/adb', apk)
@@ -223,7 +240,7 @@ def main():
             pending.replace(qr)
         print(f'Install QR: {qr.resolve()}\nTarget: {url}')
         if args.check:
-            print('Checked private GitHub Latest: luna.apk and luna.apk.sha256 uploaded (metadata only).')
+            print('Checked public GitHub Latest: luna.apk and luna.apk.sha256 uploaded (metadata only).')
         else:
             print('Local only. Release availability has not been checked.')
         return
@@ -246,7 +263,7 @@ def main():
     outputs = Path('app/build/outputs/apk')
     if debug:
         apk = outputs / 'debug/app-debug.apk'
-        digest = verify(tools, apk, True)
+        digest = verify(tools, apk, True)['sha256']
         print(f'Local debug APK: {apk.resolve()}\nSHA-256: {digest}')
     else:
         release(tools, outputs / 'release/app-release-unsigned.apk', url, key)

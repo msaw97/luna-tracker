@@ -1,6 +1,6 @@
 package pl.lunatracker.app.ui
 
-import android.app.Activity
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -20,8 +20,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import pl.lunatracker.app.BuildConfig
+import androidx.lifecycle.ViewModelProvider
 import pl.lunatracker.app.R
+import pl.lunatracker.app.updates.UpdateController
+import pl.lunatracker.app.updates.UpdatesCard
 import pl.lunatracker.app.maps.OfflineMap
 import pl.lunatracker.app.tracking.*
 import pl.lunatracker.app.transport.LinkState
@@ -32,7 +34,7 @@ private enum class Panel { CONNECTION, MODES }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LunaApp(activity: Activity, link: LinkState, now: Long, connect: () -> Unit) {
+internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, connect: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(Page.MAP) }
     var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
     var recenter by rememberSaveable { mutableIntStateOf(0) }
@@ -94,14 +96,13 @@ internal fun LunaApp(activity: Activity, link: LinkState, now: Long, connect: ()
                                     Text(stringResource(R.string.hardware_firmware, link.radio.receiverFirmware ?: "—"))
                                 } else Text(stringResource(R.string.hardware_unknown))
                             }
+                            UpdatesCard(remember(activity) { ViewModelProvider(activity)[UpdateController::class.java] })
                             CardBlock(R.string.hardware_design) {
                                 Text(stringResource(R.string.hardware_tx))
                                 HorizontalDivider()
                                 Text(stringResource(R.string.hardware_rx))
                             }
                             CardBlock(R.string.hardware_spec) { Text(stringResource(R.string.hardware_range)) }
-                            Text(stringResource(R.string.build, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
-                                style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }

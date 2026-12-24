@@ -55,7 +55,10 @@ jobs:
 
   release:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.event.repository.private
+    # Public downloads do not grant publication rights to forks or pull requests.
+    if: >-
+      github.repository == 'msaw97/luna-tracker' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: android-release
@@ -73,6 +76,7 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          PRIVATE_REPO: ${{ github.event.repository.private }}
           # Only the signing step receives the actual key and password.
           HAS_KEYSTORE: ${{ secrets.LUNA_KEYSTORE_BASE64 != '' }}
           HAS_PASSWORD: ${{ secrets.LUNA_KEYSTORE_PASSWORD != '' }}
@@ -99,8 +103,8 @@ jobs:
             setup="$GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_SHA/docs/installation.md#github-actions"
             echo "**$message** [Configure signing]($setup), then run Android on main." >> "$GITHUB_STEP_SUMMARY"
 
-            # Allow build-only pushes until the first release, never a broken update.
-            if [[ "$GITHUB_EVENT_NAME" == push && ${#missing[@]} == 2 ]]; then
+            # Never report a green public release job while the QR still returns 404.
+            if [[ "$PRIVATE_REPO" == true && "$GITHUB_EVENT_NAME" == push && ${#missing[@]} == 2 ]]; then
               count=$(gh release list --limit 1 --json tagName --jq 'length')
               if [[ "$count" == 0 ]]; then
                 echo "::warning::$message See the run summary for setup instructions."
@@ -146,7 +150,24 @@ jobs:
           unset LUNA_KEYSTORE_PASSWORD
           "$signer" verify --verbose luna.apk
           sha256sum luna.apk > luna.apk.sha256
+      - name: Generate the update manifest from the signed APK
+        if: steps.check.outputs.publish == 'true'
+        run: |
+          export LC_ALL=C
+          metadata=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging luna.apk)
+          package="^package: name='pl\.lunatracker\.app' versionCode='([1-9][0-9]{0,9})' "
+          package+="versionName='([a-zA-Z0-9.+_-]{1,64})'( (platformBuild|compileSdk)[a-zA-Z]+='[^']*')* *$"
+          [[ "${metadata%%$'\n'*}" =~ $package ]]
+          code=${BASH_REMATCH[1]}
+          name=${BASH_REMATCH[2]}
+          [[ "$code" == "$((GITHUB_RUN_NUMBER + 1))" && "$code" -le 2100000000 ]]
+          [[ "$metadata" != *application-debuggable* ]]
+          read -r digest _ < luna.apk.sha256
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          jq -cn --argjson versionCode "$code" --arg versionName "$name" --arg sha256 "$digest" \
+            '$ARGS.named' > luna-update.json
       - name: Publish the complete release on the exact main commit
+        id: publish
         if: steps.check.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -159,4 +180,20 @@ jobs:
           gh release create "$TAG" --target "$GITHUB_SHA" --latest \
             --title "Luna Tracker · Android #$GITHUB_RUN_NUMBER" \
             --notes "Signed Android APK built from $GITHUB_SHA. Scan install.png for the latest release." \
-            luna.apk luna.apk.sha256 install.png
+            luna.apk luna.apk.sha256 luna-update.json install.png
+          echo 'published=true' >> "$GITHUB_OUTPUT"
+      - name: Check that the QR downloads this signed APK without logging in
+        if: steps.publish.outputs.published == 'true' && !github.event.repository.private
+        run: |
+          url="$GITHUB_SERVER_URL/$GH_REPO/releases/latest/download/luna.apk"
+          for attempt in 1 2 3 4; do
+            if curl -q --fail --silent --show-error --location --proto '=https' --max-redirs 5 \
+                --connect-timeout 10 --max-time 60 --output "$RUNNER_TEMP/qr.apk" "$url" &&
+                cmp -s luna.apk "$RUNNER_TEMP/qr.apk"; then
+              echo "Verified anonymous [QR download]($url) against the signed APK." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep "$((attempt * 3))"
+          done
+          echo '::error::Release published, but the public QR did not return this APK. Check Latest and its assets.'
+          exit 1

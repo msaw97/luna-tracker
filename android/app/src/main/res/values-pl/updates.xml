@@ -1,0 +1,20 @@
+<resources>
+    <string name="update_title">Aktualizacje aplikacji</string>
+    <string name="update_check">Sprawdź aktualizacje</string>
+    <string name="update_checking">Sprawdzanie wydania na GitHubie…</string>
+    <string name="update_current">Masz aktualną lub nowszą wersję.</string>
+    <string name="update_available">Dostępna wersja: %1$s · %2$s</string>
+    <string name="update_install">Pobierz i zainstaluj</string>
+    <string name="update_confirm">Instalacja przerwie odbiór pozycji Luny. Android poprosi o potwierdzenie i może wymagać zgody na instalację z tego źródła.</string>
+    <string name="update_downloading">Pobieranie i sprawdzanie aplikacji · %1$d%%</string>
+    <string name="update_opened">Po potwierdzeniu instalacji otwórz ponownie Luna Tracker.</string>
+    <string name="update_network">Nie udało się połączyć z GitHubem. Sprawdź dostęp do internetu.</string>
+    <string name="update_missing">Brak publicznego wydania aplikacji na GitHubie. Spróbuj ponownie później.</string>
+    <string name="update_invalid">Nie można potwierdzić wersji, integralności lub podpisu wydania. Instalacja została wstrzymana.</string>
+    <string name="update_space">Za mało wolnego miejsca na pobranie aplikacji.</string>
+    <string name="update_permission">Aby zainstalować aktualizację, zezwól w ustawieniach Androida na instalację z Luna Tracker.</string>
+    <string name="update_install_failed">Nie udało się otworzyć instalatora lub przeglądarki. Sprawdź ustawienia telefonu.</string>
+    <string name="update_debug">Wersja testowa i wydanie z GitHuba to oddzielne aplikacje. Wydanie zainstalujesz z przeglądarki.</string>
+    <string name="update_browser">Pobierz najnowszy APK w przeglądarce</string>
+    <string name="update_access_error">GitHub nie udostępnił pliku. Spróbuj ponownie później.</string>
+</resources>

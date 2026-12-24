@@ -21,8 +21,8 @@ android {
         applicationId = "pl.lunatracker.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
     }
     buildTypes {
         debug {
@@ -50,6 +50,8 @@ dependencies {
     implementation(libs.material3)
     implementation(libs.lifecycle.compose)
     implementation(libs.maplibre)
+    implementation(libs.gson)
+    implementation(libs.lifecycle.viewmodel)
     implementation(libs.protobuf.lite)
     testImplementation(libs.junit)
 }

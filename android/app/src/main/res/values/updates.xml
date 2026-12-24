@@ -1,0 +1,20 @@
+<resources>
+    <string name="update_title">App updates</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking the latest GitHub release…</string>
+    <string name="update_current">You have the latest version or a newer build.</string>
+    <string name="update_available">Version available: %1$s · %2$s</string>
+    <string name="update_install">Download and install</string>
+    <string name="update_confirm">Installation interrupts tracking. Android will ask for confirmation and may require permission to install from this source.</string>
+    <string name="update_downloading">Downloading and checking the app · %1$d%%</string>
+    <string name="update_opened">After confirming installation, reopen Luna Tracker.</string>
+    <string name="update_network">Could not reach GitHub. Check your internet connection.</string>
+    <string name="update_missing">No public release available on GitHub. Try again later.</string>
+    <string name="update_invalid">Could not verify the release version, integrity or signature. Installation stopped.</string>
+    <string name="update_space">Not enough free space to download the app.</string>
+    <string name="update_permission">Allow installs from Luna Tracker in Android settings to install the update.</string>
+    <string name="update_install_failed">Could not open the installer or browser. Check device settings.</string>
+    <string name="update_debug">Debug and release builds are separate apps. Use your browser to install the release.</string>
+    <string name="update_browser">Download latest APK in browser</string>
+    <string name="update_access_error">GitHub did not provide the file. Try again later.</string>
+</resources>

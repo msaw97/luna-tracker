@@ -65,7 +65,7 @@ def parser():
                 sub.add_argument('--offline', action='store_true', help='use the Gradle cache for the build')
             else:
                 sub.add_argument('--check', action='store_true',
-                                 help='use gh to verify the private GitHub Latest release before generating the QR')
+                                 help='verify the public GitHub Latest release before generating the QR')
             if name != 'apk':
                 sub.add_argument('--repo', metavar='OWNER/REPO', help='GitHub repository (default: local origin)')
             if name == 'deploy':

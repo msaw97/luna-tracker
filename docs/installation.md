@@ -58,7 +58,7 @@ Local debug and unsigned release APKs include **Pomorskie (88 MB)** if [tools/po
 
 On **Mapa**, tap **Import mapy** to open **Mapy offline**. The app keeps [offline maps](offline-maps.md) in private storage.
 
-- **Pobierz** downloads and activates a BBBike pack. Choose a Polish province, a European country (including Ukraine) or a listed city. Only this action uses `INTERNET`, never tracking or tile rendering.
+- **Pobierz** downloads and activates a BBBike pack. Choose a Polish province, a European country (including Ukraine) or a listed city. Only pack downloads and explicit [app updates](#in-app-updates) use `INTERNET`, never tracking or tile rendering.
 - **Użyj** switches to a saved or bundled map.
 - **Z pliku** imports an unpacked Shortbread `.pmtiles` file.
 
@@ -80,35 +80,45 @@ Alternatively, copy **only** `android/build/delivery/luna.apk` to the phone's Do
 
 After installation, turn off USB debugging when no longer needed. Disconnect the computer. With no board attached, tapping **Connect via USB** should report a missing board or USB host. With antennas in place, attach just the Receiver directly via USB OTG and check that the app [connects automatically](#connect-the-receiver). A factory `CLIENT` should be rejected, not presented as a verified Receiver. See the [native checklist](field-test.md#6-repeat-with-the-native-luna-client).
 
-## Private Android releases
+## Public Android releases
 
-Use the same **private** `luna-tracker` repository for source and GitHub Releases. Anyone who can download the APK through GitHub can also read the source. For an organization repository, grant testers **Read** access and check inherited access. A personal repository collaborator also has write access. The phone needs no running Setup Station. Use [GitHub Actions](#github-actions) for automatic releases or the manual steps below. Both paths must use the same release key.
+The QR and updater use the same public `msaw97/luna-tracker` repository. No GitHub account or Setup Station is needed on the phone. Before changing visibility, review the entire Git history and Actions logs for signing material, radio exports and location data. Use [GitHub Actions](#github-actions) for automatic releases or the manual steps below. Both paths must use the same release key.
 
 1. **For a new app only:** from a fresh `nix develop` shell in the project root, run `luna setup signing`. Confirm `CREATE` only if you have no existing signing key for this app. Enter a strong unique password twice at the hidden `keytool` prompts. The command creates `${XDG_DATA_HOME:-$HOME/.local/share}/luna-tracker/release.p12` (PKCS12, RSA 3072, alias `luna`, owner-only permissions) without overwriting existing files. Back up this key securely offline and store the password separately. This is not your SSH key. For an existing app, restore its original key instead.
 
-2. **Manual releases only:** increment `versionCode` above the last installed release and update `versionName` in `android/app/build.gradle.kts`. Do not mix manual and automatic version counters. Run `luna deploy` (or `luna deploy --offline` with a populated Gradle cache) and enter the key password only at the signing prompt. Use `--keystore PATH` for an existing private key file with alias `luna` outside the checkout. This builds the release, prompts for signing locally and generates `luna.apk`, `luna.apk.sha256` and `install.png` under `android/build/delivery/`. It does **not** check repository visibility, upload, create a tag or invite anyone.
-3. In the same `luna-tracker` repository, attach `luna.apk` and its checksum to a new **published full release marked Latest**. Keep the APK filename constant. Drafts and prereleases do not work for this link. The [QR target](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) is `https://github.com/OWNER/luna-tracker/releases/latest/download/luna.apk`. It contains no token, invitation or radio data.
-4. Test with an invited account and a signed-out browser before printing. Accept the invitation and sign in to GitHub in the phone browser first; if a scanner opens an isolated browser, reopen the link in the signed-in one. Open the download and confirm the Android installer. If needed, allow installs for this source only, then revoke the permission. Follow any device-specific restrictions. Revoking repository access cannot recall files already downloaded.
+2. **Manual releases only:** increment `versionCode` above the last installed release and update `versionName` in `android/app/build.gradle.kts`. Do not mix manual and automatic version counters. Run `luna deploy` (or `luna deploy --offline` with a populated Gradle cache) and enter the key password only at the signing prompt. Use `--keystore PATH` for an existing private key file with alias `luna` outside the checkout. This builds the release, prompts for signing locally and generates `luna.apk`, `luna.apk.sha256`, `luna-update.json` and `install.png` under `android/build/delivery/`. It does **not** check repository visibility, upload, create a tag or invite anyone.
+3. In the same `luna-tracker` repository, attach `luna.apk`, its checksum and `luna-update.json` together to a new **published full release marked Latest**. Keep the APK filename constant. Drafts and prereleases do not work for this link. The [QR target](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) is `https://github.com/OWNER/luna-tracker/releases/latest/download/luna.apk`. It contains no token, invitation or radio data.
+4. Scan the QR in a signed-out phone browser before printing. Open the download and confirm the Android installer. If needed, allow installs for this source only, then revoke the permission. Follow any device-specific restrictions.
 
-**After publishing**, run `luna qr --check` from a shell logged into GitHub CLI. It reads GitHub.com metadata for the exact private repository and its published full Latest release. Only if `luna.apk` and `luna.apk.sha256` are both uploaded and nonempty will it write `android/build/delivery/install.png`. Failure leaves any previous QR untouched. This does not download the APK, verify its signature or test the phone account. Test the download in the signed-in phone browser.
+**If the QR returns 404**, run `luna qr --check`. It checks the public repository, the published full Latest release and the uploaded, nonempty `luna.apk` and `luna.apk.sha256` assets in order, without logging in. Making the repository public does not create a release. A workflow artifact is not a release asset. Success writes `android/build/delivery/install.png`; failure leaves the previous QR untouched. This command checks metadata only. The public release workflow also downloads and compares the actual APK.
 
 To prepare the QR alone, run `luna qr`. This writes `android/build/delivery/install.png` without using the SDK, signing key or network. Both `luna qr` and `luna deploy` derive the GitHub repository from the local SSH or HTTPS `origin`. Use `--repo OWNER/luna-tracker` if the origin uses a custom SSH alias. Check the target before sharing: a valid QR does not mean the APK has been published.
+
+### In-app updates
+
+Use the [permanent QR](install.png) or [same link](https://github.com/msaw97/luna-tracker/releases/latest/download/luna.apk) for first installation or for an older app without the updater. The repository path is fixed in the client and QR. If moving the repository, update both together.
+
+1. Open **Sprzęt → Sprawdź aktualizacje** (Equipment → Check for updates). The app checks only on request, without login or tokens. It sends no coordinates or radio configuration.
+2. The app reads the published full GitHub **Latest** release and `luna-update.json`. It compares the numeric Android `versionCode`, not the tag, version string or date. A missing manifest, access failure or network error is *not* reported as up to date. Earlier releases without the manifest remain accessible through the browser.
+3. For a newer release tap **Pobierz i zainstaluj**. Use Wi-Fi if needed. Android may require **Allow from this source** for Luna Tracker. Confirm installation in the system installer, then reopen Luna Tracker. Revoke the source permission afterwards if desired. Updating interrupts active tracking. Never uninstall to bypass a signature mismatch. The `.debug` package cannot update to the release package; its browser option installs a separate app.
+
+The app downloads the exact APK asset ID from the checked release (limit 256 MiB). It checks length, SHA-256, version, non-debug package `pl.lunatracker.app` and the installed signing certificates before handing the private cached file to the Android installer with a temporary read grant. The installer enforces package signing as well. The checksum alone does not establish publisher identity. Only the installer requires the optional Android install permission.
 
 ### GitHub Actions
 
 [Android workflow](../.github/workflows/android.yml) · [CI versioning](../.github/android-version.gradle)
 
 - **Pull request:** opening, reopening or pushing commits runs Android lint, unit test tasks and both APK builds. In the run's **Artifacts** section, download `luna-debug` for installation or `luna-unsigned` for the unsigned release build. Artifacts expire after seven days. The debug package is separate from the release package; temporary runner debug keys may differ. No release key, tag or `Latest` update is used by the PR build.
-- **Push to `main`**, including a merged PR: after the checks, a clean runner signs the unsigned APK without checking out project code. It verifies the signature and publishes `luna.apk`, `luna.apk.sha256` and `install.png` under `android-N` in the same private repository. Only the current `main` tip can become `Latest`; obsolete builds and published runs are skipped. The QR always points at the same authenticated download URL.
+- **Push to `main`**, including a merged PR: after the checks, a clean runner signs the unsigned APK without checking out project code. It verifies the signature and publishes `luna.apk`, `luna.apk.sha256`, `luna-update.json` and `install.png` under `android-N` in `msaw97/luna-tracker` only. Only the current `main` tip can become `Latest`; obsolete builds and published runs are skipped. For a public release, the runner downloads the permanent QR target without credentials and compares it byte for byte with the signed APK. A failed download check does not unpublish the release.
 - **Manual retry:** choose **Actions → Android → Run workflow → main**. A new run gets a new number. Re-running an existing run keeps its number and does not replace a published release. Inspect any incomplete draft before retrying.
 
-**Before the first release:** if the repository has no releases and both signing secrets are absent, a push builds the APKs but skips signing and publication. Check the warning and setup link in the run summary. A successful build alone does not create a `Latest` link. In all other cases, missing secrets stop the release job before it downloads the APK. Invalid keys or passwords fail signing. The workflow never generates a replacement key.
+**Before the first release:** a green build alone does not create a `Latest` link. Missing signing secrets fail the public release job with a setup link in the run summary. Only a push to a still-private repository with no releases and neither secret configured can skip publication with a warning. Invalid keys or passwords fail signing. The workflow never generates a replacement key.
 
 **One-time setup before enabling publication:**
 
-1. Keep the repository private with `main` as its default branch. Allow Actions and the workflow's requested `contents: write` permission for the release job. The built-in GitHub token is sufficient; do not create a personal access token. Protect `main` and review workflow changes. GitHub-hosted private builds consume your plan's Actions allowance.
-2. In **Settings → Environments**, create `android-release`. Under deployment branches and tags allow **only the `main` branch**, not PR refs or tags. Private repository environment controls require a supporting GitHub plan. If unavailable, keep signing local rather than exposing the key to collaborators who can edit workflows.
-3. Use the original backed-up PKCS12 key (alias `luna`, same key and store password). For a new app only, [create and back up the key](#private-android-releases) first. `nix develop` includes GitHub CLI. Git over SSH does not log the CLI in: run `gh auth login` if needed. From the repository root, confirm that `gh repo view --json nameWithOwner,visibility` shows the intended private repository.
+1. Use `main` as the default branch. Allow Actions and the workflow's requested `contents: write` permission for the release job. The built-in GitHub token is sufficient; do not create a personal access token. Protect `main` and review workflow changes.
+2. In **Settings → Environments**, create `android-release`. Under deployment branches and tags allow **only the `main` branch**, not PR refs or tags. Keep signing local if you cannot restrict deployment.
+3. Use the original backed-up PKCS12 key (alias `luna`, same key and store password). For a new app only, [create and back up the key](#public-android-releases) first. `nix develop` includes GitHub CLI. Git over SSH does not log the CLI in: run `gh auth login` if needed. From the repository root, confirm that `gh repo view --json nameWithOwner,visibility` shows the intended public repository.
 4. After restricting `android-release`, set both **environment secrets**. This sends the Base64-encoded `.p12` directly to GitHub CLI, then prompts for the keystore password. Adjust `key` if the original key is elsewhere. Base64 is not encryption. Never paste either value into issues, chat, logs or a QR.
 
    ```sh
@@ -118,7 +128,7 @@ To prepare the QR alone, run `luna qr`. This writes `android/build/delivery/inst
    gh secret list --env android-release
    ```
 
-5. Confirm both names are listed, then push to `main` or start a manual run. Verify the signed assets and use the invited and signed-out browser checks above. No Android device is needed for CI, and building does not test physical USB or RF.
+5. Confirm both names are listed, then push to `main` or start a manual run. Verify the signed assets, run `luna qr --check` and try the signed-out browser check above. No Android device is needed for CI, and building does not test physical USB or RF.
 
 `N` is the GitHub workflow run number, not the commit count. CI sets `versionCode = N + 1` and appends `+N` to the version name. Gaps from PR builds are expected. Keep the workflow identity stable; if migrating an existing app or resetting the counter, ensure the new code exceeds all shipped codes before publishing. The CI init script is not loaded by `luna apk` or `luna deploy`.
 

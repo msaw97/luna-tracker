@@ -6,7 +6,13 @@ Luna Tracker is designed to help find Luna outside mobile coverage, without a SI
 
 With Android USB permission, the app connects automatically to one Receiver and [selects its sole external favorite](docs/meshtastic-protocol.md). It shows radio contact and fix age separately and points to the last known position. There is no simulated data source.
 
-Local debug and unsigned release APKs include [Pomorskie (88 MB) when generated locally](docs/installation.md#offline-maps); CI omits it. Use **Import mapy → Mapy offline** to download, switch or import [maps](docs/offline-maps.md). Only explicit pack downloads use `INTERNET`; tracking and tile rendering work offline.
+Local debug and unsigned release APKs include [Pomorskie (88 MB) when generated locally](docs/installation.md#offline-maps); CI omits it. Use **Import mapy → Mapy offline** to download, switch or import [maps](docs/offline-maps.md). Only user-initiated downloads and update checks use `INTERNET`; tracking and tile rendering work offline.
+
+## Install or update Luna Tracker
+
+[![Scan to download the latest signed APK](docs/install.png)](https://github.com/msaw97/luna-tracker/releases/latest/download/luna.apk)
+
+[Download the latest signed APK](https://github.com/msaw97/luna-tracker/releases/latest/download/luna.apk) without a GitHub account. The same QR works for every public **Latest** release. A 404 means the repository or release is not publicly available, or the release is missing `luna.apk`. For subsequent updates, choose **Sprzęt → Sprawdź aktualizacje**. See [in-app updates](docs/installation.md#in-app-updates) and [release setup](docs/installation.md#github-actions).
 
 ## Documentation
 
@@ -50,11 +56,11 @@ luna status --offline
 | Test a [verified Receiver](docs/pairing.md#supervised-sequence) in the [USB Host guest](docs/installation.md#isolated-usb-host-image-experimental) | `luna emulator start --receiver`, then `luna emulator check` in another guest-configured shell |
 | Optionally prepare a [Łódź pack](docs/offline-maps.md) for file import | `python3 tools/map_pack.py "$HOME/Downloads"` |
 | [Build PRs and publish signed releases from `main`](docs/installation.md#github-actions) | Configure `android-release` once; push to `main` for an update |
-| Create a local [release key](docs/installation.md#private-android-releases) for a new app only | `luna setup signing` |
+| Create a local [release key](docs/installation.md#public-android-releases) for a new app only | `luna setup signing` |
 | Prepare the signed APK, checksum and installation QR locally without uploading | `luna deploy` |
 | [Install the local release on a USB phone](docs/installation.md#install-on-a-phone-over-usb) and open it | `luna install` |
 | Generate an installation QR offline, without checking release availability | `luna qr` |
-| Check the private GitHub Latest release and both APK assets before generating the QR | `luna qr --check` |
+| Check public GitHub Latest, the APK and its checksum before generating the QR | `luna qr --check` |
 | Select sockets and generate [USB configuration](docs/installation.md#identify-the-sockets) | `luna devices`, then `luna setup usb` |
 | Check access without opening the ports | `luna ports` |
 | Read firmware and settings from both radios | `luna status` |

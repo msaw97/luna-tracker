@@ -61,7 +61,7 @@ Use one Kotlin app module, one activity, Jetpack Compose, Material 3, AndroidX N
 
 [MapLibre](https://maplibre.org/maplibre-native/android/examples/data/PMTiles/) renders local Shortbread PMTiles with packaged styles and glyphs. Local debug and unsigned release APKs bundle **Pomorskie (88 MB)** when [generated locally](../tools/pomorskie.py); CI omits it.
 
-**Import mapy → Mapy offline** opens the [map library](offline-maps.md). **Pobierz** downloads a BBBike pack for a city, Polish province or European country, including Ukraine. **Użyj** switches maps; **Z pliku** imports a local archive. Preview before activation and keep packs in app-private storage. Only explicit downloads use `INTERNET`, not tracking or tile rendering. Retain © OpenStreetMap contributors and respect ODbL and asset licenses.
+**Import mapy → Mapy offline** opens the [map library](offline-maps.md). **Pobierz** downloads a BBBike pack for a city, Polish province or European country, including Ukraine. **Użyj** switches maps; **Z pliku** imports a local archive. Preview before activation and keep packs in app-private storage. Only explicit downloads and [app update checks](installation.md#in-app-updates) use `INTERNET`, not tracking or tile rendering. Retain © OpenStreetMap contributors and respect ODbL and asset licenses.
 
 ## Delivery
 
@@ -77,7 +77,7 @@ Run `luna apk` for the [debug APK](installation.md#android-apk) and `luna emulat
 
 ### Personal releases
 
-Debug builds have a `.debug` application ID suffix. Configure the [private release workflow](installation.md#github-actions) once to publish on `main`. The [local alternative](installation.md#private-android-releases) prepares an APK and QR without uploading. Keep the application ID and [signing key](https://developer.android.com/studio/publish/app-signing) stable across updates. Increase `versionCode` and back up the key offline. Keep signing material, radio backups and real tracks out of Git, logs and the Nix store.
+Debug builds have a `.debug` application ID suffix. Configure the [release workflow](installation.md#github-actions) once to publish on `main`. The [local alternative](installation.md#public-android-releases) prepares an APK and QR without uploading. Keep the application ID and [signing key](https://developer.android.com/studio/publish/app-signing) stable across updates. Increase `versionCode` and back up the key offline. Keep signing material, radio backups and real tracks out of Git, logs and the Nix store.
 
 Install a signed update with `adb install -r <signed.apk>` and verify history, preferences and offline maps. Do not uninstall the working app to resolve a signature mismatch. An app update must not reconfigure the radios.
 
