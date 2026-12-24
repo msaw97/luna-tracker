@@ -16,6 +16,7 @@ from threading import Event
 from meshtastic.protobuf import admin_pb2, channel_pb2, config_pb2, mesh_pb2, portnums_pb2
 from meshtastic.serial_interface import SerialInterface
 from pubsub import pub
+from serial import SerialException
 
 from presets import Refuse, load, require
 from probe import connect
@@ -156,8 +157,9 @@ class PairSerial(SerialInterface):
     def sendData(self, data, destinationId, portNum=portnums_pb2.PRIVATE_APP, **options):
         if portNum != portnums_pb2.ADMIN_APP:
             return super().sendData(data, destinationId, portNum=portNum, **options)
-        require(self.isConnected.is_set() and self.myInfo and self.stream and self.stream.is_open
-                and destinationId == self.myInfo.my_node_num == self.localNode.nodeNum
+        stream, info = self.stream, self.myInfo
+        require(self.isConnected.is_set() and info and stream and stream.is_open
+                and destinationId == info.my_node_num == self.localNode.nodeNum
                 and isinstance(data, admin_pb2.AdminMessage) and options.get('wantResponse')
                 and options.get('onResponse') is None, 'Expected a connected local USB admin request.')
         operation = data.WhichOneof('payload_variant')
@@ -201,7 +203,7 @@ def write(targets, channel=None):
         def step(label, action):
             for result in pool.map(action, nodes):
                 pass  # consume all results and propagate exceptions before the next step
-            report(f'  USB ACK: {label} ({len(nodes)}/{len(nodes)})')
+            report(f'  USB OK: {label} ({len(nodes)}/{len(nodes)})')
 
         step('session', lambda n: n.ensureSessionKey())
         step('begin', lambda n: n.beginSettingsTransaction())
@@ -270,6 +272,18 @@ def exchange(sender, peer, seq):
         pub.unsubscribe(on_receive, 'meshtastic.receive')
 
 
+def pending_arm(nodes, profile):
+    """Validate the entire pair before offering any RF write."""
+    pending = []
+    for i, node in enumerate(nodes):
+        lora = node.localConfig.lora
+        armed = lora.region == LoRa.EU_868 and lora.tx_enabled
+        check_settings(node, profile, False, armed, i == 0)
+        if not armed:
+            pending.append(node)
+    return pending
+
+
 def run(phase, radios, profile):
     ids, favorite = preflight(radios)
     nodes = [r.localNode for r in radios]
@@ -298,13 +312,7 @@ def run(phase, radios, profile):
             targets.append((node, fields))
         write(targets, make_channel(key, False))
     elif phase == 'arm':
-        pending = []
-        for i, node in enumerate(nodes):
-            lora = node.localConfig.lora
-            armed = lora.region == LoRa.EU_868 and lora.tx_enabled
-            check_settings(node, profile, False, armed, i == 0)
-            if not armed:
-                pending.append(node)
+        pending = pending_arm(nodes, profile)
         require(pending, 'Already armed. Run test after reboot.')
         confirm('EU868', 'Confirm operation in Poland, antenna fit, separation and legal power. '
                 'Enable RF on the private pair, still without GPS.')
@@ -321,7 +329,7 @@ def run(phase, radios, profile):
         confirm('TRACK', 'Register tracker on receiver and enable precise private position reports on tracker.')
         if not favorite:
             nodes[1].setFavorite(ids[0])
-            report('  USB ACK: favorite')
+            report('  USB OK: favorite')
         write([(nodes[0], {'position': settings(profile, True)['position']})], make_channel(key, True))
     elif phase == 'verify':
         for i, node in enumerate(nodes):
@@ -340,7 +348,7 @@ def run(phase, radios, profile):
         }
     else:
         raise Refuse('Invalid phase.')
-    report('USB commands acknowledged, NOT verified. Let saves finish; restart both, then inspect.')
+    report('USB commands OK. Saved settings NOT verified. Let saves finish; restart both, then inspect.')
 
 
 def write_setup_html(destination, card):
@@ -356,20 +364,51 @@ def write_setup_html(destination, card):
     report('Offline HTML created. Hardware card only; tracking remains a simulation.')
 
 
+def open_pair(stack, paths):
+    """Retry only the initial USB snapshots, never an operator action or a write."""
+    require(len(paths) == 2, 'Two USB ports required.')
+    devices = tuple(os.stat(path).st_rdev for path in paths)
+    require(len(set(devices)) == 2, 'Two distinct serial ports required.')
+    for attempt in range(2):
+        try:
+            with ExitStack() as opened:
+                # Each worker owns a separate stack so either port can fail first.
+                slots = [opened.enter_context(ExitStack()) for _ in paths]
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    jobs = [pool.submit(slot.enter_context, connect(path, interface=PairSerial))
+                            for slot, path in zip(slots, paths)]
+                    radios = [job.result() for job in jobs]
+                for radio in radios:
+                    stream = radio.stream
+                    if not radio.isConnected.is_set() or stream is None or not stream.is_open:
+                        raise SerialException('USB disconnected during startup.')
+                require(tuple(os.stat(path).st_rdev for path in paths) == devices,
+                        'USB mapping changed. Check both physical sockets and run luna ports.')
+                stack.enter_context(opened.pop_all())
+                return radios
+        except (SerialException, SerialInterface.MeshInterfaceError):
+            if attempt:
+                raise Refuse('USB read failed twice before confirmation. No settings sent. '
+                             'Check both cables, close other clients and run luna inspect.') from None
+            report('USB read interrupted. Reopening both ports once; no settings sent.')
+            time.sleep(3)
+
+
 def commission(phase, paths, profile, setup_html=None):
     require(phase in PHASES and phase != 'preview', 'Unknown USB phase.')
     require(sys.stdin.isatty() or phase in ('inspect', 'verify'), 'Writes require an interactive terminal.')
-    require(len(paths) == 2 and len({os.stat(path).st_rdev for path in paths}) == 2,
-            'Two distinct serial ports required.')
     if setup_html is not None:
         require(phase == 'verify' and setup_html.suffix.lower() == '.html', 'Use verify and a new .html file.')
     global console
-    console = sys.stdout
-    with open(os.devnull, 'w') as discard, redirect_stdout(discard), redirect_stderr(discard), ExitStack() as stack:
-        radios = [stack.enter_context(connect(path, interface=PairSerial)) for path in paths]
-        card = run(phase, radios, profile)
-    if setup_html is not None:
-        write_setup_html(setup_html, card)
+    previous, console = console, sys.stdout
+    try:
+        with open(os.devnull, 'w') as discard, redirect_stdout(discard), redirect_stderr(discard), ExitStack() as stack:
+            radios = open_pair(stack, paths)
+            card = run(phase, radios, profile)
+        if setup_html is not None:
+            write_setup_html(setup_html, card)
+    finally:
+        console = previous
 
 
 def main():

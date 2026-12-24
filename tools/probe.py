@@ -43,16 +43,34 @@ def check_port(port):
         os.close(fd)
 
 
+def _lost_stream(radio, error):
+    # Meshtastic 2.7.11's reader can clear stream between the two close() flushes.
+    return (radio.stream is None and error.obj is None
+            and error.name in ('flush', 'write', 'read', 'close'))
+
+
 @contextmanager
 def connect(port, *, interface=None):
     check_port(port)
     radio = (interface or SerialInterface)(devPath=port, connectNow=False, timeout=15)
     try:
-        radio.connect()
+        try:
+            radio.connect()
+        except AttributeError as exc:
+            if not _lost_stream(radio, exc):
+                raise
+            raise SerialException('USB disconnected during startup.') from None
         yield radio
     finally:
-        if radio.stream:
-            radio.close()
+        if radio.heartbeatTimer:
+            radio.heartbeatTimer.cancel()
+        if radio.stream is not None:
+            try:
+                radio.close()
+            except AttributeError as exc:
+                # The reader has already closed the port. Preserve any original error.
+                if not _lost_stream(radio, exc):
+                    raise
 
 
 def describe_radio(radio):

@@ -69,7 +69,7 @@ Commands below assume the default aliases and `walk`. When using another profile
 
 **Do not automate the sequence.** Close any emulator using the Receiver before starting. After a write, let both boards finish saving, restart both, verify the USB paths and start a fresh invocation. Disconnecting USB may not restart a battery-powered Transmitter. Confirm operation in Poland, antenna gain and applicable power and [airtime limits](radio-evidence.md#airtime-budget) before enabling transmission.
 
-**Wait for both commits during `stage`.** On these XIAOs, individual USB reads took about 20 s, consistent with the [firmware's slow polling path](https://github.com/meshtastic/firmware/blob/567b8ea/src/SerialConsole.cpp#L89-L96). Allow about 3–4 minutes after confirmation at that pace. Each step runs on both USB ports in parallel; the next step waits for both replies. The CLI waits up to 45 s per local admin response, including session setup. A `USB ACK` confirms a response to that particular command, **not** persistence. A queue update is not an ACK. Keep both boards connected until the command exits, even if the first board restarts automatically. On a timeout or rejection, follow [recovery](#failure-and-recovery) instead of advancing.
+**Wait for both commits during `stage`.** On these XIAOs, individual USB reads took about 20 s, consistent with the [firmware's slow polling path](https://github.com/meshtastic/firmware/blob/567b8ea/src/SerialConsole.cpp#L89-L96). Allow about 3–4 minutes after confirmation at that pace. Each step runs on both USB ports in parallel; the next step waits for both replies. The CLI waits up to 45 s per local admin response, including session setup. `USB OK` means the target boards acknowledged that command. It does **not** confirm persistence. A queue update alone does not count. Keep both boards connected until the command exits, even if the first board restarts automatically. On a timeout or rejection, follow [recovery](#failure-and-recovery) instead of advancing.
 
 | Run separately | Confirmation | What to check before continuing |
 |---|---|---|
@@ -111,6 +111,7 @@ Generate a new copy after reconfiguration. Only the [hardware card](architecture
 
 ## Failure and recovery
 
+- **Interrupted initial USB read:** the CLI opens both ports in parallel. On a transient serial connection failure it closes both, waits three seconds and retries the initial snapshots once, before any confirmation. It never retries a write or an RF test.
 - **Port busy or missing:** close other serial clients. Exit picocom with `Ctrl+A`, then `Ctrl+X`. After USB re-enumeration, a service can retain an obsolete device binding; recheck the path in a local terminal and refresh the binding before retrying.
 - **Unexpected board, firmware, role, incomplete readback or mismatched private pair:** stop. Do not bypass identity or region checks. A firmware change requires a compatibility review. A matching name is not proof of ownership.
 - **Interrupted write:** there is no atomic commit across devices. A timeout does not imply rollback. Allow saves to finish, restart both and inspect. Restage a known pair with its last working public profile if necessary. A partially completed first stage can resume only while both nodes remain `UNSET`. Do not merge unrelated devices.

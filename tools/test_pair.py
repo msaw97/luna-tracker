@@ -2,7 +2,7 @@
 
 import io
 import json
-from contextlib import redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -43,6 +43,53 @@ def sample(source, payload):
     p.decoded.payload = payload
     p.decoded.portnum = pair.portnums_pb2.TEXT_MESSAGE_APP
     return p
+
+
+class PairConnectionTests(unittest.TestCase):
+    def setUp(self):
+        self.stack = self.enterContext(ExitStack())
+        self.enterContext(patch('pair.time.sleep'))
+        self.enterContext(patch('pair.report'))
+        self.enterContext(patch('pair.os.stat', side_effect=lambda path: SimpleNamespace(st_rdev=path)))
+        self.opens = [0, 0]
+        self.closed = []
+        self.failures = 1
+
+        @contextmanager
+        def connect(path, *, interface):
+            self.opens[path] += 1
+            if path == 1 and self.opens[path] <= self.failures:
+                raise pair.SerialException('hidden packet')
+            try:
+                yield SimpleNamespace(stream=SimpleNamespace(is_open=True), isConnected=Mock(), path=path)
+            finally:
+                self.closed.append(path)
+
+        self.enterContext(patch('pair.connect', connect))
+
+    def test_open_retries_both_snapshots_and_releases_old_peer(self):
+        radios = pair.open_pair(self.stack, [0, 1])
+        self.assertEqual(self.opens, [2, 2])
+        self.assertEqual(self.closed, [0])
+        self.assertEqual([r.path for r in radios], [0, 1])
+        self.stack.close()
+        self.assertCountEqual(self.closed, [0, 0, 1])
+
+    def test_repeated_loss_stops_before_confirmation(self):
+        self.failures = 2
+        with patch('pair.run') as run, self.assertRaisesRegex(Refuse, 'No settings sent'):
+            pair.commission('inspect', [0, 1], None)
+        run.assert_not_called()
+        self.assertEqual(self.opens, [2, 2])
+        self.assertEqual(self.closed, [0, 0])
+
+    def test_never_retry_after_entering_phase(self):
+        self.failures = 0
+        with patch('pair.run', side_effect=pair.SerialException('lost')) as run, self.assertRaises(pair.SerialException):
+            pair.commission('inspect', [0, 1], None)
+        run.assert_called_once()
+        self.assertEqual(self.opens, [1, 1])
+        self.assertCountEqual(self.closed, [0, 1])
 
 
 class PairSerialTests(unittest.TestCase):
@@ -100,7 +147,8 @@ class PairSerialTests(unittest.TestCase):
         self.assertEqual(self.sent, ['get_config_request', 'begin_edit_settings', 'set_channel', 'set_config',
                                      'set_config', 'set_module_config', 'set_module_config', 'set_config',
                                      'set_config', 'commit_edit_settings'])
-        self.assertIn('USB ACK: commit', self.out.getvalue())
+        self.assertIn('USB OK: commit (1/1)', self.out.getvalue())
+        self.assertNotIn('USB ACK', self.out.getvalue())
         self.assertNotIn('fixture!', self.out.getvalue())
 
     def test_missing_session_response_stops_before_begin(self):
@@ -124,7 +172,7 @@ class PairSerialTests(unittest.TestCase):
         with self.assertRaises(Refuse):
             self.stage()
         self.assertEqual(self.sent.count('commit_edit_settings'), 1)
-        self.assertNotIn('USB ACK: commit', self.out.getvalue())
+        self.assertNotIn('USB OK: commit', self.out.getvalue())
 
     def test_admin_is_local_only_and_text_still_uses_normal_dispatch(self):
         with self.assertRaises(Refuse):
