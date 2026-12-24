@@ -13,7 +13,6 @@ import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,8 +25,8 @@ object RadioLink {
     val state: StateFlow<LinkState> = updates.asStateFlow()
     private var current: Attempt? = null
 
-    fun connect(context: Context) = onMain {
-        if (current != null) return@onMain
+    fun connect(context: Context, automatic: Boolean = false, requestNotifications: (() -> Unit)? = null) = onMain {
+        if (current != null || (automatic && !updates.value.autoConnectAllowed())) return@onMain
         val app = context.applicationContext
         try {
             val usb = app.getSystemService(UsbManager::class.java)
@@ -35,26 +34,24 @@ object RadioLink {
                 updates.value = LinkState("UNSUPPORTED")
                 return@onMain
             }
-            val attempt = Attempt(app, usb, usb.receiver())
+            val device = usb.receiver()
+            // Avoid a permission dialog when no unambiguous Receiver is attached.
+            // On return the activity calls connect again, rechecking USB before opening it.
+            if (requestNotifications != null) {
+                updates.value = LinkState("CONNECTING")
+                requestNotifications()
+                return@onMain
+            }
+            val attempt = Attempt(app, usb, device)
             current = attempt
             attempt.begin()
         } catch (failure: Exception) {
+            if (automatic && failure is LinkFailure && failure.status == "MISSING") return@onMain
             disconnectWith((failure as? LinkFailure)?.status ?: "USB_ERROR")
         }
     }
 
-    @Suppress("UNUSED_PARAMETER")
-    fun disconnect(context: Context) = onMain { disconnectWith("IDLE") }
-
-    fun confirm(candidate: Int, periodSeconds: Int) = onMain {
-        val attempt = current ?: return@onMain
-        if (periodSeconds !in setOf(60, 120, 300) || !state.value.radio.canConfirm(candidate)) return@onMain
-        // Warning thresholds belong to this session, even if Android recreates the activity.
-        if (attempt.periodSeconds == null) {
-            attempt.periodSeconds = periodSeconds
-            attempt.confirmation.set(candidate)
-        }
-    }
+    fun disconnect() = onMain { disconnectWith("STOPPED") }
 
     private fun onMain(block: () -> Unit) {
         if (Looper.myLooper() == main.looper) block() else main.post { block() }
@@ -64,7 +61,7 @@ object RadioLink {
 
     internal fun publish(attempt: Attempt, value: LinkState) = onMain {
         if (current === attempt) {
-            updates.value = if (value.radio.confirmed) value.copy(periodSeconds = attempt.periodSeconds) else value
+            updates.value = value
             attempt.service?.updateNotification(attempt, value)
         }
     }
@@ -78,7 +75,7 @@ object RadioLink {
         current = null
         attempt?.close()
         // A cable loss does not make the last measurement new or confirm the next board.
-        updates.value = LinkState(status, radio.copy(ready = false, candidate = null, confirmed = false))
+        updates.value = LinkState(status, radio.copy(readyAtMs = null, reportSeconds = null))
     }
 }
 
@@ -94,8 +91,6 @@ internal class Attempt(
     private var registered = false
     private var grant: PendingIntent? = null
     var service: ReceiverService? = null
-    var periodSeconds: Int? = null
-    val confirmation = AtomicReference<Int?>()
     @Volatile var cancelled = false
         private set
 
@@ -130,7 +125,7 @@ internal class Attempt(
                 grant = null
                 start()
             }
-            stopAction -> RadioLink.end(this, "IDLE", Snapshot())
+            stopAction -> RadioLink.end(this, "STOPPED", Snapshot())
             UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                 val removed = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
                 if (removed?.deviceName == device.deviceName) RadioLink.end(this, "DETACHED")

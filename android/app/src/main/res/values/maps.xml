@@ -2,15 +2,35 @@
     <string name="maps_menu">Offline maps</string>
     <string name="maps_empty">No offline map</string>
     <string name="maps_empty_hint">Tracking works without a map.</string>
-    <string name="maps_import">Import PMTiles</string>
+    <string name="maps_import">Import map</string>
     <string name="maps_loading">Checking map…</string>
     <string name="maps_error">Map unavailable. Check the file format and free space.</string>
     <string name="maps_outside">Position outside map coverage</string>
     <string name="maps_credits" translatable="false">© OpenStreetMap contributors · ODbL · BBBike</string>
-    <string name="maps_license" translatable="false">openstreetmap.org/copyright · extract.bbbike.org\nMapLibre · Noto Sans (SIL OFL 1.1)</string>
+    <string name="maps_pomorskie_credits" translatable="false">© OpenStreetMap contributors · ODbL · Geofabrik</string>
+    <string name="maps_pomorskie">Pomorskie</string>
+    <string name="maps_included">Included · %1$s</string>
+    <string name="maps_selected">Selected</string>
+    <string name="maps_stored">On device · %1$s</string>
+    <string name="maps_catalog">Download a map</string>
+    <string name="maps_europe">Europe</string>
+    <string name="maps_countries">European countries</string>
+    <string name="maps_whole">Entire country</string>
+    <string name="maps_provinces">Voivodeships</string>
+    <string name="maps_space">Free: %1$s. Allow about twice the map size during download.</string>
+    <string name="maps_no_space">Not enough space to download and unpack this map. Free some space or choose a smaller area.</string>
+    <string name="maps_regions">Cities and surroundings</string>
+    <string name="maps_network">When you tap Download, BBBike sees your IP address and chosen area. The app does not send GPS positions.</string>
+    <string name="maps_from_file">From file</string>
+    <string name="maps_use">Use</string>
+    <string name="maps_remove">Remove</string>
+    <string name="maps_download">Download</string>
+    <string name="maps_downloading">Downloading: %1$s</string>
+    <string name="maps_download_error">Could not download the map. Check your connection and free space, then try again.</string>
+    <string name="maps_license" translatable="false">openstreetmap.org/copyright · ODbL 1.0\nMapLibre · Noto Sans (SIL OFL 1.1)</string>
     <string name="maps_details">%1$s · Imported %2$s\nCoverage: %3$.3f°, %4$.3f° – %5$.3f°, %6$.3f°</string>
     <string name="maps_overview">Show entire region</string>
-    <string name="maps_format">Choose an extracted BBBike Shortbread .pmtiles file from this device. A successful import replaces the previous map.\nFree space: %1$s</string>
+    <string name="maps_format">Free space: %1$s\n“From file” replaces only the previous local import. Choose an extracted Shortbread .pmtiles file.</string>
     <string name="maps_owner">You</string>
     <string name="maps_tracker">Luna</string>
     <string name="maps_stale">Luna · old fix</string>

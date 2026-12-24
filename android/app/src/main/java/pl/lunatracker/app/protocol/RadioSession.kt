@@ -17,16 +17,22 @@ data class Fix(
 }
 
 data class Snapshot(
-    val ready: Boolean = false,
-    val candidate: Int? = null,
-    val confirmed: Boolean = false,
+    val readyAtMs: Long? = null,
+    val reportSeconds: Int? = null,
     val contactMs: Long? = null,
     val fix: Fix? = null,
     val rssi: Int? = null,
     val snr: Float? = null,
     val packets: Int = 0,
     val error: String? = null,
-)
+    val receiverFirmware: String? = null,
+    val measurements: Int = 0,
+    val fixGapMs: Long? = null,
+) {
+    val ready: Boolean get() = readyAtMs != null && error == null
+    // Missing or out-of-profile readback: use walk for warnings only, not as measured cadence.
+    val warningPeriodSeconds: Int get() = reportSeconds ?: 60
+}
 
 /** A new request starts a new session, including selection. Transport owns timeouts and disconnects. */
 class RadioSession {
@@ -35,6 +41,7 @@ class RadioSession {
     private var nonce = 0
     private var setup = Setup()
     private var started = 0L
+    private var sender: Int? = null
     private val seen = linkedSetOf<Int>()
 
     @Volatile
@@ -49,6 +56,7 @@ class RadioSession {
         } while (nonce == 0 || nonce == 69420 || nonce == previous) // 69420 suppresses NodeInfo.
         frames.reset()
         setup = Setup()
+        sender = null
         seen.clear()
         snapshot = Snapshot()
         return configRequest(nonce)
@@ -57,10 +65,11 @@ class RadioSession {
     @Synchronized
     fun feed(bytes: ByteArray, elapsedMs: Long, epochSeconds: Long) {
         if (nonce == 0 || snapshot.error != null) return
-        frames.feed(bytes, snapshot.confirmed) frame@{ buffer, length, liveAtSync ->
+        frames.feed(bytes) frame@{ buffer, length ->
             if (snapshot.error != null) return@frame
             val event = try {
-                Meshtastic(buffer, length).decode(liveAtSync, elapsedMs)
+                // Readiness can only change between frames, including within a single USB read.
+                Meshtastic(buffer, length).decode(snapshot.ready, elapsedMs)
             } catch (_: IOException) {
                 // A damaged startup record could hide another favorite. Don't approve a partial list.
                 setup.damaged = true
@@ -71,11 +80,6 @@ class RadioSession {
         if (snapshot.error != null) frames.reset()
     }
 
-    @Synchronized
-    fun confirm(candidate: Int) {
-        if (snapshot.ready && snapshot.candidate == candidate) snapshot = snapshot.copy(confirmed = true)
-    }
-
     private fun accept(event: RadioEvent, elapsedMs: Long, now: Long) {
         if (event == RadioEvent.Reboot) {
             setup = Setup()
@@ -84,7 +88,7 @@ class RadioSession {
             if (event is RadioEvent.Complete) {
                 // A different completion terminates an older response, not our own.
                 if (event.nonce == nonce) {
-                    snapshot = setup.finish()
+                    snapshot = setup.finish(elapsedMs) { sender = it }
                     started = now
                 }
                 setup = Setup()
@@ -100,7 +104,7 @@ class RadioSession {
 
     private fun receive(packet: RadioEvent.Packet, elapsedMs: Long, now: Long) {
         val state = snapshot
-        if (!state.confirmed || state.candidate != packet.sender) return
+        if (packet.sender != sender) return
         if (packet.rxTime != 0L && packet.rxTime < started) return
         if (elapsedMs < (state.contactMs ?: 0L) || !seen.add(packet.id)) return
         if (seen.size > 1024) seen.remove(seen.first())
@@ -111,6 +115,8 @@ class RadioSession {
         snapshot = state.copy(
             contactMs = elapsedMs,
             fix = fix ?: state.fix,
+            measurements = if (fix == null) state.measurements else state.measurements + 1,
+            fixGapMs = if (fix == null) state.fixGapMs else state.fix?.let { elapsedMs - it.receivedMs },
             packets = state.packets + 1,
             rssi = packet.rssi,
             snr = packet.snr,
@@ -120,6 +126,8 @@ class RadioSession {
     private class Setup {
         private var local: RadioEvent.Local? = null
         private var receiver: Boolean? = null
+        private var firmware: String? = null
+        private var reportSeconds: Int? = null
         private var primary = false
         private var badChannel = false
         private val nodes = mutableMapOf<Int, Boolean>()
@@ -132,6 +140,8 @@ class RadioSession {
                     local = event
                 }
                 is RadioEvent.Device -> receiver = event.receiver && receiver != false
+                is RadioEvent.Metadata -> firmware = event.firmware
+                is RadioEvent.ReportInterval -> reportSeconds = event.seconds
                 is RadioEvent.Channel -> {
                     if (!event.valid) badChannel = true
                     if (event.index == 0) primary = true
@@ -144,7 +154,7 @@ class RadioSession {
             }
         }
 
-        fun finish(): Snapshot {
+        fun finish(elapsedMs: Long, select: (Int) -> Unit): Snapshot {
             val self = local
             if (damaged || self == null || self.num == 0 || self.num == -1 || receiver != true) {
                 return Snapshot(error = "RECEIVER")
@@ -153,7 +163,8 @@ class RadioSession {
             if (self.nodeCount != 0 && self.nodeCount != nodes.size) return Snapshot(error = "FAVORITE")
             val candidate = nodes.entries.singleOrNull { it.key != self.num && it.value }?.key
             if (candidate == null || candidate == 0 || candidate == -1) return Snapshot(error = "FAVORITE")
-            return Snapshot(ready = true, candidate = candidate)
+            select(candidate)
+            return Snapshot(readyAtMs = elapsedMs, reportSeconds = reportSeconds, receiverFirmware = firmware)
         }
     }
 }

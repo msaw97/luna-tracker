@@ -10,9 +10,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import pl.lunatracker.app.R
+import pl.lunatracker.app.protocol.Snapshot
 import pl.lunatracker.app.tracking.*
 import pl.lunatracker.app.transport.LinkState
-import pl.lunatracker.app.transport.RadioLink
 
 private fun LinkState.message(reception: Reception): Pair<Int, Int?> = when (reception) {
     Reception.CURRENT -> R.string.current_fix to null
@@ -20,9 +20,8 @@ private fun LinkState.message(reception: Reception): Pair<Int, Int?> = when (rec
     Reception.SILENT -> R.string.lost_radio to R.string.lost_hint
     Reception.WAITING -> R.string.monitoring to null
     Reception.NO_FIX -> R.string.no_fix to R.string.fix_hint
-    Reception.SELECT -> R.string.choose_sender to null
     Reception.OFFLINE -> when (status) {
-        "IDLE" -> R.string.idle to R.string.idle_hint
+        "IDLE", "STOPPED" -> R.string.idle to R.string.idle_hint
         "UNSUPPORTED" -> R.string.missing_host to R.string.missing_host_hint
         "MISSING" -> R.string.disconnected to R.string.idle_hint
         "MULTIPLE" -> R.string.ambiguous to R.string.ambiguous_hint
@@ -52,6 +51,9 @@ internal fun age(ms: Long?): String {
 }
 
 @Composable
+internal fun timeAgo(ms: Long?): String = if (ms == null) "—" else stringResource(R.string.time_ago, age(ms))
+
+@Composable
 internal fun distance(m: Double?): String = when {
     m == null -> "—"
     m < 1000 -> stringResource(R.string.range_m, m.roundToInt())
@@ -68,8 +70,8 @@ private fun RowScope.Metric(label: Int, value: String) {
 
 @Composable
 internal fun ConnectionCard(
-    link: LinkState, reception: Reception, now: Long, period: Int, target: Direction?,
-    connect: () -> Unit, disconnect: () -> Unit, selectPeriod: (Int) -> Unit,
+    link: LinkState, reception: Reception, now: Long, target: Direction?,
+    connect: () -> Unit, disconnect: () -> Unit,
 ) {
     val (title, hint) = link.message(reception)
     val historical = link.radio.fix != null && reception != Reception.CURRENT
@@ -85,24 +87,11 @@ internal fun ConnectionCard(
             Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
             if (historical) Text(stringResource(R.string.historical_fix))
             if (hint != null) Text(stringResource(hint), style = MaterialTheme.typography.bodyMedium)
-            if (link.radio.confirmed || link.radio.contactMs != null) {
+            if (link.radio.contactMs != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Metric(R.string.since_gps, age(link.radio.fix?.ageMs(now)))
-                    Metric(R.string.since_radio, age(link.radio.contactMs?.let { now - it }))
+                    Metric(R.string.since_gps, timeAgo(link.radio.fix?.ageMs(now)))
+                    Metric(R.string.since_radio, timeAgo(now - link.radio.contactMs))
                     if (target != null) Metric(R.string.distance, distance(target.distanceM))
-                }
-            }
-            val id = link.radio.candidate
-            if (reception == Reception.SELECT && id != null) {
-                Text(stringResource(R.string.confirm_help, "!" + id.toUInt().toString(16).padStart(8, '0')))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(60, 120, 300).forEach { interval ->
-                        FilterChip(selected = period == interval, onClick = { selectPeriod(interval) },
-                            label = { Text(stringResource(R.string.seconds_fmt, interval)) })
-                    }
-                }
-                Button(onClick = { RadioLink.confirm(id, period) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.confirm_sender))
                 }
             }
             if (active) {
@@ -111,6 +100,31 @@ internal fun ConnectionCard(
                 }
             } else Button(onClick = connect, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.connect)) }
         }
+    }
+}
+
+@Composable
+internal fun ReceptionDetails(radio: Snapshot) {
+    val period = radio.warningPeriodSeconds
+    CardBlock(R.string.reception_details) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Metric(R.string.rf_count, radio.packets.toString())
+            Metric(R.string.fix_count, radio.measurements.toString())
+        }
+        if (radio.contactMs != null) {
+            Text(stringResource(R.string.radio_info, radio.rssi?.toString() ?: "—", radio.snr?.toString() ?: "—"))
+        }
+        radio.fix?.let { fix ->
+            HorizontalDivider()
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Metric(R.string.arrival_age, age(fix.ageAtReceiptMs))
+                Metric(R.string.arrival_gap, age(radio.fixGapMs))
+            }
+            fix.satellites?.let { Text(stringResource(R.string.satellites, it)) }
+        }
+        Text(stringResource(if (radio.reportSeconds == null) R.string.alerts_default else R.string.alerts_info,
+            period, period * 2, period * 3),
+            style = MaterialTheme.typography.bodyMedium)
     }
 }
 

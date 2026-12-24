@@ -5,8 +5,6 @@ import pl.lunatracker.app.protocol.Snapshot
 data class LinkState(
     val status: String = "IDLE",
     val radio: Snapshot = Snapshot(),
-    val confirmedMs: Long? = null,
-    val periodSeconds: Int? = null,
 )
 
 internal class LinkFailure(val status: String) : Exception()
@@ -19,19 +17,21 @@ internal fun selectReceiver(names: List<String>, expected: String? = null): Stri
 
 internal fun isXiao(vendor: Int, product: Int) = vendor == 0x2886 && product == 0x0059
 
-internal fun Snapshot.canConfirm(id: Int) = ready && error == null && !confirmed && candidate == id
+// Do not reopen after an explicit disconnect, denial or failed handshake on every resume.
+internal fun LinkState.autoConnectAllowed() = status in setOf("IDLE", "MISSING", "DETACHED")
 
-internal fun Snapshot.linkState(handshakeMs: Long, confirmedMs: Long?): LinkState {
+internal fun Snapshot.linkState(handshakeMs: Long): LinkState {
     val status = when {
         error != null -> "PROTOCOL_ERROR"
         ready -> "READY"
         handshakeMs >= 30_000L -> "TIMEOUT"
         else -> "HANDSHAKE"
     }
-    return LinkState(status, this, confirmedMs.takeIf { confirmed && status == "READY" })
+    return LinkState(status, this)
 }
 
-internal fun LinkState.timerBaseMs(): Long? = confirmedMs?.let { radio.contactMs ?: it }
+internal fun LinkState.timerBaseMs(): Long? =
+    if (status == "READY" && radio.ready) radio.contactMs ?: radio.readyAtMs else null
 
 internal fun writeFully(size: Int, transfer: (offset: Int, remaining: Int) -> Int) {
     var offset = 0

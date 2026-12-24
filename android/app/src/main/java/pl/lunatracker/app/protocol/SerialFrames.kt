@@ -6,7 +6,6 @@ internal class SerialFrames {
     private var header = 0
     private var length = 0
     private var used = 0
-    private var liveAtSync = false
 
     fun reset() {
         payload.fill(0, 0, used)
@@ -14,7 +13,7 @@ internal class SerialFrames {
         header = 0
     }
 
-    fun feed(bytes: ByteArray, live: Boolean, consume: (ByteArray, Int, Boolean) -> Unit) {
+    fun feed(bytes: ByteArray, consume: (ByteArray, Int) -> Unit) {
         for (byte in bytes) {
             val b = byte.toInt() and 0xff
             when (header) {
@@ -44,14 +43,13 @@ internal class SerialFrames {
                     payload[used++] = byte
                     if (used == length) {
                         try {
-                            consume(payload, used, liveAtSync)
+                            consume(payload, used)
                         } finally {
                             reset() // Channel and security configuration can contain secrets.
                         }
                     }
                 }
             }
-            if (header == 1) liveAtSync = live
         }
     }
 }

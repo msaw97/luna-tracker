@@ -83,7 +83,7 @@ internal class TrackingMapView(
             if (fully && checking && !released && map != null) {
                 val screen = RectF(0f, 0f, width.toFloat(), height.toFloat())
                 // A background-only render (missing/corrupt tiles) is not a successful install.
-                if (map.queryRenderedFeatures(screen, "land", "roads", "water").isNotEmpty()) {
+                if (map.queryRenderedFeatures(screen, "land", "roads", "water", "sea", "places").isNotEmpty()) {
                     finishPreview(true)
                 }
             }
@@ -144,7 +144,7 @@ internal class TrackingMapView(
             overview(map)
         } else if (reset || (follow && prior?.points != fixes.points)) {
             follow = true
-            fit(map)
+            fit(map, force = reset)
         }
     }
 
@@ -164,9 +164,12 @@ internal class TrackingMapView(
         map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 0))
     }
 
-    private fun fit(map: MapLibreMap) {
-        val points = previous?.points.orEmpty().distinct().map { LatLng(it.first, it.second) }
-        if (points.isEmpty()) return overview(map)
+    private fun fit(map: MapLibreMap, force: Boolean = false) {
+        val fixes = previous?.points.orEmpty().distinct()
+        // Browsing another country should show its map, not a blank screen at the last GPS fix.
+        // Explicit recenter always shows the actual positions, including outside the archive.
+        if (fixes.isEmpty() || (!force && pack != null && fixes.none { it in pack.coverage })) return overview(map)
+        val points = fixes.map { LatLng(it.first, it.second) }
         if (points.size == 2) {
             val bounds = LatLngBounds.Builder().include(points.first()).include(points.last()).build()
             val pad = (resources.displayMetrics.density * 56).toInt().coerceAtMost(minOf(width, height) / 3)

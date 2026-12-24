@@ -2,7 +2,7 @@
 
 [← Documentation](../README.md#documentation) · [Profiles](#setup-station-profiles) · [Pairing steps](#supervised-sequence) · [Live observation](#live-observation) · [Hardware card](#offline-hardware-card) · [Recovery](#failure-and-recovery)
 
-Use [luna](../tools/station.py) to inspect, pair and monitor two boards over USB. The [pairing engine](../tools/pair.py) uses Meshtastic Python 2.7.11. USB reads have been tested on two physical boards; the full write and RF sequence has only passed simulated tests. It does not flash firmware, perform a factory reset, create a backup or require a phone.
+Use [luna](../tools/station.py) to inspect, pair and monitor two boards over USB. The [pairing engine](../tools/pair.py) uses Meshtastic Python 2.7.11. The supervised write sequence, readback and two-way bench RF test have passed on [one physical pair](field-test.md#recorded-observations). It does not flash firmware, perform a factory reset, create a backup or require a phone.
 
 ## Before USB
 

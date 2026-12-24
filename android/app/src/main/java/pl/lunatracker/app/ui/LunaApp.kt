@@ -36,15 +36,12 @@ internal fun LunaApp(activity: Activity, link: LinkState, now: Long, connect: ()
     var page by rememberSaveable { mutableStateOf(Page.MAP) }
     var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
     var recenter by rememberSaveable { mutableIntStateOf(0) }
-    var selectedPeriod by rememberSaveable { mutableIntStateOf(60) }
-    val period = link.periodSeconds ?: selectedPeriod
     val phone = phoneSensors(activity, now, page == Page.FIND)
-    val reception = link.reception(now, period)
+    val reception = link.reception(now)
     val fix = link.radio.fix
     val target = direction(phone.owner, fix, phone.heading)
     val statusCard = @Composable {
-        ConnectionCard(link, reception, now, period, target, connect,
-            disconnect = { RadioLink.disconnect(activity) }, selectPeriod = { selectedPeriod = it })
+        ConnectionCard(link, reception, now, target, connect, disconnect = RadioLink::disconnect)
     }
     BackHandler(enabled = page != Page.MAP && panel == null) { page = Page.MAP }
     Scaffold(
@@ -92,7 +89,10 @@ internal fun LunaApp(activity: Activity, link: LinkState, now: Long, connect: ()
                         }
                         Page.KIT -> {
                             CardBlock(R.string.hardware_live) {
-                                Text(stringResource(if (link.radio.ready) R.string.hardware_verified else R.string.hardware_unknown))
+                                if (link.radio.ready) {
+                                    Text(stringResource(R.string.hardware_verified))
+                                    Text(stringResource(R.string.hardware_firmware, link.radio.receiverFirmware ?: "—"))
+                                } else Text(stringResource(R.string.hardware_unknown))
                             }
                             CardBlock(R.string.hardware_design) {
                                 Text(stringResource(R.string.hardware_tx))
@@ -115,10 +115,7 @@ internal fun LunaApp(activity: Activity, link: LinkState, now: Long, connect: ()
                 if (panel == Panel.CONNECTION) {
                     statusCard()
                     val radio = link.radio
-                    if (radio.confirmed) {
-                        Text(stringResource(R.string.radio_info, radio.packets, radio.rssi?.toString() ?: "—", radio.snr?.toString() ?: "—"))
-                        Text(stringResource(R.string.alerts_info, period, period * 2, period * 3))
-                    }
+                    if (radio.ready) ReceptionDetails(radio)
                     PhoneCard(phone)
                 } else Modes()
                 OutlinedButton(onClick = { panel = null }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.close_panel)) }

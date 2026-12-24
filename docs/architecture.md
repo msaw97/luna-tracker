@@ -25,7 +25,7 @@ flowchart TD
 - **Receiver:** its own GPS and position sharing are disabled. It passes received packets to the phone over USB.
 - **Android phone:** any model that supports USB host mode (OTG) and can power the Receiver is a candidate. Its location is used locally for distance and direction, never as Luna’s position. Test USB operation under screen lock on each model.
 
-The walk requires no SIM, account, internet connection or Setup Station.
+The walk requires no SIM, account, internet connection or Setup Station. The app uses `INTERNET` only for an explicit [offline map pack download](offline-maps.md), never for tracking or tile requests.
 
 ## 2. At home: pairing on the Setup Station
 
@@ -64,14 +64,17 @@ sequenceDiagram
 
 ## 3. Android: from a packet to the map
 
-The [native Android client](meshtastic-protocol.md) keeps two independent clocks. The diagram also shows planned components, including Room storage and hardware card import. **Radio contact** advances on a new packet from the selected Transmitter. **Position age** depends on the last valid GPS measurement. A receiver heartbeat, duplicate or cached point cannot make an old position current.
+On resume or USB attachment while visible, the app [tries to connect](installation.md#connect-the-receiver) to one XIAO. Android USB permission is required. Each session checks the Receiver role and private channel, then selects the sole non-self favorite without a sender prompt. Missing or ambiguous favorites block tracking.
+
+The [native client](meshtastic-protocol.md) keeps two independent clocks. **Radio contact** advances on a new packet from the selected Transmitter. **Position age** depends on the last valid GPS measurement. A Receiver heartbeat, duplicate or cached point cannot make an old position current. Room storage and hardware card import are planned.
 
 ```mermaid
 flowchart TD
     USB[USB foreground service] --> Decode[Frame and decode FromRadio]
-    Decode -->|Initial snapshot| Setup[Identify receiver and suggest tracker]
+    Decode -->|Initial snapshot| Setup[Validate Receiver and select sole external favorite]
     Decode -->|Live packets| Filter[Check sender, channel and duplicates]
-    Setup -->|Confirmed tracker ID| Filter
+    Setup -->|Selected sender| Filter
+    Setup -->|Warning period| State
     Filter -->|Any new tracker packet| Radio[Last radio contact]
     Filter -->|New valid position only| Fix[Last known fix and measurement time]
     Fix --> DB[(Room - local walk history)]
@@ -80,16 +83,16 @@ flowchart TD
     USB -->|Attach or detach| State
     Sensors[Phone location and heading] --> State
     State --> Map[Map]
-    Map --> Modes[Tracking modes - preview and request]
-    Modes -->|Simulated readback in prototype| State
+    Map --> Modes[Tracking modes - preview only]
     State --> Find[Find]
     State --> Status[Connection details and alerts]
-    Tiles[(Offline PMTiles)] --> Map
+    Packs[Bundled map, explicit download or file import] --> Tiles[(Local PMTiles)]
+    Tiles --> Map
     Card[(Setup Station snapshot)] --> Hardware[Hardware and firmware]
     Specs[Manufacturer specifications] --> Hardware
 ```
 
-If the time of measurement is unknown, label the time of receipt instead. See [walking experience](plan.md#walking-experience) for how the app handles stale positions, lost contact and unavailable phone sensors.
+A packet without a valid GNSS timestamp can update contact, not the fix. [Warnings](plan.md#loss-of-contact) use the Receiver’s regular report interval **T** (60–1,800 s; fallback 60 s): stale fix at **2T**, radio silence at **3T**. The Setup Station writes the same period to both radios. It is not a measured rate or a phone setting.
 
 ### Hardware and firmware
 

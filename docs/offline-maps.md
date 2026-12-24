@@ -1,8 +1,27 @@
-# Offline maps · first Polish region
+# Offline maps · Poland, Ukraine and Europe
 
-The app reads a local **Shortbread vector PMTiles v3** archive using [MapLibre Native](https://maplibre.org/maplibre-native/android/examples/data/PMTiles/) (`org.maplibre.gl:android-sdk:12.3.1`). No tile service, location lookup, API key, browser or local HTTP server is needed. The map is separate from the APK. Without one, supplied fixes still appear against a blank background; with no fixes, an installed map opens on its own coverage. The center of a region is never a position marker.
+The app reads a local **Shortbread vector PMTiles v3** archive using [MapLibre Native](https://maplibre.org/maplibre-native/android/examples/data/PMTiles/) (`org.maplibre.gl:android-sdk:12.3.1`). No tile service, location lookup, API key, browser or local HTTP server is needed. With no archive, supplied fixes still appear against a blank background. The center of a region is never a position marker.
 
-## Get a public test map
+## Choose a map on Android
+
+Open **Import mapy** (Import map) on the map screen. The catalog is part of the app, not an online search. **Polska** and **Ukraina** are shortcuts; **Europa** lists the 45 [country packages](https://data.bbbike.org/osm/region/europe/) in the local catalog by name. These are BBBike extracts, not a guarantee of complete coverage or a statement about borders. Poland also has 16 voivodeships and smaller city extracts. For Ukraine choose the country (~916 MB) or just Kyiv (~15 MB). Country sizes vary; Poland is about 1.57 GB.
+
+- **Pobierz** (Download) fetches one Shortbread ZIP over HTTPS from `data.bbbike.org` (country or voivodeship) or `download.bbbike.org` (city). The provider sees the IP address and chosen pack, not GPS fixes, map viewport or radio data. Tracking and map display do not require connectivity. The Android INTERNET permission is for these optional downloads.
+- Keep the map screen open during download and verification. Allow roughly twice the indicated size plus a 16 MiB reserve. The temporary ZIP is removed after extraction. Downloads are cancellable, not resumable. The app checks lengths, the exact member, CRC and the archive format before switching. Size limits are 64 MiB per city, 512 MiB per province and 4 GiB per country. No redirects, server-provided paths or styles are used.
+- The new map opens automatically and stays in app-private storage after restart. **Użyj** (Use) switches without downloading. **Usuń** (Remove) deletes an inactive download. Switch first to remove the current download. **Z pliku** (From file) keeps a separate local import slot. A bundled Pomorskie map appears in the saved list instead of the downloads list. Clearing app data removes downloaded and imported files.
+
+## Include Pomorskie in a local APK
+
+Prepare the data once from the repository root, before running `luna apk` or `luna deploy`:
+
+```sh
+nix shell nixpkgs#tilemaker -c uv run --script tools/pomorskie.py
+nix shell nixpkgs#tilemaker -c uv run --script tools/pomorskie.py --check
+```
+
+The first command needs network access or cached inputs and a recent tilemaker (tested with 3.2.0). It uses pinned [Geofabrik](https://download.geofabrik.de/europe/poland.html) OSM data from 2026-12-23 and a Shortbread profile. Keep the ignored `android/build/region-work` input cache; daily snapshots expire. The second command checks the resulting tiles, layers and representative town labels. Only `android/build/bundled/maps/pomorskie.pmtiles` is copied into the APK, never arbitrary local packs. The APK and its seekable private copy each take about 88 MB extra. The generated data is not in Git. A clean checkout or CI build without this step offers Pomorskie for download instead.
+
+## Get a public test map for local import
 
 Use Python 3 on the setup machine, from the repository root:
 
@@ -12,7 +31,7 @@ python3 tools/map_pack.py "$HOME/Downloads"
 
 The destination directory must exist. This requests **one public city archive** from [BBBike Łódź](https://download.bbbike.org/osm/bbbike/Lodz/), not tiles. There are no coordinate parameters, accounts or tracking inputs. The script checks ZIP integrity, vector format and required layer IDs and writes `Lodz-<sha256>.pmtiles` without overwriting an existing file. The city extract changes over time. Alternatively, download the **PMTiles Shortbread** ZIP there and extract the `.pmtiles` file before selecting it. Do not select the ZIP, a PBF or a raster archive.
 
-Transfer the file to local storage, e.g. Downloads on the Android emulator. For a test pack built locally in `android/build/maps/`, first confirm the Luna guest with `luna emulator install`, then run `adb -s emulator-5560 push android/build/maps/Lodz-*.pmtiles /sdcard/Download/`. This copies public data, not a radio configuration. In **Offline maps → Import PMTiles** (**Mapy offline → Importuj PMTiles**), choose it in the document picker. For the first install use the import button on the empty map. The original copy is no longer needed after a successful import. Check the stored size, **import** date (not data vintage), bounding box and available space under **Offline maps**.
+Transfer the file to local storage, e.g. Downloads on the Android emulator. For a test pack built locally in `android/build/maps/`, first confirm the Luna guest with `luna emulator install`, then run `adb -s emulator-5560 push android/build/maps/Lodz-*.pmtiles /sdcard/Download/`. This copies public data, not a radio configuration. In **Import map → From file** (**Import mapy → Z pliku**), choose it in the document picker. For the first install use the import button on the empty map. The original copy is no longer needed after a successful import. Check the stored size, **import** date (not data vintage), bounding box and available space under **Offline maps**.
 
 ## Behavior and limits
 
@@ -23,4 +42,4 @@ Transfer the file to local storage, e.g. Downloads on the Android emulator. For 
 
 ## Credits
 
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. Shortbread city extracts by [BBBike](https://extract.bbbike.org/) using tilemaker. Retain the attribution and comply with the ODbL when redistributing data. The local style is authored for this app. No sprite sheet is needed. The packaged Noto Sans Regular glyph ranges come from [Protomaps basemaps-assets](https://github.com/protomaps/basemaps-assets/tree/028c18f713baecad011301ff7a69acc39bcc2ae7/fonts); see the bundled [SIL Open Font License](../android/app/src/main/assets/maps/glyphs/OFL.txt). They include the Polish alphabet, not every world script.
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. Shortbread downloads by [BBBike](https://extract.bbbike.org/); bundled pack derived from Geofabrik using tilemaker. The map databases are available under ODbL 1.0, separately from application code. Retain the attribution and comply with the ODbL share-alike and database access requirements when redistributing data. The APK contains the unencrypted database at `assets/maps/pomorskie.pmtiles` when bundled. The local style is authored for this app. No sprite sheet is needed. The packaged Noto Sans Regular glyph ranges come from [Protomaps basemaps-assets](https://github.com/protomaps/basemaps-assets/tree/028c18f713baecad011301ff7a69acc39bcc2ae7/fonts); see the bundled [SIL Open Font License](../android/app/src/main/assets/maps/glyphs/OFL.txt). They include the Polish alphabet, not every world script.

@@ -4,12 +4,12 @@ import kotlin.math.*
 import pl.lunatracker.app.protocol.Fix
 import pl.lunatracker.app.transport.LinkState
 
-internal enum class Reception { OFFLINE, SELECT, WAITING, NO_FIX, SILENT, STALE, CURRENT }
+internal enum class Reception { OFFLINE, WAITING, NO_FIX, SILENT, STALE, CURRENT }
 
-internal fun LinkState.reception(now: Long, periodSeconds: Int): Reception {
+internal fun LinkState.reception(now: Long): Reception {
     if (!radio.ready || status != "READY") return Reception.OFFLINE
-    if (!radio.confirmed) return Reception.SELECT
-    val last = radio.contactMs ?: confirmedMs
+    val periodSeconds = radio.warningPeriodSeconds
+    val last = radio.contactMs ?: radio.readyAtMs
     return when {
         last != null && now - last >= periodSeconds * 3000L -> Reception.SILENT
         radio.contactMs == null -> Reception.WAITING

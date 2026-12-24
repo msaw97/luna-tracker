@@ -2,7 +2,11 @@
 
 Luna Tracker is designed to help find Luna outside mobile coverage, without a SIM, account or internet connection. A **Transmitter** on Luna’s harness sends GPS positions over LoRa to a **Receiver**. An **Android phone** with USB host support (OTG) powers the Receiver and displays the last known position. The **Setup Station** is a computer used to pair the radios before a walk.
 
-**Status: prototype, not yet field-validated.** Both radios passed read-only USB inspection. A 310 s observation confirmed [two independent GPS fixes](docs/field-test.md#recorded-observations) on the Transmitter. Physical pairing, two-way RF and locked-screen operation still need supervised tests. The [Android app](docs/installation.md#android-apk) now includes a USB foreground service, a [native Meshtastic client](docs/meshtastic-protocol.md), a [regional offline map](docs/offline-maps.md) and directions to the last received point. It has no simulated source or Internet permission. A successful build is not evidence of live reception.
+**Status: prototype, not yet field-validated.** The physical pair passed configuration readback and six direct LoRa messages. The Setup Station received [four fresh GPS measurements over LoRa](docs/field-test.md#recorded-observations) with only the Receiver on USB. On 2026-12-24 the [Android app](docs/installation.md#android-apk) also received live fixes through a physical XIAO in an Android 16 USB Host emulator and plotted Luna on Pomorskie. Physical phone, screen lock, accuracy and range tests are still pending.
+
+With Android USB permission, the app connects automatically to one Receiver and [selects its sole external favorite](docs/meshtastic-protocol.md). It shows radio contact and fix age separately and points to the last known position. There is no simulated data source.
+
+Local debug and unsigned release APKs include [Pomorskie (88 MB) when generated locally](docs/installation.md#offline-maps); CI omits it. Use **Import mapy → Mapy offline** to download, switch or import [maps](docs/offline-maps.md). Only explicit pack downloads use `INTERNET`; tracking and tile rendering work offline.
 
 ## Documentation
 
@@ -43,13 +47,14 @@ luna status --offline
 | Open the virtual phone without taking over USB | `luna emulator start` |
 | Build and verify the [Android debug app](docs/installation.md#android-apk) locally | `luna apk` |
 | Update only the booted Luna emulator and open the debug app | `luna emulator install` |
-| Test a [verified Receiver](docs/pairing.md#supervised-sequence) on the desktop | `luna emulator start --receiver`, then `luna emulator check` in another shell |
-| Download a separate [Łódź vector basemap](docs/offline-maps.md) into an existing directory | `python3 tools/map_pack.py "$HOME/Downloads"` |
+| Test a [verified Receiver](docs/pairing.md#supervised-sequence) in the [USB Host guest](docs/installation.md#isolated-usb-host-image-experimental) | `luna emulator start --receiver`, then `luna emulator check` in another guest-configured shell |
+| Optionally prepare a [Łódź pack](docs/offline-maps.md) for file import | `python3 tools/map_pack.py "$HOME/Downloads"` |
 | [Build PRs and publish signed releases from `main`](docs/installation.md#github-actions) | Configure `android-release` once; push to `main` for an update |
 | Create a local [release key](docs/installation.md#private-android-releases) for a new app only | `luna setup signing` |
 | Prepare the signed APK, checksum and installation QR locally without uploading | `luna deploy` |
 | [Install the local release on a USB phone](docs/installation.md#install-on-a-phone-over-usb) and open it | `luna install` |
-| Generate only the installation QR from the GitHub origin, with no signing or network access | `luna qr` |
+| Generate an installation QR offline, without checking release availability | `luna qr` |
+| Check the private GitHub Latest release and both APK assets before generating the QR | `luna qr --check` |
 | Select sockets and generate [USB configuration](docs/installation.md#identify-the-sockets) | `luna devices`, then `luna setup usb` |
 | Check access without opening the ports | `luna ports` |
 | Read firmware and settings from both radios | `luna status` |

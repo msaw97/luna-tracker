@@ -2,8 +2,6 @@ package pl.lunatracker.app.maps
 
 import android.content.Context
 import android.content.Intent
-import android.text.format.DateFormat
-import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -16,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -27,7 +24,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,7 +37,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import java.util.Date
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -76,8 +73,10 @@ fun OfflineMap(
     var preview by remember { mutableStateOf<Preview?>(null) }
     var busy by remember { mutableStateOf(true) }
     var showInfo by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf(false) }
-    var free by remember { mutableLongStateOf(0L) }
+    var error by remember { mutableStateOf<Int?>(null) }
+    var catalog by remember { mutableStateOf<MapCatalog?>(null) }
+    var transfer by remember { mutableStateOf<Transfer?>(null) }
+    var operation by remember { mutableStateOf<Job?>(null) }
     var overview by remember { mutableIntStateOf(0) }
     val fixes = Fixes(tracker?.takeIf { it.validPoint() }, owner?.takeIf { it.validPoint() }, stale)
 
@@ -87,35 +86,59 @@ fun OfflineMap(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            error = true
+            error = R.string.maps_error
         } finally {
             busy = false
         }
     }
-    val picker = rememberLauncherForActivityResult(OpenLocalDocument) { uri ->
-        if (uri != null) scope.launch {
-            busy = true
-            error = false
+    LaunchedEffect(files, showInfo, busy) {
+        if (showInfo && !busy) {
             try {
-                val candidate = Preview(withContext(Dispatchers.IO) { files.stage(uri) })
-                preview = candidate
-                if (withTimeoutOrNull(30_000) { candidate.rendered.await() } != true) {
-                    withContext(Dispatchers.IO) { candidate.pack.file.delete() }
-                    error = true
-                } else {
-                    val previous = current
-                    withContext(Dispatchers.IO) { files.activate(candidate.pack, previous) }
-                    current = candidate.pack
-                }
+                catalog = withContext(Dispatchers.IO) { files.catalog() }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                error = true
+                showInfo = false
+                error = R.string.maps_error
+            }
+        } else catalog = null
+    }
+    fun select(staging: Boolean, region: Region? = null, load: suspend () -> MapPack) {
+        if (busy) return
+        busy = true
+        error = null
+        transfer = region?.let { Transfer(it) }
+        operation = scope.launch {
+            var pending: MapPack? = null
+            try {
+                val candidate = Preview(withContext(Dispatchers.IO) {
+                    load().also { if (staging) pending = it }
+                })
+                transfer = null
+                preview = candidate
+                check(withTimeoutOrNull(30_000) { candidate.rendered.await() } == true)
+                withContext(Dispatchers.IO) {
+                    files.activate(candidate.pack)
+                    pending = null
+                }
+                current = candidate.pack
+                showInfo = false
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: MapSpaceException) {
+                error = R.string.maps_no_space
+            } catch (_: Exception) {
+                error = if (transfer != null) R.string.maps_download_error else R.string.maps_error
             } finally {
                 preview = null
+                transfer = null
+                pending?.let { withContext(NonCancellable + Dispatchers.IO) { it.file.delete() } }
                 busy = false
             }
         }
+    }
+    val picker = rememberLauncherForActivityResult(OpenLocalDocument) { uri ->
+        if (uri != null) select(staging = true) { files.stage(uri) }
     }
     val candidate = preview
     val pack = candidate?.pack ?: current
@@ -128,7 +151,7 @@ fun OfflineMap(
                     factory = { host ->
                         TrackingMapView(host, lifecycle, pack, candidate != null,
                             onPreview = { candidate?.rendered?.complete(it) },
-                            onError = { error = true },
+                            onError = { error = R.string.maps_error },
                         )
                     },
                     onRelease = { it.release() },
@@ -144,14 +167,14 @@ fun OfflineMap(
         }
         if (pack != null || fixes.points.isNotEmpty()) {
             Surface(Modifier.align(Alignment.TopEnd).padding(6.dp), shape = MaterialTheme.shapes.medium) {
-                TextButton(onClick = { showInfo = true }, enabled = !busy) { Text(stringResource(R.string.maps_menu)) }
+                TextButton(onClick = { showInfo = true }, enabled = !busy) { Text(stringResource(R.string.maps_import)) }
             }
             if (fixes.points.isNotEmpty()) Legend(fixes, Modifier.align(Alignment.TopStart).padding(6.dp))
         }
         Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
             val note = when {
                 busy -> R.string.maps_loading
-                error -> R.string.maps_error
+                error != null -> error
                 outside -> R.string.maps_outside
                 pack == null && fixes.points.isNotEmpty() -> R.string.maps_empty
                 else -> null
@@ -160,40 +183,38 @@ fun OfflineMap(
                 Text(stringResource(note), Modifier.padding(6.dp), style = MaterialTheme.typography.labelMedium)
             }
             if (pack != null) Surface {
-                Text(stringResource(R.string.maps_credits), Modifier.padding(horizontal = 5.dp),
+                Text(stringResource(if (pack.bundled) R.string.maps_pomorskie_credits else R.string.maps_credits),
+                    Modifier.padding(horizontal = 5.dp),
                     style = MaterialTheme.typography.labelSmall)
             }
         }
     }
-    if (showInfo) {
-        LaunchedEffect(files) { free = withContext(Dispatchers.IO) { files.freeSpace } }
-        AlertDialog(
-            onDismissRequest = { showInfo = false },
-            title = { Text(stringResource(R.string.maps_menu)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (pack != null) {
-                        val area = pack.coverage
-                        Text(stringResource(R.string.maps_details, Formatter.formatFileSize(context, pack.size),
-                            DateFormat.getDateFormat(context).format(Date(pack.installed)),
-                            area.south, area.west, area.north, area.east))
-                        TextButton(onClick = { overview++; showInfo = false }) {
-                            Text(stringResource(R.string.maps_overview))
-                        }
-                    }
-                    Text(stringResource(R.string.maps_format, Formatter.formatFileSize(context, free)))
-                    Text(stringResource(R.string.maps_license), style = MaterialTheme.typography.bodySmall)
+    if (showInfo && busy) MapProgress(transfer) { operation?.cancel() }
+    else if (showInfo) catalog?.let { list ->
+        MapPicker(list, current, error,
+            select = { file -> select(staging = false) { files.saved(file) } },
+            download = { region ->
+                select(staging = true, region = region) {
+                    files.download(region) { bytes, total -> transfer = Transfer(region, bytes, total) }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    showInfo = false
-                    picker.launch(arrayOf("*/*"))
-                }) { Text(stringResource(R.string.maps_import)) }
+            remove = { file ->
+                scope.launch {
+                    busy = true
+                    try {
+                        withContext(Dispatchers.IO) { files.remove(file) }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        error = R.string.maps_error
+                    } finally {
+                        busy = false
+                    }
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { showInfo = false }) { Text(stringResource(android.R.string.cancel)) }
-            },
+            overview = { overview++; showInfo = false },
+            local = { showInfo = false; picker.launch(arrayOf("*/*")) },
+            close = { showInfo = false; error = null },
         )
     }
 }

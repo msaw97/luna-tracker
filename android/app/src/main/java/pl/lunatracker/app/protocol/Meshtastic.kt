@@ -22,6 +22,8 @@ internal sealed interface RadioEvent {
     class Local(val num: Int, val nodeCount: Int) : RadioEvent
     class Node(val num: Int, val favorite: Boolean) : RadioEvent
     class Device(val receiver: Boolean) : RadioEvent
+    class Metadata(val firmware: String?) : RadioEvent
+    class ReportInterval(val seconds: Int?) : RadioEvent
     class Channel(val index: Int, val valid: Boolean) : RadioEvent
     class Complete(val nonce: Int) : RadioEvent
     data object Reboot : RadioEvent
@@ -30,6 +32,9 @@ internal sealed interface RadioEvent {
         val fix: Fix?,
     ) : RadioEvent
 }
+
+// Only display version labels, never arbitrary device-provided text.
+private val FIRMWARE = Regex("""[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(?:[.+-][a-zA-Z0-9._-]{1,28})?""")
 
 private fun checkWire(valid: Boolean) {
     if (!valid) throw IOException()
@@ -124,12 +129,28 @@ internal class Meshtastic(private val frame: ByteArray, length: Int, offset: Int
                             var role = 0
                             message { if (it == 1) role = uint() else skip() }
                             result = RadioEvent.Device(role == 1) // CLIENT_MUTE
+                        } else if (config == 2) {
+                            // Setup Station writes the same regular period to both boards.
+                            // Neither GPS sampling nor the adaptive minimum is the report period.
+                            var seconds: Int? = null
+                            message { if (it == 1) seconds = uint().takeIf { n -> n in 60..1800 } else skip() }
+                            result = RadioEvent.ReportInterval(seconds)
                         } else skip()
                     }
                 }
                 7 -> result = RadioEvent.Complete(uint())
                 8 -> if (uint() != 0) result = RadioEvent.Reboot
                 10 -> result = channel()
+                13 -> {
+                    var firmware: String? = null
+                    message {
+                        if (it == 1) {
+                            wire(WireFormat.WIRETYPE_LENGTH_DELIMITED)
+                            firmware = input.readString().takeIf(FIRMWARE::matches)
+                        } else skip()
+                    }
+                    result = RadioEvent.Metadata(firmware)
+                }
                 else -> skip()
             }
         }

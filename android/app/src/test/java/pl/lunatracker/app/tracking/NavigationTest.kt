@@ -9,26 +9,26 @@ import pl.lunatracker.app.transport.LinkState
 class NavigationTest {
     private val point = Fix(0.0, 0.001, 1000, 7000, ageAtReceiptMs = 6000)
     private val walker = Walker(0.0, 0.0, 8f, 0)
-    private val waiting = Snapshot(ready = true, confirmed = true)
-    private val link = LinkState("READY", waiting.copy(contactMs = 7000, fix = point), 1000)
+    private val waiting = Snapshot(readyAtMs = 1000)
+    private val link = LinkState("READY", waiting.copy(contactMs = 7000, fix = point))
 
     @Test fun warnAtTwoAndThreeIntervalsAndRecoverIndependently() {
-        assertEquals(Reception.CURRENT, link.reception(120999, 60))
-        assertEquals(Reception.STALE, link.reception(121000, 60))
-        assertEquals(Reception.STALE, link.reception(186999, 60))
-        assertEquals(Reception.SILENT, link.reception(187000, 60))
+        assertEquals(Reception.CURRENT, link.reception(120999))
+        assertEquals(Reception.STALE, link.reception(121000))
+        assertEquals(Reception.STALE, link.reception(186999))
+        assertEquals(Reception.SILENT, link.reception(187000))
         val resumed = link.copy(radio = link.radio.copy(contactMs = 188000))
-        assertEquals(Reception.STALE, resumed.reception(188000, 60))
-        assertEquals(Reception.CURRENT, resumed.copy(radio = resumed.radio.copy(fix = Fix(0.0, 0.002, 1187, 188000))).reception(188000, 60))
-        assertEquals(Reception.CURRENT, link.reception(187000, 120))
-        assertEquals(Reception.OFFLINE, link.copy(status = "DETACHED").reception(188000, 60))
+        assertEquals(Reception.STALE, resumed.reception(188000))
+        assertEquals(Reception.CURRENT, resumed.copy(radio = resumed.radio.copy(fix = Fix(0.0, 0.002, 1187, 188000))).reception(188000))
+        assertEquals(Reception.CURRENT, link.copy(radio = link.radio.copy(reportSeconds = 120)).reception(187000))
+        assertEquals(Reception.OFFLINE, link.copy(status = "DETACHED").reception(188000))
     }
 
     @Test fun silenceAlsoAppliesBeforeFirstPacket() {
-        assertEquals(Reception.SELECT, link.copy(radio = waiting.copy(confirmed = false)).reception(190000, 60))
-        assertEquals(Reception.WAITING, link.copy(radio = waiting).reception(180999, 60))
-        assertEquals(Reception.SILENT, link.copy(radio = waiting).reception(181000, 60))
-        assertEquals(Reception.NO_FIX, link.copy(radio = waiting.copy(contactMs = 170000)).reception(181000, 60))
+        assertEquals(Reception.OFFLINE, link.copy(radio = Snapshot()).reception(190000))
+        assertEquals(Reception.WAITING, link.copy(radio = waiting).reception(180999))
+        assertEquals(Reception.SILENT, link.copy(radio = waiting).reception(181000))
+        assertEquals(Reception.NO_FIX, link.copy(radio = waiting.copy(contactMs = 170000)).reception(181000))
     }
 
     @Test fun eastOfTheWalkerHeadingWrapAndMissingSensors() {

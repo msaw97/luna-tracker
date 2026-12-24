@@ -4,8 +4,16 @@ plugins {
     alias(libs.plugins.compose)
 }
 
+// Only the approved public archive can enter an APK, never arbitrary local imports.
+val regionAssets = tasks.register<Sync>("regionAssets") {
+    from(rootProject.file("build/bundled")) { include("maps/pomorskie.pmtiles") }
+    into(layout.buildDirectory.dir("generated/region-assets"))
+}
+
 android {
     namespace = "pl.lunatracker.app"
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/region-assets"))
+    androidResources.noCompress += "pmtiles"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
 
@@ -13,8 +21,8 @@ android {
         applicationId = "pl.lunatracker.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
     buildTypes {
         debug {
@@ -31,6 +39,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+tasks.named("preBuild") { dependsOn(regionAssets) }
 
 kotlin { jvmToolchain(17) }
 

@@ -8,13 +8,23 @@ import android.provider.OpenableColumns
 import android.util.JsonReader
 import android.util.JsonToken
 import java.io.File
+import java.io.InputStream
+import java.util.zip.ZipFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal data class MapPack(val file: File, val coverage: Coverage, val size: Long, val installed: Long)
+internal data class MapPack(
+    val file: File, val coverage: Coverage, val size: Long, val installed: Long, val bundled: Boolean = false,
+)
+
+internal data class MapCatalog(
+    val bundledSize: Long?, val saved: Map<Region?, File>, val freeSpace: Long,
+)
+
+private const val POMORSKIE = "assets/maps/pomorskie.pmtiles"
 
 // Native interprets a top-level 'tiles' array in archive metadata as TileJSON URL templates.
 // Accept only local geometry and descriptive metadata; never trust a supplied style or URL.
@@ -50,8 +60,18 @@ private fun checkShortbread(json: String) {
 /** Only called on IO. Each archive has an immutable path: native caches PMTiles headers by URL. */
 internal class LocalMaps(private val context: Context) {
     private val directory get() = File(context.filesDir, "maps")
-    private val active get() = File(directory, "active")
-    val freeSpace get() = StatFs(context.filesDir.path).availableBytes
+    private val library = MapLibrary(directory)
+    private val freeSpace get() = StatFs(context.filesDir.path).availableBytes
+
+    fun catalog() = MapCatalog(
+        ZipFile(context.applicationInfo.sourceDir).use { it.getEntry(POMORSKIE)?.size },
+        library.saved().associateBy { it.region }, freeSpace,
+    )
+
+    fun remove(file: File) = library.remove(file)
+    fun activate(pack: MapPack) = library.activate(pack.file.takeUnless { pack.bundled })
+
+    suspend fun saved(file: File?): MapPack = if (file == null) requireNotNull(bundled()) else validate(file)
 
     private fun validate(file: File): MapPack {
         val archive = inspectArchive(file)
@@ -59,12 +79,31 @@ internal class LocalMaps(private val context: Context) {
         return MapPack(file, archive.coverage, file.length(), file.lastModified())
     }
 
-    fun open(): MapPack? {
+    suspend fun open(): MapPack? {
         directory.mkdirs()
-        val name = if (active.exists()) active.readText() else null
-        // A killed import must not replace the current map or consume storage permanently.
-        directory.listFiles()?.filter { it.extension == "pmtiles" && it.name != name }?.forEach { it.delete() }
-        return name?.let { validate(File(directory, it)) }
+        // A user-selected region takes precedence, including after an APK update.
+        val pack = library.active()?.let { validate(it) } ?: bundled()
+        val cached = ZipFile(context.applicationInfo.sourceDir).use { apk ->
+            apk.getEntry(POMORSKIE)?.let { File(directory, "pomorskie-${it.crc}-${it.size}.pmtiles") }
+        }
+        library.clean(cached)
+        return pack
+    }
+
+    // MapLibre requires a seekable file, not an offset inside the APK. Extract once on IO.
+    // The APK signature covers the asset. CRC and size are only a cache version, not trust checks.
+    private suspend fun bundled(): MapPack? = ZipFile(context.applicationInfo.sourceDir).use { apk ->
+        val entry = apk.getEntry(POMORSKIE) ?: return null
+        val target = File(directory, "pomorskie-${entry.crc}-${entry.size}.pmtiles")
+        if (target.isFile && target.length() == entry.size) return validate(target).copy(bundled = true)
+        val staged = copyArchive(entry.size, null) { apk.getInputStream(entry) }
+        try {
+            Files.move(staged.file.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING)
+            staged.copy(file = target, bundled = true)
+        } finally {
+            staged.file.delete()
+        }
     }
 
     suspend fun stage(uri: Uri): MapPack {
@@ -84,12 +123,30 @@ internal class LocalMaps(private val context: Context) {
                 }
             }
         }
+        return copyArchive(expectedSize, expectedDigest) { requireNotNull(resolver.openInputStream(uri)) }
+    }
+
+    suspend fun download(region: Region, progress: (Long, Long?) -> Unit): MapPack {
+        var staged: MapPack? = null
+        try {
+            return downloadRegion(region, context.cacheDir, freeSpace, progress) { size, input ->
+                copyArchive(size, null, region) { input }.also { staged = it }
+            }
+        } catch (failure: Exception) {
+            staged?.file?.delete()
+            throw failure
+        }
+    }
+
+    private suspend fun copyArchive(
+        expectedSize: Long?, expectedDigest: String?, region: Region? = null, open: () -> InputStream,
+    ): MapPack {
         val limit = freeSpace - 16 * 1024 * 1024
         expectedSize?.let { require(it in 127..limit) }
-        val file = File.createTempFile("region-", ".pmtiles", directory)
+        val file = library.stage(region)
         try {
             val digest = MessageDigest.getInstance("SHA-256")
-            requireNotNull(resolver.openInputStream(uri)).use { input ->
+            open().use { input ->
                 file.outputStream().use { output ->
                     val buffer = ByteArray(128 * 1024)
                     var total = 0L
@@ -114,16 +171,5 @@ internal class LocalMaps(private val context: Context) {
             file.delete()
             throw failure
         }
-    }
-
-    // Called only after MapLibre renders the candidate, never on a document-picker result alone.
-    fun activate(pack: MapPack, previous: MapPack?) {
-        val pointer = File(directory, "active.new")
-        pointer.outputStream().use {
-            it.write(pack.file.name.toByteArray())
-            it.fd.sync()
-        }
-        Files.move(pointer.toPath(), active.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        previous?.file?.delete()
     }
 }

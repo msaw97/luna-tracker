@@ -63,6 +63,9 @@ def parser():
         if name in ('apk', 'deploy', 'qr'):
             if name != 'qr':
                 sub.add_argument('--offline', action='store_true', help='use the Gradle cache for the build')
+            else:
+                sub.add_argument('--check', action='store_true',
+                                 help='use gh to verify the private GitHub Latest release before generating the QR')
             if name != 'apk':
                 sub.add_argument('--repo', metavar='OWNER/REPO', help='GitHub repository (default: local origin)')
             if name == 'deploy':
@@ -433,6 +436,35 @@ def install_emulator():
     return 0
 
 
+def attached_xiaos(usb_dump):
+    """Count current Android USB host devices, never permissions or connection history."""
+    # Android 16 AOSP may show no devices in shell lsusb even when UsbManager sees them.
+    # Read only direct children in the structured dumpsys tree. Don't echo device details.
+    vendor, product = (int(value, 16) for value in usb_setup.USB_MODEL)
+    expected = {f'vendor_id={vendor}', f'product_id={product}'}
+    host = device = None
+    fields = set()
+    count = 0
+    for line in usb_dump.splitlines():
+        text = line.strip()
+        indent = len(line) - len(line.lstrip())
+        if host is None:
+            if text == 'host_manager={':
+                host = indent
+        elif device is not None:
+            if indent == device and text == '}':
+                count += fields == expected
+                device = None
+            elif indent == device + 2 and text.startswith(('vendor_id=', 'product_id=')):
+                fields.add(text)
+        elif indent == host + 2 and text == 'devices={':
+            device = indent
+            fields.clear()
+        elif indent == host and text == '}':
+            return count
+    raise Refuse('Cannot verify current Android USB host devices. Check the Luna guest image.')
+
+
 def check_emulator():
     require_luna_guest()
     host = 'feature:android.hardware.usb.host' in guest_adb('shell', 'pm', 'list', 'features').splitlines()
@@ -440,8 +472,7 @@ def check_emulator():
     if not host:
         print('This image does not advertise Android USB host support. Use a physical OTG phone for Receiver tests.')
         return 1
-    model = ':'.join(usb_setup.USB_MODEL)
-    matches = sum(model in line.lower().split() for line in guest_adb('shell', 'lsusb').splitlines())
+    matches = attached_xiaos(guest_adb('shell', 'dumpsys', 'usb'))
     print(f'USB       matching XIAO devices: {matches}  ·  not proof of app permission, role or radio traffic')
     return 0 if matches == 1 else 1
 
@@ -509,6 +540,8 @@ def execute(args):
         options = ['--offline'] if getattr(args, 'offline', False) else []
         if getattr(args, 'repo', None) is not None:
             options.extend(['--repo', args.repo])
+        if command == 'qr' and args.check:
+            options.append('--check')
         if getattr(args, 'keystore', None):
             options.extend(['--keystore', str(args.keystore.absolute())])
         return delivery(command, *options)

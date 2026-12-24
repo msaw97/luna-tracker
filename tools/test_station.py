@@ -68,6 +68,16 @@ class AndroidSetupTests(unittest.TestCase):
         self.build.assert_not_called()
         self.assertFalse(self.home.parent.exists())
 
+    def test_qr_check_forwards_repo_and_exit_status_without_android(self):
+        self.enterContext(patch.dict(os.environ, LUNA_CHECKOUT='/checkout'))
+        self.enterContext(patch('station.Path.is_file', return_value=True))
+        android = self.enterContext(patch('station.android_status'))
+        self.build.return_value.returncode = 1
+        self.assertEqual(run_cli('qr', '--check', '--repo', 'org/app')[0], 1)
+        self.build.assert_called_once()
+        self.assertEqual(self.build.call_args.args[0][-5:], ['delivery.py', 'qr', '--repo', 'org/app', '--check'])
+        android.assert_not_called()
+
     def test_install_qr_needs_no_android_and_signing_needs_android(self):
         with patch.dict(os.environ, LUNA_CHECKOUT='/checkout'), patch('station.Path.is_file', return_value=True):
             self.build.return_value.returncode = 0
@@ -286,7 +296,8 @@ class EmulatorTests(unittest.TestCase):
         self.run.assert_called_once()
         for host, matches, expected in ((True, 1, 0), (False, 1, 1), (True, 0, 1), (True, 2, 1)):
             output = ['Luna_API_36\nOK', '1', 'feature:android.hardware.usb.host' if host else '',
-                      'private usb information\n' + 'Bus 001 Device 002: ID 2886:0059\n' * matches]
+                      'private usb information\n  host_manager={\n' +
+                      '    devices={\n      vendor_id=10374\n      product_id=89\n    }\n' * matches + '  }\n']
             self.run.side_effect = [subprocess.CompletedProcess([], 0, text) for text in output]
             code, out, err = run_cli('emulator', 'check')
             self.assertEqual(code, expected)
@@ -296,6 +307,17 @@ class EmulatorTests(unittest.TestCase):
                 self.assertEqual(self.run.call_args.args[0][-3:], ['pm', 'list', 'features'])
         for call in self.run.call_args_list:
             self.assertEqual(call.args[0][:3], [adb, '-s', 'emulator-5560'])
+
+    def test_guest_usb_counts_only_complete_current_device_pairs(self):
+        current = '    devices={\n      vendor_id=10374\n      product_id=89\n    }\n'
+        history = current.replace('devices=', 'connections=')
+        other = current.replace('=89', '=90') + current.replace('=10374', '=999')
+        prefix = current + '  host_manager={\n' + other + history
+        self.assertEqual(station.attached_xiaos(prefix + '  }\n' + current), 0)
+        self.assertEqual(station.attached_xiaos(prefix + current + '  }\n'), 1)
+        for malformed in ('permission denied', '  host_manager={\n' + current, prefix):
+            with self.assertRaises(station.Refuse):
+                station.attached_xiaos(malformed)
 
     def debug_build(self):
         root = station.android_home().parent / 'checkout'

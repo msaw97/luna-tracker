@@ -31,30 +31,30 @@ class LinkPolicyTest {
     }
 
     @Test fun deadlineOnlyAppliesDuringHandshakeAndErrorsWin() {
-        assertEquals("HANDSHAKE", Snapshot().linkState(29_999, null).status)
-        assertEquals("TIMEOUT", Snapshot().linkState(30_000, null).status)
-        val ready = Snapshot(ready = true, candidate = 17)
-        assertEquals("READY", ready.linkState(90_000, null).status)
-        val rejected = ready.copy(error = "RECEIVER").linkState(90_000, null)
+        assertEquals("HANDSHAKE", Snapshot().linkState(29_999).status)
+        assertEquals("TIMEOUT", Snapshot().linkState(30_000).status)
+        val ready = Snapshot(readyAtMs = 1200)
+        assertEquals("READY", ready.linkState(90_000).status)
+        val rejected = ready.copy(error = "RECEIVER").linkState(90_000)
         assertEquals("PROTOCOL_ERROR", rejected.status)
         assertEquals("RECEIVER", rejected.radio.error)
-        assertFalse(rejected.radio.canConfirm(17))
+        assertNull(rejected.timerBaseMs())
     }
 
-    @Test fun timerStartsAtConfirmationThenUsesOnlyActualContact() {
-        val ready = Snapshot(ready = true, candidate = 17)
-        assertFalse(ready.copy(ready = false).canConfirm(17))
-        assertFalse(ready.canConfirm(18))
-        assertTrue(ready.canConfirm(17))
-        assertNull(ready.linkState(1000, null).timerBaseMs())
-        val confirmed = ready.copy(confirmed = true)
-        assertFalse(confirmed.canConfirm(17))
-        assertEquals(1200L, confirmed.linkState(2000, 1200).timerBaseMs())
-        val heard = confirmed.copy(contactMs = 3200L).linkState(6000, 1200)
-        assertEquals(1200L, heard.confirmedMs)
+    @Test fun timerStartsAtValidatedCompletionThenUsesOnlyActualContact() {
+        val ready = Snapshot(readyAtMs = 1200)
+        assertNull(Snapshot().linkState(1000).timerBaseMs())
+        assertEquals(1200L, ready.linkState(2000).timerBaseMs())
+        val heard = ready.copy(contactMs = 3200L).linkState(6000)
         assertEquals(3200L, heard.timerBaseMs())
-        assertNull(LinkState("CONNECTING").confirmedMs)
-        assertNull(ready.linkState(7000, 1200).confirmedMs)
+        assertNull(heard.copy(status = "DETACHED").timerBaseMs())
+    }
+
+    @Test fun automaticStartRespectsDisconnectAndDenial() {
+        for (status in listOf("IDLE", "MISSING", "DETACHED")) assertTrue(LinkState(status).autoConnectAllowed())
+        for (status in listOf("STOPPED", "DENIED", "CONNECTING", "READY", "PERMISSION", "PROTOCOL_ERROR", "MULTIPLE")) {
+            assertFalse(LinkState(status).autoConnectAllowed())
+        }
     }
 
     private fun failure(status: String, action: () -> Unit) {

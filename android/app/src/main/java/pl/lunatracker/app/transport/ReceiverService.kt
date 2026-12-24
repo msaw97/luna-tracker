@@ -90,7 +90,6 @@ class ReceiverService : Service() {
         val base = state.timerBaseMs()
         val text = when {
             !state.radio.ready -> R.string.transport_active
-            base == null -> R.string.transport_select
             state.radio.contactMs == null -> R.string.transport_first
             else -> R.string.transport_since
         }
@@ -133,7 +132,6 @@ class ReceiverService : Service() {
                     val session = RadioSession()
                     port.write(session.request())
                     val start = SystemClock.elapsedRealtime()
-                    var confirmedMs: Long? = null
                     var last = LinkState("HANDSHAKE")
                     RadioLink.publish(attempt, last)
                     while (!attempt.cancelled) {
@@ -147,12 +145,7 @@ class ReceiverService : Service() {
                                 bytes.fill(0)
                             }
                         }
-                        val candidate = attempt.confirmation.getAndSet(null)
-                        if (candidate != null && session.snapshot.canConfirm(candidate)) {
-                            session.confirm(candidate)
-                            if (session.snapshot.confirmed) confirmedMs = SystemClock.elapsedRealtime()
-                        }
-                        val next = session.snapshot.linkState(now - start, confirmedMs)
+                        val next = session.snapshot.linkState(now - start)
                         if (next.status == "PROTOCOL_ERROR" || next.status == "TIMEOUT") {
                             RadioLink.end(attempt, next.status, next.radio)
                             break

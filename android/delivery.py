@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -19,16 +20,56 @@ def require(condition, message):
         raise SystemExit(message)
 
 
-def download_url(repo=None):
+def download_url(repo=None, *, check=False):
     if repo is None:
-        origin = subprocess.run(['git', 'remote', 'get-url', 'origin'], text=True, capture_output=True, check=False)
+        origin = subprocess.run(['git', 'remote', 'get-url', 'origin'], text=True, errors='replace',
+                                capture_output=True, check=False)
         match = re.fullmatch(r'(?:git@github\.com:|https://github\.com/|ssh://git@github\.com/)([^\s]+)',
                              origin.stdout.strip())
         require(origin.returncode == 0 and match, 'No supported GitHub origin. Pass --repo OWNER/REPO.')
         repo = match[1].removesuffix('/').removesuffix('.git')
     require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}', repo)
             and repo.split('/')[1] not in ('.', '..'), 'Expected a GitHub repository: OWNER/REPO.')
+    if check:
+        check_latest(repo)
     return f'https://github.com/{repo}/releases/latest/download/luna.apk'
+
+
+def github_metadata(endpoint, hint):
+    # Let gh handle credentials. Neither its output nor exceptions belong in terminal messages.
+    try:
+        result = subprocess.run(['gh', 'api', '--hostname', 'github.com', '--method', 'GET', endpoint],
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=20, check=False,
+                                env={**os.environ, 'GH_PROMPT_DISABLED': '1', 'GH_NO_UPDATE_NOTIFIER': '1'})
+        require(result.returncode == 0, hint)
+        data = json.loads(result.stdout)
+    except FileNotFoundError:
+        raise SystemExit('GitHub CLI (gh) is required for --check. Run nix develop first.') from None
+    except (OSError, subprocess.SubprocessError, ValueError, RecursionError):
+        raise SystemExit(hint) from None
+    require(isinstance(data, dict), hint)
+    return data
+
+
+def check_latest(repo):
+    endpoint = f'repos/{repo}'
+    details = github_metadata(endpoint, 'Cannot read repository. Check access or run gh auth login --hostname github.com.')
+    full_name = details.get('full_name')
+    require(isinstance(full_name, str) and full_name.isascii() and full_name.lower() == repo.lower()
+            and details.get('private') is True and details.get('visibility') == 'private',
+            'Expected the requested private GitHub.com repository. Check origin or --repo.')
+
+    hint = 'Cannot verify a published full Latest release. Check release status and GitHub access.'
+    latest = github_metadata(f'{endpoint}/releases/latest', hint)
+    published = latest.get('published_at')
+    require(latest.get('draft') is False and latest.get('prerelease') is False
+            and isinstance(published, str) and published.strip(), hint)
+    assets = latest.get('assets')
+    for name in ('luna.apk', 'luna.apk.sha256'):
+        require(isinstance(assets, list) and any(
+            isinstance(asset, dict) and asset.get('name') == name and asset.get('state') == 'uploaded'
+            and type(asset.get('size')) is int and asset['size'] > 0 for asset in assets
+        ), f'Latest must include an uploaded, nonempty {name} asset.')
 
 
 def write_qr(url, path):
@@ -160,24 +201,31 @@ def install_usb(adb, apk):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('action', choices=('apk', 'deploy', 'signing', 'qr', 'install'))
+    parser.add_argument('--check', action='store_true')
     parser.add_argument('--offline', action='store_true')
     parser.add_argument('--repo')
     parser.add_argument('--keystore', type=Path)
     args = parser.parse_args()
+    if args.check and (args.action != 'qr' or args.offline):
+        parser.error('--check is only for qr and requires network access.')
     if args.action == 'signing':
         setup_signing()
         return
     if args.action == 'qr':
-        url = download_url(args.repo)
+        url = download_url(args.repo, check=args.check)
         OUTPUT.mkdir(parents=True, exist_ok=True)
         qr = OUTPUT / 'install.png'
         with tempfile.TemporaryDirectory(dir=OUTPUT) as folder:
             pending = Path(folder) / qr.name
             write_qr(url, pending)
             pending.replace(qr)
-        print(f'Install QR: {qr.resolve()}\nTarget: {url}\nLocal only. Release availability has not been checked.')
+        print(f'Install QR: {qr.resolve()}\nTarget: {url}')
+        if args.check:
+            print('Checked private GitHub Latest: luna.apk and luna.apk.sha256 uploaded (metadata only).')
+        else:
+            print('Local only. Release availability has not been checked.')
         return
     tools = Path(os.environ['ANDROID_HOME']) / 'build-tools/36.0.0'
     if args.action == 'install':
