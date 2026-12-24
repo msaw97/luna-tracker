@@ -1,10 +1,10 @@
-# Offline maps · Poland, Ukraine and Europe
+# Offline maps · Poland, Ukraine and other European countries
 
 The app reads a local **Shortbread vector PMTiles v3** archive using [MapLibre Native](https://maplibre.org/maplibre-native/android/examples/data/PMTiles/) (`org.maplibre.gl:android-sdk:12.3.1`). No tile service, location lookup, API key, browser or local HTTP server is needed. With no archive, supplied fixes still appear against a blank background. The center of a region is never a position marker.
 
 ## Choose a map on Android
 
-Open **Import mapy** (Import map) on the map screen. The catalog is part of the app, not an online search. **Polska** and **Ukraina** are shortcuts; **Europa** lists the 45 [country packages](https://data.bbbike.org/osm/region/europe/) in the local catalog by name. These are BBBike extracts, not a guarantee of complete coverage or a statement about borders. Poland also has 16 voivodeships and smaller city extracts. For Ukraine choose the country (~916 MB) or just Kyiv (~15 MB). Country sizes vary; Poland is about 1.57 GB.
+Open **Import mapy** (Import map) on the map screen. The catalog is part of the app, not an online search. **Polska** and **Ukraina** each have their own section. **Pozostałe** (Other) lists the remaining 43 [European country packages](https://data.bbbike.org/osm/region/europe/) alphabetically. These are BBBike extracts, not a guarantee of complete coverage or a statement about borders. Poland also has 16 voivodeships and smaller city extracts. For Ukraine choose the country (~916 MB) or just Kyiv (~15 MB). Country sizes vary; Poland is about 1.57 GB.
 
 - **Pobierz** (Download) fetches one Shortbread ZIP over HTTPS from `data.bbbike.org` (country or voivodeship) or `download.bbbike.org` (city). The provider sees the IP address and chosen pack, not GPS fixes, map viewport or radio data. Tracking and map display do not require connectivity. The Android INTERNET permission covers these optional downloads and [app updates](installation.md#in-app-updates).
 - Keep the map screen open during download and verification. Allow roughly twice the indicated size plus a 16 MiB reserve. The temporary ZIP is removed after extraction. Downloads are cancellable, not resumable. The app checks lengths, the exact member, CRC and the archive format before switching. Size limits are 64 MiB per city, 512 MiB per province and 4 GiB per country. No redirects, server-provided paths or styles are used.

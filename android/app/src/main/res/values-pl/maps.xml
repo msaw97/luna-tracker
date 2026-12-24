@@ -5,7 +5,7 @@
     <string name="maps_selected">Wybrana</string>
     <string name="maps_stored">Na urządzeniu · %1$s</string>
     <string name="maps_catalog">Pobierz mapę</string>
-    <string name="maps_europe">Europa</string>
+    <string name="maps_other">Pozostałe</string>
     <string name="maps_countries">Kraje Europy</string>
     <string name="maps_whole">Cały kraj</string>
     <string name="maps_provinces">Województwa</string>

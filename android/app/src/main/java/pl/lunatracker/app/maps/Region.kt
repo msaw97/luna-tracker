@@ -5,6 +5,14 @@ import pl.lunatracker.app.maps.Area.*
 
 internal enum class Area { COUNTRY, PROVINCE, CITY }
 
+internal enum class DownloadGroup(val country: Region?) {
+    POLAND(Region.POLAND), UKRAINE(Region.UKRAINE), OTHER(null);
+
+    fun includes(region: Region): Boolean =
+        if (country != null) region.iso == country.iso
+        else region.area == COUNTRY && entries.none { it.country == region }
+}
+
 /** Fixed BBBike catalog. Names are local UI labels; only the publisher's ASCII slug enters URLs.
  * Approximate decimal MB are for browsing offline, not validation of a periodically updated ZIP. */
 internal enum class Region(

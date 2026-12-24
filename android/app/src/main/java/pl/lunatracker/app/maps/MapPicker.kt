@@ -86,12 +86,11 @@ internal fun MapPicker(
     val context = LocalContext.current
     fun size(bytes: Long) = Formatter.formatFileSize(context, bytes)
     val locale = LocalConfiguration.current.locales[0]
-    var group by rememberSaveable { mutableStateOf("PL") }
+    var group by rememberSaveable { mutableStateOf(DownloadGroup.POLAND) }
     val available = remember(catalog, locale, group) {
         val order = Collator.getInstance(locale)
         Region.entries.filter { region ->
-            val matches = if (group == "EU") region.area == Area.COUNTRY else region.iso == group
-            matches && region !in catalog.saved && !(region == Region.POMORSKIE && catalog.bundledSize != null)
+            group.includes(region) && region !in catalog.saved && !(region == Region.POMORSKIE && catalog.bundledSize != null)
         }.sortedWith { a, b -> order.compare(a.title(locale), b.title(locale)) }.groupBy { it.area }
     }
     AlertDialog(
@@ -123,9 +122,9 @@ internal fun MapPicker(
                 HorizontalDivider()
                 Text(stringResource(R.string.maps_catalog), style = MaterialTheme.typography.titleMedium)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for ((key, title) in listOf("PL" to Region.POLAND.title(locale), "UA" to Region.UKRAINE.title(locale),
-                        "EU" to stringResource(R.string.maps_europe))) {
-                        FilterChip(selected = group == key, onClick = { group = key }, label = { Text(title) })
+                    for (option in DownloadGroup.entries) {
+                        val title = option.country?.title(locale) ?: stringResource(R.string.maps_other)
+                        FilterChip(selected = group == option, onClick = { group = option }, label = { Text(title) })
                     }
                 }
                 Text(stringResource(R.string.maps_network), style = MaterialTheme.typography.bodySmall)
@@ -133,7 +132,7 @@ internal fun MapPicker(
                 for (area in Area.entries) {
                     val rows = available[area] ?: continue
                     val title = when (area) {
-                        Area.COUNTRY -> if (group == "EU") R.string.maps_countries else R.string.maps_whole
+                        Area.COUNTRY -> if (group == DownloadGroup.OTHER) R.string.maps_countries else R.string.maps_whole
                         Area.PROVINCE -> R.string.maps_provinces
                         Area.CITY -> R.string.maps_regions
                     }

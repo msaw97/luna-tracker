@@ -13,7 +13,7 @@
     <string name="maps_selected">Selected</string>
     <string name="maps_stored">On device · %1$s</string>
     <string name="maps_catalog">Download a map</string>
-    <string name="maps_europe">Europe</string>
+    <string name="maps_other">Other</string>
     <string name="maps_countries">European countries</string>
     <string name="maps_whole">Entire country</string>
     <string name="maps_provinces">Voivodeships</string>

@@ -99,6 +99,14 @@ class RegionDownloadTest {
         }
     }
 
+    @Test fun downloadGroupsKeepPolandAndUkraineSeparateFromOtherCountries() {
+        val groups = DownloadGroup.entries.associateWith { group -> Region.entries.filter(group::includes) }
+        assertEquals(Region.entries.filter { it.iso == "PL" }, groups[DownloadGroup.POLAND])
+        assertEquals(Region.entries.filter { it.iso == "UA" }, groups[DownloadGroup.UKRAINE])
+        val countries = Region.entries.filter { it.area == Area.COUNTRY }
+        assertEquals(countries - Region.POLAND - Region.UKRAINE, groups[DownloadGroup.OTHER])
+    }
+
     @Test fun catalogAndExactMemberNames() {
         assertEquals(Region.entries.size, Region.entries.map { it.slug }.distinct().size)
         assertEquals(16, Region.entries.count { it.area == Area.PROVINCE && it.iso == "PL" })
