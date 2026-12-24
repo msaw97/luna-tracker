@@ -7,12 +7,14 @@ import os
 import secrets
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, redirect_stdout, redirect_stderr
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event
 
-from meshtastic.protobuf import channel_pb2, config_pb2, mesh_pb2, portnums_pb2
+from meshtastic.protobuf import admin_pb2, channel_pb2, config_pb2, mesh_pb2, portnums_pb2
+from meshtastic.serial_interface import SerialInterface
 from pubsub import pub
 
 from presets import Refuse, load, require
@@ -144,22 +146,76 @@ def check_settings(node, p, tracking, armed, tracker):
         require(not lora.tx_enabled, 'TX still enabled after staging. Stop before selecting the region.')
 
 
-def write(node, sections, channel=None):
-    # A Meshtastic transaction defers flash writes/reboot. It is not atomic across devices.
-    # No commit on error. A new USB session after a cold restart is mandatory for verification.
-    node.beginSettingsTransaction()
-    if channel is not None:
-        node.channels[0].CopyFrom(channel)
-        node.writeChannel(0)
-        time.sleep(0.35)
-    for name, values in sections.items():
-        config = section(node, name)
-        for k, v in values.items():
-            setattr(config, k, v)
-        node.writeConfig(name)
-        time.sleep(0.35)
-    node.commitSettingsTransaction()
-    time.sleep(0.5)
+class PairSerial(SerialInterface):
+    """Pace local Node calls at the USB boundary, including implicit session setup."""
+
+    # SerialConsole.cpp at 567b8ea can poll USB at 20 s intervals on XIAO.
+    # Node.writeConfig and writeChannel return before their replies and discard the packet ID.
+    reply_timeout = 45
+
+    def sendData(self, data, destinationId, portNum=portnums_pb2.PRIVATE_APP, **options):
+        if portNum != portnums_pb2.ADMIN_APP:
+            return super().sendData(data, destinationId, portNum=portNum, **options)
+        require(self.isConnected.is_set() and self.myInfo and self.stream and self.stream.is_open
+                and destinationId == self.myInfo.my_node_num == self.localNode.nodeNum
+                and isinstance(data, admin_pb2.AdminMessage) and options.get('wantResponse')
+                and options.get('onResponse') is None, 'Expected a connected local USB admin request.')
+        operation = data.WhichOneof('payload_variant')
+        reading = operation == 'get_config_request'
+        done = Event()
+        reply = None
+
+        def received(packet):
+            nonlocal reply
+            reply = packet.get('raw')
+            done.set()
+
+        # 2.7.11 registers the callback by request ID before writing, even for fast replies.
+        options.update(onResponse=received, onResponseAckPermitted=not reading)
+        sent = super().sendData(data, destinationId, portNum=portNum, **options)
+        require(done.wait(self.reply_timeout), f'No USB reply to {operation}. Wait for saves, restart both and inspect.')
+        require(reply is not None and getattr(reply, 'from') == reply.to == destinationId
+                and not reply.via_mqtt and reply.decoded.request_id == sent.id != 0,
+                'Unexpected USB reply. Wait for saves, restart both and inspect.')
+        decoded = reply.decoded
+        if decoded.portnum == portnums_pb2.ROUTING_APP:
+            routing = mesh_pb2.Routing.FromString(decoded.payload)
+            require(not reading and routing.HasField('error_reason') and routing.error_reason == mesh_pb2.Routing.NONE,
+                    f'USB request rejected: {operation}. Wait for saves, restart both and inspect.')
+        else:
+            require(reading and decoded.portnum == portnums_pb2.ADMIN_APP, 'Expected a local USB acknowledgement.')
+            response = admin_pb2.AdminMessage.FromString(decoded.payload)
+            field = admin_pb2.AdminMessage.ConfigType.Name(data.get_config_request).removesuffix('_CONFIG').lower()
+            require(response.get_config_response.HasField(field), 'Unexpected USB config response.')
+        return sent
+
+
+def write(targets, channel=None):
+    # Independent serial ports, one request in flight per board. Never advance either
+    # transaction until every target has replied. The final commits are not atomic.
+    nodes = [node for node, _ in targets]
+    names = tuple(targets[0][1])
+    require(all(tuple(fields) == names for _, fields in targets), 'Inconsistent USB write plan.')
+    report('  Waiting for USB replies; each step may take ~20 s. Keep both boards connected.')
+    with ThreadPoolExecutor(max_workers=len(nodes)) as pool:
+        def step(label, action):
+            for result in pool.map(action, nodes):
+                pass  # consume all results and propagate exceptions before the next step
+            report(f'  USB ACK: {label} ({len(nodes)}/{len(nodes)})')
+
+        step('session', lambda n: n.ensureSessionKey())
+        step('begin', lambda n: n.beginSettingsTransaction())
+        if channel is not None:
+            for node in nodes:
+                node.channels[0].CopyFrom(channel)
+            step('channel', lambda n: n.writeChannel(0))
+        for name in names:
+            for node, fields in targets:
+                config = section(node, name)
+                for k, v in fields[name].items():
+                    setattr(config, k, v)
+            step(name, lambda n, key=name: n.writeConfig(key))
+        step('commit', lambda n: n.commitSettingsTransaction())
 
 
 def make_channel(key, tracking):
@@ -234,11 +290,13 @@ def run(phase, radios, profile):
                 'Write private USB-only setup, disable Bluetooth, MQTT, GPS and TX. No new region.')
         if key is None:
             key = secrets.token_bytes(32)
+        report('Staging tracker + receiver ...')
+        targets = []
         for role, node in zip(ROLES, nodes):
-            report(f'Staging {role} ...')
             fields = settings(profile, False, role == 'tracker')
             fields['lora']['tx_enabled'] = False
-            write(node, fields, make_channel(key, False))
+            targets.append((node, fields))
+        write(targets, make_channel(key, False))
     elif phase == 'arm':
         pending = []
         for i, node in enumerate(nodes):
@@ -250,8 +308,7 @@ def run(phase, radios, profile):
         require(pending, 'Already armed. Run test after reboot.')
         confirm('EU868', 'Confirm operation in Poland, antenna fit, separation and legal power. '
                 'Enable RF on the private pair, still without GPS.')
-        for node in pending:
-            write(node, {'lora': dict(region=LoRa.EU_868, tx_enabled=True)})
+        write([(node, {'lora': dict(region=LoRa.EU_868, tx_enabled=True)}) for node in pending])
     elif phase == 'test':
         for i, node in enumerate(nodes):
             check_settings(node, profile, False, True, i == 0)
@@ -264,8 +321,8 @@ def run(phase, radios, profile):
         confirm('TRACK', 'Register tracker on receiver and enable precise private position reports on tracker.')
         if not favorite:
             nodes[1].setFavorite(ids[0])
-            time.sleep(1)
-        write(nodes[0], {'position': settings(profile, True)['position']}, make_channel(key, True))
+            report('  USB ACK: favorite')
+        write([(nodes[0], {'position': settings(profile, True)['position']})], make_channel(key, True))
     elif phase == 'verify':
         for i, node in enumerate(nodes):
             check_settings(node, profile, i == 0, True, i == 0)
@@ -283,7 +340,7 @@ def run(phase, radios, profile):
         }
     else:
         raise Refuse('Invalid phase.')
-    report('Commands sent, NOT verified. Let saves finish; restart both, then run the next phase.')
+    report('USB commands acknowledged, NOT verified. Let saves finish; restart both, then inspect.')
 
 
 def write_setup_html(destination, card):
@@ -309,7 +366,7 @@ def commission(phase, paths, profile, setup_html=None):
     global console
     console = sys.stdout
     with open(os.devnull, 'w') as discard, redirect_stdout(discard), redirect_stderr(discard), ExitStack() as stack:
-        radios = [stack.enter_context(connect(path)) for path in paths]
+        radios = [stack.enter_context(connect(path, interface=PairSerial)) for path in paths]
         card = run(phase, radios, profile)
     if setup_html is not None:
         write_setup_html(setup_html, card)

@@ -2,7 +2,7 @@
 
 [← Documentation](../README.md#documentation) · [Profiles](#setup-station-profiles) · [Pairing steps](#supervised-sequence) · [Live observation](#live-observation) · [Hardware card](#offline-hardware-card) · [Recovery](#failure-and-recovery)
 
-Use [luna](../tools/station.py) to inspect, pair and monitor two boards over USB. The [pairing engine](../tools/pair.py) uses Meshtastic Python 2.7.11 and has been tested with simulated peers, **not yet on a physical pair**. It does not flash firmware, perform a factory reset, create a backup or require a phone.
+Use [luna](../tools/station.py) to inspect, pair and monitor two boards over USB. The [pairing engine](../tools/pair.py) uses Meshtastic Python 2.7.11. USB reads have been tested on two physical boards; the full write and RF sequence has only passed simulated tests. It does not flash firmware, perform a factory reset, create a backup or require a phone.
 
 ## Before USB
 
@@ -67,7 +67,9 @@ luna inspect
 
 Commands below assume the default aliases and `walk`. When using another profile, supply `--profile NAME` on `stage`, `arm`, `test`, `verify` and `watch receiver`.
 
-**Do not automate the sequence.** After a write, let both boards finish saving, restart both, verify the USB paths and start a fresh invocation. Disconnecting USB may not restart a battery-powered Transmitter. Confirm operation in Poland, antenna gain and applicable power and [airtime limits](radio-evidence.md#airtime-budget) before enabling transmission.
+**Do not automate the sequence.** Close any emulator using the Receiver before starting. After a write, let both boards finish saving, restart both, verify the USB paths and start a fresh invocation. Disconnecting USB may not restart a battery-powered Transmitter. Confirm operation in Poland, antenna gain and applicable power and [airtime limits](radio-evidence.md#airtime-budget) before enabling transmission.
+
+**Wait for both commits during `stage`.** On these XIAOs, individual USB reads took about 20 s, consistent with the [firmware's slow polling path](https://github.com/meshtastic/firmware/blob/567b8ea/src/SerialConsole.cpp#L89-L96). Allow about 3–4 minutes after confirmation at that pace. Each step runs on both USB ports in parallel; the next step waits for both replies. The CLI waits up to 45 s per local admin response, including session setup. A `USB ACK` confirms a response to that particular command, **not** persistence. A queue update is not an ACK. Keep both boards connected until the command exits, even if the first board restarts automatically. On a timeout or rejection, follow [recovery](#failure-and-recovery) instead of advancing.
 
 | Run separately | Confirmation | What to check before continuing |
 |---|---|---|

@@ -44,9 +44,9 @@ def check_port(port):
 
 
 @contextmanager
-def connect(port):
+def connect(port, *, interface=None):
     check_port(port)
-    radio = SerialInterface(devPath=port, connectNow=False, timeout=15)
+    radio = (interface or SerialInterface)(devPath=port, connectNow=False, timeout=15)
     try:
         radio.connect()
         yield radio

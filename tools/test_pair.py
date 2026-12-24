@@ -45,6 +45,105 @@ def sample(source, payload):
     return p
 
 
+class PairSerialTests(unittest.TestCase):
+    """Use the pinned Node and response dispatcher; replace only the USB transport."""
+
+    def setUp(self):
+        radio = self.radio = pair.PairSerial(devPath='unused', connectNow=False)
+        radio.stream = SimpleNamespace(is_open=True)
+        radio.myInfo = mesh_pb2.MyNodeInfo(my_node_num=101)
+        radio.nodesByNum = {101: {}}
+        radio.nodes = {}
+        radio.isConnected.set()
+        radio.reply_timeout = 0  # synchronous replies; any missed callback fails immediately
+        node = radio.localNode
+        node.nodeNum = 101
+        node.channels = fake(101).localNode.channels
+        self.sent = []
+        self.out = self.enterContext(redirect_stdout(io.StringIO()))
+        self.fault = None
+        self.enterContext(patch.object(radio, '_sendToRadioImpl', side_effect=self.deliver))
+
+    def deliver(self, frame):
+        packet = frame.packet
+        self.assertEqual(packet.to, 101)
+        self.assertTrue(packet.decoded.want_response)
+        admin = pair.admin_pb2.AdminMessage.FromString(packet.decoded.payload)
+        action = admin.WhichOneof('payload_variant')
+        self.sent.append(action)
+        reply = mesh_pb2.MeshPacket(to=101)
+        setattr(reply, 'from', 101)
+        decoded = reply.decoded
+        decoded.request_id = packet.id
+        if action == 'get_config_request':
+            answer = pair.admin_pb2.AdminMessage(session_passkey=b'testonly')
+            answer.get_config_response.sessionkey.SetInParent()
+            decoded.portnum = pair.portnums_pb2.ADMIN_APP
+            decoded.payload = answer.SerializeToString()
+        else:
+            decoded.portnum = pair.portnums_pb2.ROUTING_APP
+            decoded.payload = mesh_pb2.Routing(error_reason=mesh_pb2.Routing.NONE).SerializeToString()
+        if self.fault and self.fault[0] == action:
+            match self.fault[1]:
+                case 'timeout': return
+                case 'wrong-id': decoded.request_id ^= 1
+                case 'foreign': setattr(reply, 'from', 202)
+                case 'empty': decoded.payload = b''
+                case 'nak': decoded.payload = mesh_pb2.Routing(error_reason=mesh_pb2.Routing.BAD_REQUEST).SerializeToString()
+        self.radio._handlePacketFromRadio(reply)
+
+    def stage(self):
+        pair.write([(self.radio.localNode, pair.settings(load('walk'), False))], pair.make_channel(b'fixture!' * 4, False))
+
+    def test_waits_for_each_local_reply_including_implicit_request(self):
+        self.stage()
+        self.assertEqual(self.sent, ['get_config_request', 'begin_edit_settings', 'set_channel', 'set_config',
+                                     'set_config', 'set_module_config', 'set_module_config', 'set_config',
+                                     'set_config', 'commit_edit_settings'])
+        self.assertIn('USB ACK: commit', self.out.getvalue())
+        self.assertNotIn('fixture!', self.out.getvalue())
+
+    def test_missing_session_response_stops_before_begin(self):
+        self.fault = ('get_config_request', 'timeout')
+        with self.assertRaises(Refuse):
+            self.stage()
+        self.assertEqual(self.sent, ['get_config_request'])
+
+    def test_bad_reply_stops_before_next_command(self):
+        for problem in ('timeout', 'wrong-id', 'foreign', 'empty', 'nak'):
+            with self.subTest(problem=problem):
+                self.sent.clear()
+                self.fault = ('set_channel', problem)
+                with self.assertRaises(Refuse):
+                    self.stage()
+                self.assertEqual(self.sent[-1], 'set_channel')
+                self.assertNotIn('commit_edit_settings', self.sent)
+
+    def test_no_commit_success_message_after_timeout(self):
+        self.fault = ('commit_edit_settings', 'timeout')
+        with self.assertRaises(Refuse):
+            self.stage()
+        self.assertEqual(self.sent.count('commit_edit_settings'), 1)
+        self.assertNotIn('USB ACK: commit', self.out.getvalue())
+
+    def test_admin_is_local_only_and_text_still_uses_normal_dispatch(self):
+        with self.assertRaises(Refuse):
+            self.radio.sendData(pair.admin_pb2.AdminMessage(begin_edit_settings=True), 202,
+                                portNum=pair.portnums_pb2.ADMIN_APP, wantResponse=True)
+        self.assertFalse(self.sent)
+        with patch.object(self.radio, '_sendToRadioImpl') as send:
+            self.radio.sendText('bench', channelIndex=0, hopLimit=1, wantAck=False)
+        packet = send.call_args.args[0].packet
+        self.assertEqual((packet.to, packet.decoded.portnum), (0xffffffff, pair.portnums_pb2.TEXT_MESSAGE_APP))
+        self.assertFalse(self.radio.responseHandlers)
+
+    def test_lost_connection_cannot_start_writing(self):
+        self.radio.isConnected.clear()
+        with self.assertRaises(Refuse):
+            self.stage()
+        self.assertFalse(self.sent)
+
+
 class PairTests(unittest.TestCase):
     def setUp(self):
         self.out = self.enterContext(redirect_stdout(io.StringIO()))
@@ -104,12 +203,24 @@ class PairTests(unittest.TestCase):
                                  PROFILES[name]['broadcast_s'])
         self.b.setFavorite.assert_called_once_with(101)
 
+    def test_stage_overlaps_ports_but_stops_both_on_failed_step(self):
+        from threading import Barrier
+        both = Barrier(2, timeout=3)
+        self.a.beginSettingsTransaction.side_effect = both.wait
+        self.b.beginSettingsTransaction.side_effect = both.wait
+        self.b.writeConfig.side_effect = Refuse('no reply')
+        with self.assertRaises(Refuse):
+            self.phase('stage')
+        for board in (self.a, self.b):
+            board.writeConfig.assert_called_once_with('device')
+            board.commitSettingsTransaction.assert_not_called()
+
     def test_stage_recovery_without_key_regeneration_or_disclosure(self):
-        self.b.writeConfig.side_effect = OSError('injected')
+        self.b.commitSettingsTransaction.side_effect = OSError('injected')
         with patch('pair.secrets.token_bytes', return_value=b'fixture!' * 4):
             with self.assertRaises(OSError):
                 self.phase('stage')
-        self.b.commitSettingsTransaction.assert_not_called()
+        self.a.commitSettingsTransaction.assert_called_once_with()
         self.radios[1] = fake(202)
         self.phase('stage')
         self.assertEqual(pair.primary(self.radios[1].localNode).psk, b'fixture!' * 4)
