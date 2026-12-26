@@ -26,15 +26,21 @@ Position = config_pb2.Config.PositionConfig
 Device = config_pb2.Config.DeviceConfig
 Channel = channel_pb2.Channel
 FIRMWARE = '2.7.15.567b8ea'
+READ_ONLY_BETA = '2.7.26.54e0d8d'
 ROLES = ('tracker', 'receiver')
 PHASES = ('preview', 'inspect', 'stage', 'arm', 'test', 'verify')
+READ_ONLY_PHASES = ('inspect', 'verify')
 
 
-def identity(radio):
+def identity(radio, *, allow_beta=False):
     require(radio.metadata and radio.myInfo, 'Missing local identity.')
     require(mesh_pb2.HardwareModel.Name(radio.metadata.hw_model) == 'SEEED_XIAO_S3',
             'Unexpected board; no other targets supported.')
-    require(radio.metadata.firmware_version == FIRMWARE, 'Firmware not reviewed for this tool.')
+    version = radio.metadata.firmware_version
+    if version == READ_ONLY_BETA:
+        require(allow_beta, f'Firmware {FIRMWARE} required. Beta is limited to inspect and verify.')
+    else:
+        require(version == FIRMWARE, 'Firmware not reviewed for this tool.')
     num = radio.myInfo.my_node_num
     require(0 < num < 0xffffffff and radio.localNode.nodeNum == num, 'Invalid local node number.')
     user = radio.getMyUser()
@@ -49,9 +55,9 @@ def primary(node):
     return node.channels[0].settings
 
 
-def check_board(radio, role):
+def check_board(radio, role, *, allow_beta=False):
     require(role in ROLES, 'Unknown USB role.')
-    num = identity(radio)
+    num = identity(radio, allow_beta=allow_beta)
     node = radio.localNode
     cfg = node.localConfig
     require(all(cfg.HasField(k) for k in ('device', 'lora', 'position', 'power', 'bluetooth', 'security'))
@@ -74,7 +80,11 @@ def external_favorites(receiver):
 
 
 def preflight(radios):
-    ids = tuple(check_board(r, role) for r, role in zip(radios, ROLES, strict=True))
+    return _check_pair(radios, allow_beta=False)
+
+
+def _check_pair(radios, *, allow_beta):
+    ids = tuple(check_board(r, role, allow_beta=allow_beta) for r, role in zip(radios, ROLES, strict=True))
     require(len(set(ids)) == 2, 'Expected two distinct nodes.')
     favorites = external_favorites(radios[1])
     require(not favorites - {ids[0]}, 'Receiver already has other favorites; review manually.')
@@ -285,14 +295,20 @@ def pending_arm(nodes, profile):
 
 
 def run(phase, radios, profile):
-    ids, favorite = preflight(radios)
+    if phase in READ_ONLY_PHASES:
+        ids, favorite = _check_pair(radios, allow_beta=True)
+    else:
+        ids, favorite = preflight(radios)
     nodes = [r.localNode for r in radios]
-    for role, node in zip(ROLES, nodes):
+    versions = [r.metadata.firmware_version for r in radios]
+    for role, node, version in zip(ROLES, nodes, versions):
         lora, pos = node.localConfig.lora, node.localConfig.position
         actual = Device.Role.Name(node.localConfig.device.role)
-        report(f'{role:8}  {actual:11}  {FIRMWARE}  {LoRa.RegionCode.Name(lora.region)}  '
+        report(f'{role:8}  {actual:11}  {version}  {LoRa.RegionCode.Name(lora.region)}  '
                f'{LoRa.ModemPreset.Name(lora.modem_preset)}  GPS {Position.GpsMode.Name(pos.gps_mode)}  '
                f'GPS/report {pos.gps_update_interval}/{pos.position_broadcast_secs} s')
+    if READ_ONLY_BETA in versions:
+        report('Beta firmware: inspect and verify only. Not approved for field use.')
     key = existing_key(nodes, phase in ('stage', 'inspect'))
     if phase == 'inspect':
         fresh = sum(factory_primary(node) for node in nodes)
@@ -342,9 +358,8 @@ def run(phase, radios, profile):
             'verifiedAt': datetime.now(timezone.utc).isoformat(timespec='seconds'),
             'region': LoRa.RegionCode.Name(lora.region), 'slot': lora.channel_num,
             'modem': LoRa.ModemPreset.Name(lora.modem_preset), 'powerDbm': lora.tx_power,
-            **{role: {'firmware': radio.metadata.firmware_version,
-                      'role': Device.Role.Name(radio.localNode.localConfig.device.role)}
-               for role, radio in zip(ROLES, radios)},
+            **{role: {'firmware': version, 'role': Device.Role.Name(node.localConfig.device.role)}
+               for role, node, version in zip(ROLES, nodes, versions)},
         }
     else:
         raise Refuse('Invalid phase.')
@@ -396,7 +411,7 @@ def open_pair(stack, paths):
 
 def commission(phase, paths, profile, setup_html=None):
     require(phase in PHASES and phase != 'preview', 'Unknown USB phase.')
-    require(sys.stdin.isatty() or phase in ('inspect', 'verify'), 'Writes require an interactive terminal.')
+    require(sys.stdin.isatty() or phase in READ_ONLY_PHASES, 'Writes require an interactive terminal.')
     if setup_html is not None:
         require(phase == 'verify' and setup_html.suffix.lower() == '.html', 'Use verify and a new .html file.')
     global console

@@ -16,6 +16,10 @@ from pubsub import pub
 import pair
 from presets import PROFILES, Refuse, load, validate
 
+ORIGINAL = '2.7.15.567b8ea'
+BETA = '2.7.26.54e0d8d'
+BETA_PAIRS = ((BETA, ORIGINAL), (ORIGINAL, BETA), (BETA, BETA))
+
 
 def fake(num):
     n = Mock(spec=Node)
@@ -229,6 +233,69 @@ class PairTests(unittest.TestCase):
             self.assertEqual(json.loads(dest.read_text().split('>', 1)[1].split('<')[0]), card)
         self.radios[1].metadata.firmware_version = 'unreviewed'
         with self.assertRaises(Refuse):
+            self.phase('verify')
+
+    def set_versions(self, versions):
+        for radio, version in zip(self.radios, versions, strict=True):
+            radio.metadata.firmware_version = version
+
+    def test_beta_readback_reports_actual_firmware_per_role_without_writes_or_rf(self):
+        for phase in ('stage', 'arm', 'test'):
+            self.phase(phase)  # Commission the fake pair on the original firmware first.
+        self.confirm.reset_mock()
+        exchange = self.enterContext(patch('pair.exchange'))
+        for node in (self.a, self.b):
+            node.reset_mock()
+        for versions in BETA_PAIRS:
+            self.set_versions(versions)
+            for phase in ('inspect', 'verify'):
+                with self.subTest(phase=phase, versions=versions), redirect_stdout(io.StringIO()) as out:
+                    card = self.phase(phase)
+                    rows = [line.split()[:3] for line in out.getvalue().splitlines() if line.startswith(pair.ROLES)]
+                    self.assertEqual(rows, [['tracker', 'TRACKER', versions[0]], ['receiver', 'CLIENT_MUTE', versions[1]]])
+                    self.assertIn('Not approved for field use', out.getvalue())
+                    if phase == 'verify':
+                        self.assertEqual(tuple(card[role]['firmware'] for role in pair.ROLES), versions)
+        self.confirm.assert_not_called()
+        exchange.assert_not_called()
+        self.assertFalse(self.a.method_calls or self.b.method_calls)
+
+    def test_beta_refused_by_default_and_before_any_write_or_rf_phase(self):
+        self.assertEqual(pair.FIRMWARE, ORIGINAL)
+        self.radios[0].metadata.firmware_version = BETA
+        with self.assertRaisesRegex(Refuse, 'Firmware'):
+            pair.identity(self.radios[0])
+        with self.assertRaisesRegex(Refuse, 'Firmware'):
+            pair.check_board(self.radios[0], 'tracker')
+        for versions in BETA_PAIRS:
+            self.set_versions(versions)
+            with self.subTest(versions=versions), self.assertRaisesRegex(Refuse, 'Firmware'):
+                pair.preflight(self.radios)
+            for phase in ('stage', 'arm', 'test'):
+                with self.subTest(phase=phase, versions=versions), self.assertRaisesRegex(Refuse, 'Firmware'):
+                    self.phase(phase)
+        self.confirm.assert_not_called()
+        self.assertFalse(self.a.method_calls or self.b.method_calls)
+
+    def test_beta_reads_still_require_exact_build_and_valid_configuration(self):
+        for phase in ('stage', 'arm', 'test'):
+            self.phase(phase)
+        self.set_versions((BETA, '2.7.26.54e0d8d-extra'))
+        for phase in ('inspect', 'verify'):
+            with self.assertRaisesRegex(Refuse, 'Firmware'):
+                self.phase(phase)
+        self.set_versions((ORIGINAL, BETA))
+        self.b.localConfig.security.is_managed = True
+        for phase in ('inspect', 'verify'):
+            with self.assertRaisesRegex(Refuse, 'admin'):
+                self.phase(phase)
+        self.b.localConfig.security.is_managed = False
+        self.b.moduleConfig.mqtt.enabled = True
+        with self.assertRaisesRegex(Refuse, 'mqtt.enabled'):
+            self.phase('verify')
+        self.b.moduleConfig.mqtt.enabled = False
+        self.radios[1].nodesByNum.clear()
+        with self.assertRaisesRegex(Refuse, 'favorite missing'):
             self.phase('verify')
 
     def test_roundtrip_every_profile(self):

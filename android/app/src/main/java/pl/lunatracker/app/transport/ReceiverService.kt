@@ -122,7 +122,7 @@ class ReceiverService : Service() {
         private const val NOTIFICATION_ID = 1
 
         // Serialize close/reopen even across service instances. RadioSession never leaves this thread.
-        private val serial = Executors.newSingleThreadExecutor()
+        internal val serial = Executors.newSingleThreadExecutor()
 
         private fun receive(attempt: Attempt) {
             if (attempt.cancelled) return

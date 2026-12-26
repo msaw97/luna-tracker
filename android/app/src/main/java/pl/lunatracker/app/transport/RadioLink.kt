@@ -24,9 +24,22 @@ object RadioLink {
     private val updates = MutableStateFlow(LinkState())
     val state: StateFlow<LinkState> = updates.asStateFlow()
     private var current: Attempt? = null
+    private var maintenance = false
+
+    /** Main thread. Prevent resume/attach and late permission callbacks from reopening CDC. */
+    internal fun reserveForFirmware() {
+        check(Looper.myLooper() == main.looper && !maintenance)
+        maintenance = true
+        disconnectWith("STOPPED")
+    }
+
+    internal fun releaseFirmware() {
+        check(Looper.myLooper() == main.looper)
+        maintenance = false // A walk must be restarted explicitly after servicing either board.
+    }
 
     fun connect(context: Context, automatic: Boolean = false, requestNotifications: (() -> Unit)? = null) = onMain {
-        if (current != null || (automatic && !updates.value.autoConnectAllowed())) return@onMain
+        if (maintenance || current != null || (automatic && !updates.value.autoConnectAllowed())) return@onMain
         val app = context.applicationContext
         try {
             val usb = app.getSystemService(UsbManager::class.java)

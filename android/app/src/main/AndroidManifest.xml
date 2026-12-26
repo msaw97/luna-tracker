@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Only for user-requested maps and app updates, never tracking or rendering. -->
+    <!-- Only for user-requested maps, APK and pinned firmware downloads. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -23,6 +24,9 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
         </provider>
+        <service android:name=".firmware.FirmwareService"
+            android:foregroundServiceType="connectedDevice"
+            android:exported="false" />
         <service android:name=".transport.ReceiverService"
             android:foregroundServiceType="connectedDevice"
             android:exported="false" />

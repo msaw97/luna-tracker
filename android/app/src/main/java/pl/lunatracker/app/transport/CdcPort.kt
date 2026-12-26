@@ -1,30 +1,34 @@
 package pl.lunatracker.app.transport
 
 import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbManager
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.os.SystemClock
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import pl.lunatracker.app.firmware.RomPort
 
-/** XIAO native USB CDC ACM. No endpoint guessing, vendor-specific drivers or reset pulse. */
+/** XIAO native USB CDC ACM. Only the explicit firmware flow requests a reset. */
 internal class CdcPort private constructor(
     private val connection: UsbDeviceConnection,
     private val input: UsbEndpoint,
     private val output: UsbEndpoint,
-) {
+    private val controlId: Int,
+) : RomPort {
     // A whole USB packet must be readable even if no subsequent short packet follows.
     private val buffer = ByteArray(input.maxPacketSize)
     private var immediateFailures = 0
 
-    fun write(request: ByteArray) {
+    override fun write(request: ByteArray) {
         writeFully(request.size) { offset, remaining ->
             connection.bulkTransfer(output, request, offset, remaining, CONTROL_TIMEOUT_MS)
         }
     }
 
-    fun read(): ByteArray? {
+    override fun read(): ByteArray? {
         val start = SystemClock.elapsedRealtime()
         val count = connection.bulkTransfer(input, buffer, buffer.size, READ_TIMEOUT_MS)
         // Android commonly returns -1 both for idle timeouts and for a failed endpoint.
@@ -38,6 +42,30 @@ internal class CdcPort private constructor(
         return buffer.copyOf(count).also { buffer.fill(0, 0, count) }
     }
 
+    private fun baud(rate: Int): Int {
+        val coding = ByteBuffer.allocate(7).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(rate).put(0).put(0).put(8).array()
+        return connection.controlTransfer(CLASS_INTERFACE_OUT, SET_LINE_CODING, 0, controlId,
+            coding, coding.size, CONTROL_TIMEOUT_MS)
+    }
+
+    private fun lines(mask: Int) = connection.controlTransfer(
+        CLASS_INTERFACE_OUT, SET_CONTROL_LINE_STATE, mask, controlId, null, 0, CONTROL_TIMEOUT_MS,
+    )
+
+    // USB can disconnect during these transfers. Only a fresh enumeration proves a transition.
+    fun enterLoader() {
+        baud(1200)
+        lines(0)
+    }
+
+    fun restart() {
+        lines(0)
+        lines(2) // RTS only, leave DTR deasserted
+        Thread.sleep(200)
+        lines(0)
+    }
+
     companion object {
         private const val READ_TIMEOUT_MS = 250
         private const val CONTROL_TIMEOUT_MS = 1500
@@ -48,6 +76,10 @@ internal class CdcPort private constructor(
 
         fun use(attempt: Attempt, block: (CdcPort) -> Unit) {
             val device = attempt.requireDevice()
+            if (!attempt.cancelled) use(attempt.usb, device) { if (!attempt.cancelled) block(it) }
+        }
+
+        fun <T> use(usb: UsbManager, device: UsbDevice, rom: Boolean = false, block: (CdcPort) -> T): T {
             val interfaces = (0 until device.interfaceCount).map(device::getInterface)
             val control = interfaces.singleOrNull {
                 it.interfaceClass == UsbConstants.USB_CLASS_COMM && it.interfaceSubclass == 2
@@ -56,15 +88,15 @@ internal class CdcPort private constructor(
                 ?: throw LinkFailure("UNSUPPORTED")
             val input = data.bulk(UsbConstants.USB_DIR_IN)
             val output = data.bulk(UsbConstants.USB_DIR_OUT)
-            if (attempt.cancelled) return
-            val connection = attempt.usb.openDevice(device) ?: throw LinkFailure("USB_ERROR")
+            val connection = usb.openDevice(device) ?: throw LinkFailure("USB_ERROR")
             try {
-                connection.claim(control) {
+                return connection.claim(control) {
                     connection.claim(data) {
-                        if (!attempt.cancelled) {
-                            connection.configure(control.id)
-                            block(CdcPort(connection, input, output))
+                        val port = CdcPort(connection, input, output, control.id)
+                        if (port.baud(115200) != 7 || port.lines(if (rom) 0 else DTR_RTS) != 0) {
+                            throw LinkFailure("USB_ERROR")
                         }
+                        block(port)
                     }
                 }
             } finally {
@@ -77,26 +109,13 @@ internal class CdcPort private constructor(
                 it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == direction && it.maxPacketSize > 0
             } ?: throw LinkFailure("UNSUPPORTED")
 
-        private fun UsbDeviceConnection.claim(intf: UsbInterface, block: () -> Unit) {
+        private fun <T> UsbDeviceConnection.claim(intf: UsbInterface, block: () -> T): T {
             if (!claimInterface(intf, true)) throw LinkFailure("USB_ERROR")
             try {
-                block()
+                return block()
             } finally {
                 releaseInterface(intf)
             }
-        }
-
-        private fun UsbDeviceConnection.configure(controlId: Int) {
-            val coding = ByteBuffer.allocate(7).order(ByteOrder.LITTLE_ENDIAN)
-                .putInt(115200).put(0).put(0).put(8).array() // one stop bit, no parity, 8 data bits
-            val written = controlTransfer(
-                CLASS_INTERFACE_OUT, SET_LINE_CODING, 0, controlId, coding, coding.size, CONTROL_TIMEOUT_MS,
-            )
-            if (written != coding.size) throw LinkFailure("USB_ERROR")
-            val result = controlTransfer(
-                CLASS_INTERFACE_OUT, SET_CONTROL_LINE_STATE, DTR_RTS, controlId, null, 0, CONTROL_TIMEOUT_MS,
-            )
-            if (result != 0) throw LinkFailure("USB_ERROR")
         }
     }
 }

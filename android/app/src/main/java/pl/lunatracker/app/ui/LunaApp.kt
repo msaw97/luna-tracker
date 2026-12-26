@@ -20,7 +20,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import pl.lunatracker.app.firmware.FirmwareUpdater
+import pl.lunatracker.app.firmware.FirmwareCard
+import pl.lunatracker.app.updates.UpdateState
 import pl.lunatracker.app.R
 import pl.lunatracker.app.updates.UpdateController
 import pl.lunatracker.app.updates.UpdatesCard
@@ -38,6 +43,17 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
     var page by rememberSaveable { mutableStateOf(Page.MAP) }
     var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
     var recenter by rememberSaveable { mutableIntStateOf(0) }
+    val firmware by FirmwareUpdater.state.collectAsStateWithLifecycle()
+    val servicing = firmware.stage != null
+    val view = LocalView.current
+    if (servicing) {
+        DisposableEffect(view) {
+            val previous = view.keepScreenOn
+            view.keepScreenOn = true
+            onDispose { view.keepScreenOn = previous }
+        }
+        LaunchedEffect(Unit) { page = Page.KIT; panel = null }
+    }
     val phone = phoneSensors(activity, now, page == Page.FIND)
     val reception = link.reception(now)
     val fix = link.radio.fix
@@ -45,12 +61,12 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
     val statusCard = @Composable {
         ConnectionCard(link, reception, now, target, connect, disconnect = RadioLink::disconnect)
     }
-    BackHandler(enabled = page != Page.MAP && panel == null) { page = Page.MAP }
+    BackHandler(enabled = servicing || (page != Page.MAP && panel == null)) { if (!servicing) page = Page.MAP }
     Scaffold(
         bottomBar = {
             NavigationBar {
                 Page.entries.forEach { entry ->
-                    NavigationBarItem(selected = entry == page, onClick = { page = entry },
+                    NavigationBarItem(selected = entry == page, enabled = !servicing, onClick = { page = entry },
                         icon = { TabIcon(entry) }, label = { Text(stringResource(entry.label)) })
                 }
             }
@@ -63,7 +79,7 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Image(painterResource(R.drawable.ic_luna), null, Modifier.size(36.dp).clip(CircleShape))
                         Text("Luna", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                        TextButton(onClick = { panel = Panel.CONNECTION }) { Text(stringResource(R.string.link)) }
+                        TextButton(enabled = !servicing, onClick = { panel = Panel.CONNECTION }) { Text(stringResource(R.string.link)) }
                         if (page == Page.MAP) OutlinedButton(onClick = { panel = Panel.MODES }) {
                             Text(stringResource(R.string.modes))
                         }
@@ -90,19 +106,25 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                             PhoneCard(phone)
                         }
                         Page.KIT -> {
-                            CardBlock(R.string.hardware_live) {
+                            if (!servicing) CardBlock(R.string.hardware_live) {
                                 if (link.radio.ready) {
                                     Text(stringResource(R.string.hardware_verified))
                                     Text(stringResource(R.string.hardware_firmware, link.radio.receiverFirmware ?: "—"))
                                 } else Text(stringResource(R.string.hardware_unknown))
                             }
-                            UpdatesCard(remember(activity) { ViewModelProvider(activity)[UpdateController::class.java] })
-                            CardBlock(R.string.hardware_design) {
-                                Text(stringResource(R.string.hardware_tx))
-                                HorizontalDivider()
-                                Text(stringResource(R.string.hardware_rx))
+                            val updates = remember(activity) { ViewModelProvider(activity)[UpdateController::class.java] }
+                            val apk by updates.state.collectAsStateWithLifecycle()
+                            FirmwareCard(firmware, apk is UpdateState.Downloading || apk == UpdateState.Verified ||
+                                apk == UpdateState.NeedsPermission)
+                            if (!servicing) {
+                                UpdatesCard(updates)
+                                CardBlock(R.string.hardware_design) {
+                                    Text(stringResource(R.string.hardware_tx))
+                                    HorizontalDivider()
+                                    Text(stringResource(R.string.hardware_rx))
+                                }
+                                CardBlock(R.string.hardware_spec) { Text(stringResource(R.string.hardware_range)) }
                             }
-                            CardBlock(R.string.hardware_spec) { Text(stringResource(R.string.hardware_range)) }
                         }
                     }
                 }

@@ -79,7 +79,7 @@
     <string name="hardware_range">Pasmo 862–930 MHz. Deklarowane 2–5 km nie jest wynikiem pomiarów tego zestawu.</string>
     <string name="hardware_live">Odczyt z odbiornika</string>
     <string name="hardware_verified">CLIENT_MUTE · kanał prywatny 0 · jeden zewnętrzny ulubiony węzeł</string>
-    <string name="hardware_unknown">Brak potwierdzonego odczytu. Wersje firmware i profil obu urządzeń sprawdź przez „luna verify”.</string>
+    <string name="hardware_unknown">Brak połączenia z odbiornikiem. Aby wznowić śledzenie, podłącz odbiornik i wybierz Łączność → Połącz przez USB.</string>
     <string name="build">Luna Tracker · %1$s (%2$d)</string>
     <string name="mode_preview">Podgląd trybów</string>
     <string name="mode_help">Porównaj planowane odstępy. Ten podgląd nie zmienia ustawień radia ani ostrzeżeń.</string>

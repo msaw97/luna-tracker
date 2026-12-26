@@ -25,7 +25,7 @@ flowchart TD
 - **Receiver:** its own GPS and position sharing are disabled. It passes received packets to the phone over USB.
 - **Android phone:** any model that supports USB host mode (OTG) and can power the Receiver is a candidate. Its location is used locally for distance and direction, never as Luna’s position. Test USB operation under screen lock on each model.
 
-The walk requires no SIM, account, internet connection or Setup Station. The app uses `INTERNET` only for user-requested [map downloads](offline-maps.md) and [app updates](installation.md#in-app-updates), never for tracking or tile requests.
+The walk requires no SIM, account, internet connection or Setup Station. The app uses `INTERNET` only for user-requested [map downloads](offline-maps.md), [app updates](installation.md#in-app-updates) and [firmware downloads](installation.md#usb-firmware-updates), never for tracking or tile requests.
 
 ## 2. At home: pairing on the Setup Station
 
@@ -96,7 +96,7 @@ A packet without a valid GNSS timestamp can update contact, not the fix. [Warnin
 
 ### Hardware and firmware
 
-The **Sprzęt** tab is a read-only reference, available even when both devices are disconnected. It separates three sources of information:
+The Android **Sprzęt** tab separates passive Receiver information from the explicit [USB firmware updater](installation.md#usb-firmware-updates) and the APK updater. Maintenance owns the USB port exclusively; its direct readback of either role is never a live tracking session. The hardware reference and simulator distinguish the following sources:
 
 | Source | What it tells you |
 |---|---|

@@ -58,7 +58,7 @@ Local debug and unsigned release APKs include **Pomorskie (88 MB)** if [tools/po
 
 On **Mapa**, tap **Import mapy** to open **Mapy offline**. The app keeps [offline maps](offline-maps.md) in private storage.
 
-- **Pobierz** downloads and activates a BBBike pack. Choose a Polish province, a European country (including Ukraine) or a listed city. Only pack downloads and explicit [app updates](#in-app-updates) use `INTERNET`, never tracking or tile rendering.
+- **Pobierz** downloads and activates a BBBike pack. Choose a Polish province, a European country (including Ukraine) or a listed city. Only pack downloads, explicit [app updates](#in-app-updates) and [firmware downloads](#usb-firmware-updates) use `INTERNET`, never tracking or tile rendering.
 - **Użyj** switches to a saved or bundled map.
 - **Z pliku** imports an unpacked Shortbread `.pmtiles` file.
 
@@ -70,7 +70,7 @@ On **Mapa**, tap **Import mapy** to open **Mapy offline**. The app keeps [offlin
 
 **Łączność** separates unique packets from new GPS measurements. It shows fix age at receipt, satellite count when available and, from the second fix, time between arrivals. This gap is not the GNSS sampling interval. [Warnings](plan.md#loss-of-contact) use the Receiver’s regular report interval (60–1,800 s; fallback 60 s), not a manual setting. A fix is stale at twice that interval; radio silence starts at three times the interval.
 
-**Szukaj** (Find) uses optional, foreground-only precise phone GPS and a reliable compass on a physical phone. Without a heading it shows the true bearing; without both positions there is no distance or arrow. **Sprzęt** separates the design from Receiver readback, including Receiver firmware when available, not Transmitter firmware. **Tryb** is a preview, not a radio control. No walk history is stored yet. See the [field checks](field-test.md) before relying on tracking.
+**Szukaj** (Find) uses optional, foreground-only precise phone GPS and a reliable compass on a physical phone. Without a heading it shows the true bearing; without both positions there is no distance or arrow. **Sprzęt** separates the design from live Receiver readback. Transmitter firmware requires its own [direct USB check](#usb-firmware-updates), not a LoRa packet. **Tryb** is a preview, not a radio control. No walk history is stored yet. See the [field checks](field-test.md) before relying on tracking.
 
 ### Install on a phone over USB
 
@@ -93,6 +93,19 @@ The QR and updater use the same public `msaw97/luna-tracker` repository. No GitH
 **If the QR returns 404**, run `luna qr --check`. It checks the public repository, the published full Latest release and the uploaded, nonempty `luna.apk` and `luna.apk.sha256` assets in order, without logging in. Making the repository public does not create a release. A workflow artifact is not a release asset. Success writes `android/build/delivery/install.png`; failure leaves the previous QR untouched. This command checks metadata only. The public release workflow also downloads and compares the actual APK.
 
 To prepare the QR alone, run `luna qr`. This writes `android/build/delivery/install.png` without using the SDK, signing key or network. Both `luna qr` and `luna deploy` derive the GitHub repository from the local SSH or HTTPS `origin`. Use `--repo OWNER/luna-tracker` if the origin uses a custom SSH alias. Check the target before sharing: a valid QR does not mean the APK has been published.
+
+### USB firmware updates
+
+**Experimental, not validated on a physical phone/board.** This is separate from the Android APK updater. Only paired `SEEED_XIAO_S3` boards with exact Meshtastic `2.7.15.567b8ea` → `2.7.26.54e0d8d` **Beta** are eligible. No factory reset, arbitrary files, downgrades, LoRa updates or two-board USB hubs. The Beta is not a GPS/range upgrade. After updating, the Setup Station restricts this build to [inspection and verification](pairing.md); its pairing writes are not enabled.
+
+1. On a bench, fit the antenna before power. Keep the board accessible for **RESET**. Start with the Receiver alone on the phone using a data cable. Close other serial clients. Choose **Sprzęt → Firmware przez USB → Test USB bez zapisu**. This stops tracking, requests fresh Meshtastic settings, switches to the ESP32-S3 ROM and returns without writing flash. Allow USB access at each enumeration. Wait for the return check. **Stop here for first hardware validation**; verify that normal tracking resumes using **Łączność → Połącz przez USB**. Test the Transmitter separately.
+2. **Pobierz firmware** downloads one pinned 2.1 MB application image on request; the verified private copy works offline for either board. Downloading never installs. A test and its board identity are held in memory only. If you switch boards, run the test again.
+3. Only for a supervised upgrade with a current private backup, stable power, working USB test and a computer available for recovery: check the role and version shown, choose **aktualizuj firmware**, review the Beta warning and confirm **Zainstaluj firmware**. Keep the app open and USB attached. Grant USB access again. Do not press buttons while writing. If prompted **after** verification, briefly press RESET to return to Meshtastic. Do not treat 100% as a successful restart.
+4. Check the post-restart result. Before the second update, reconnect the Receiver and verify live contact and fresh GNSS positions. Use `luna inspect` and `luna verify` on the Setup Station for full paired checks. Repeat with the other board. Recheck GNSS reception over LoRa, particularly the L76K after the Transmitter upgrade.
+
+**Recovery:** If download mode fails before writing, press RESET and check the cable, permissions and normal Meshtastic communication. If a write fails or the app is killed during programming, do not assume recovery, pairing or automatic rollback. Use a computer and the [Meshtastic ESP32 instructions](https://meshtastic.org/docs/getting-started/flashing-firmware/esp32/) with the correct Seeed XIAO ESP32-S3 target; use BOOT + RESET for manual download mode if needed. Avoid full erase, factory images and repeated blind writes. If flash verification passed but restart checks failed, inspect the running version and settings before considering another write.
+
+See the [firmware protocol and offline tests](meshtastic-protocol.md#firmware-maintenance).
 
 ### In-app updates
 

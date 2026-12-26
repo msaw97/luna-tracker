@@ -65,6 +65,8 @@ Read the [pairing diagram](architecture.md#2-at-home-pairing-on-the-setup-statio
 luna inspect
 ```
 
+**Planned phone update:** Only `luna inspect` and `luna verify` accept `2.7.26.54e0d8d` Beta on either or both boards. You can update one board at a time and check the version shown for each role. All configuration checks still apply. `status`, `watch`, `stage`, `arm` and `test` still require `2.7.15.567b8ea`. Passing `verify` does **not** approve the Beta for field use.
+
 Commands below assume the default aliases and `walk`. When using another profile, supply `--profile NAME` on `stage`, `arm`, `test`, `verify` and `watch receiver`.
 
 **Do not automate the sequence.** Close any emulator using the Receiver before starting. After a write, let both boards finish saving, restart both, verify the USB paths and start a fresh invocation. Disconnecting USB may not restart a battery-powered Transmitter. Confirm operation in Poland, antenna gain and applicable power and [airtime limits](radio-evidence.md#airtime-budget) before enabling transmission.

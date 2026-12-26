@@ -20,9 +20,9 @@ internal fun configRequest(nonce: Int): ByteArray {
 /** Only the allowlisted subset of FromRadio (Meshtastic Python 2.7.11) can escape the parser. */
 internal sealed interface RadioEvent {
     class Local(val num: Int, val nodeCount: Int) : RadioEvent
-    class Node(val num: Int, val favorite: Boolean) : RadioEvent
-    class Device(val receiver: Boolean) : RadioEvent
-    class Metadata(val firmware: String?) : RadioEvent
+    class Node(val num: Int, val favorite: Boolean, val mac: Long?) : RadioEvent
+    class Device(val role: Int) : RadioEvent { val receiver get() = role == 1 }
+    class Metadata(val firmware: String?, val model: Int?) : RadioEvent
     class ReportInterval(val seconds: Int?) : RadioEvent
     class Channel(val index: Int, val valid: Boolean) : RadioEvent
     class Complete(val nonce: Int) : RadioEvent
@@ -84,7 +84,7 @@ internal class Meshtastic(private val frame: ByteArray, length: Int, offset: Int
         input.popLimit(previous)
     }
 
-    fun decode(live: Boolean, elapsedMs: Long): RadioEvent? {
+    fun decode(live: Boolean, elapsedMs: Long, maintenance: Boolean = false): RadioEvent? {
         var result: RadioEvent? = null
         var variant = false
         fields { field ->
@@ -109,14 +109,23 @@ internal class Meshtastic(private val frame: ByteArray, length: Int, offset: Int
                 4 -> {
                     var num = 0
                     var favorite = false
+                    var mac: Long? = null
                     message {
                         when (it) {
                             1 -> num = uint()
+                            2 -> if (maintenance) message { field ->
+                                if (field == 4) {
+                                    checkWire(mac == null && size() == 6)
+                                    var value = 0L
+                                    repeat(6) { value = (value shl 8) or (input.readRawByte().toLong() and 255) }
+                                    mac = value
+                                } else skip()
+                            } else skip()
                             10 -> favorite = uint() != 0
                             else -> skip() // Includes cached NodeInfo.position.
                         }
                     }
-                    result = RadioEvent.Node(num, favorite)
+                    result = RadioEvent.Node(num, favorite, mac)
                 }
                 5 -> {
                     var configVariant = false
@@ -128,7 +137,7 @@ internal class Meshtastic(private val frame: ByteArray, length: Int, offset: Int
                         if (config == 1) {
                             var role = 0
                             message { if (it == 1) role = uint() else skip() }
-                            result = RadioEvent.Device(role == 1) // CLIENT_MUTE
+                            result = RadioEvent.Device(role)
                         } else if (config == 2) {
                             // Setup Station writes the same regular period to both boards.
                             // Neither GPS sampling nor the adaptive minimum is the report period.
@@ -143,13 +152,17 @@ internal class Meshtastic(private val frame: ByteArray, length: Int, offset: Int
                 10 -> result = channel()
                 13 -> {
                     var firmware: String? = null
+                    var model: Int? = null
                     message {
                         if (it == 1) {
                             wire(WireFormat.WIRETYPE_LENGTH_DELIMITED)
                             firmware = input.readString().takeIf(FIRMWARE::matches)
+                        } else if (maintenance && it == 9) {
+                            checkWire(model == null)
+                            model = uint()
                         } else skip()
                     }
-                    result = RadioEvent.Metadata(firmware)
+                    result = RadioEvent.Metadata(firmware, model)
                 }
                 else -> skip()
             }

@@ -1,0 +1,36 @@
+<resources>
+    <string name="fw_title">Firmware over USB</string>
+    <string name="fw_rx">Receiver</string>
+    <string name="fw_tx">Transmitter</string>
+    <string name="fw_readback">%1$s · last read: %2$s</string>
+    <string name="fw_target">Meshtastic %1$s · Beta</string>
+    <string name="fw_help">Connect one Transmitter or Receiver with its antenna. Testing stops tracking and restarts the board without flashing. Approve each USB permission request.</string>
+    <string name="fw_test">Test USB without flashing</string>
+    <string name="fw_download">Download firmware · 2.1 MB</string>
+    <string name="fw_cached">Verified file available offline. Test each board separately.</string>
+    <string name="fw_current">This version is already installed.</string>
+    <string name="fw_install">%1$s · update firmware</string>
+    <string name="fw_question">%1$s · install Beta?</string>
+    <string name="fw_warning">%1$s → %2$s\n\nTest release. GPS and LoRa are not yet verified on this kit. Only the application partition will be written. Settings may not survive migration.\n\nBack up the configuration first and ensure stable power. Interrupted writes may require recovery on a computer. Keep USB connected until verification finishes.</string>
+    <string name="fw_confirm">Install firmware</string>
+    <string name="fw_progress">%1$d%%</string>
+    <string name="fw_open">Checking USB connection…</string>
+    <string name="fw_read">Reading board version, role and settings…</string>
+    <string name="fw_loader">Waiting for download mode. Allow USB access.</string>
+    <string name="fw_identify">Checking ESP32-S3 and flash partitions…</string>
+    <string name="fw_write">Writing and verifying firmware…</string>
+    <string name="fw_restart">Waiting for the board to reconnect. Allow USB access. If it does not return after 10 s, briefly press RESET.</string>
+    <string name="fw_verify">Checking version and settings after restart…</string>
+    <string name="fw_hold">Keep USB connected. Tracking is paused.</string>
+    <string name="fw_tested">USB test passed. The board restarted without flashing.</string>
+    <string name="fw_done">New firmware verified after restart. Check fresh GPS positions over LoRa before a walk.</string>
+    <string name="fw_file_error">Download or verification failed. Check connectivity and free space, then download again.</string>
+    <string name="fw_open_error">Connect a single XIAO in normal mode using a data cable. Close other USB clients.</string>
+    <string name="fw_board_error">Could not confirm the same Luna board and supported version (2.7.15 or 2.7.26). Check pairing and repeat the test.</string>
+    <string name="fw_loader_error">Download mode not detected. No flash write started. Press RESET and check USB.</string>
+    <string name="fw_grant_error">Download mode access denied. Press RESET and approve USB access during the next test.</string>
+    <string name="fw_rom_error">Chip, identity or partition checks failed. No flash write. Press RESET and inspect on a computer.</string>
+    <string name="fw_return_error">Could not confirm restart after the test. No flash write. Press RESET and check USB access and board settings.</string>
+    <string name="fw_write_error">Write or verification failed. Firmware may be incomplete. Use a computer for recovery. Do not factory reset.</string>
+    <string name="fw_post_error">Write verified, but restart checks failed. Do not repeat the write. Check firmware and configuration on a computer.</string>
+</resources>
