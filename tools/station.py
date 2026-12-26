@@ -1,17 +1,18 @@
-"""Luna Tracker — local setup, Android tools and supervised Meshtastic diagnostics."""
+"""Luna Tracker — local setup, Android tools and supervised Luna Link USB pairing."""
 
 import argparse
 import json
 import logging
 import os
 import platform
+import re
 import runpy
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import ExitStack
 from importlib.metadata import version
 from pathlib import Path
 
@@ -19,15 +20,14 @@ import monitor
 import pair
 import probe
 import usb_setup
-from presets import PROFILES, Refuse, load, require
+from probe import Refuse, require
 
 PORTS = usb_setup.PORTS
 PAIR_COMMANDS = {
-    'inspect': 'check both boards and primary channels without changes',
-    'stage': 'write the private pair with GPS and transmission disabled',
-    'arm': 'verify staging, then enable EU_868 without location sharing',
-    'test': 'exchange six RF messages; separately approve location sharing',
-    'verify': 'check both radios after restart and optionally export the hardware card',
+    'inspect': 'check for two NEW boards or a matching pair over USB',
+    'stage': 'provision only two NEW boards with one fresh key; does not arm',
+    'verify': 'verify matching roles, state and pair proofs over USB',
+    'arm': 'verify the pair, enable EU868 receiver first, then verify again',
 }
 
 
@@ -39,11 +39,11 @@ def parser():
                'Release:  luna setup signing  →  luna deploy  ·  luna qr for just the install QR\n'
                'Emulator: luna setup emulator  →  luna status emulator  →  luna emulator start\n'
                'Radios:   luna ports  →  luna status  →  luna inspect\n'
-               'Writes require an interactive terminal. See docs/pairing.md before proceeding.')
+               'Radio changes require interactive Konsole. Read docs/pairing.md before proceeding.')
     cmds = cli.add_subparsers(dest='command', title='commands', metavar='COMMAND')
     descriptions = {
         'status': 'check Android tools or read one or both boards (--offline skips USB)',
-        'devices': 'list supported USB sockets and current aliases without opening ports',
+        'devices': 'list candidate USB sockets and aliases without identifying firmware',
         'setup': 'check local setup, generate USB configuration or prepare Android tools',
         'emulator': 'start the Luna virtual device, install the debug APK or check USB host support',
         'apk': 'build and verify the signed Android debug APK in this checkout',
@@ -51,9 +51,9 @@ def parser():
         'install': 'verify, install and open the local signed APK on one authorized USB phone',
         'qr': 'generate the stable install QR locally without signing or publishing',
         'ports': 'check both USB paths and permissions without opening a port',
-        'watch': 'observe local GNSS or received LoRa reports; no radio requests',
-        'profiles': 'compare built-in profiles offline',
-        'preview': 'show requested settings offline, not device readback',
+        'watch': 'observe live receiver reports without coordinates or RF requests',
+        'profiles': 'list Luna Link report intervals offline',
+        'profile': 'request a profile over RF via an armed receiver (interactive)',
         **PAIR_COMMANDS,
     }
     for name, description in descriptions.items():
@@ -92,20 +92,22 @@ def parser():
             usb.add_argument('--output', type=Path, metavar='FILE', help='create a new file instead of printing')
             continue
         if name == 'status':
-            sub.add_argument('role', choices=(*pair.ROLES, 'both', 'android', 'emulator'), nargs='?', default='both',
+            sub.add_argument('role', choices=(*PORTS, 'both', 'android', 'emulator'), nargs='?', default='both',
                              help='default: both radios; android and emulator do not open serial ports')
             sub.add_argument('--offline', action='store_true', help='check dependencies and assets only; no USB')
         if name == 'watch':
-            sub.add_argument('role', choices=pair.ROLES, help='tracker: USB GPS publications; receiver: private peer RF')
+            sub.add_argument('role', choices=('receiver',))
             sub.add_argument('--seconds', default=300, type=int, help='observation window, 1–86400 (default: 300)')
-        if name not in ('profiles', 'preview', 'devices'):
+        if name == 'profile':
+            sub.set_defaults(role='receiver', profile=None)
+            actions = sub.add_subparsers(dest='action', required=True)
+            actions.add_parser('get', help='ask the tracker for its current report period')
+            change = actions.add_parser('set', help='request a tracker report period change')
+            change.add_argument('profile', choices=monitor.PROFILES)
+        if name in ('status', 'ports'):
             for role, path in PORTS.items():
-                sub.add_argument('--' + role, default=path, metavar='PORT', help='default: ' + path)
-        if name in ('preview', 'stage', 'arm', 'test', 'verify', 'watch'):
-            sub.add_argument('--profile', default='walk', help='walk (default), trail, eco or a local profile file')
-        if name == 'verify':
-            sub.add_argument('--setup-html', type=Path, metavar='FILE', help='new offline HTML card, no live tracking')
-        if name not in PAIR_COMMANDS:
+                sub.add_argument('--' + role, default=path, metavar='PORT', help='diagnostics only; default: ' + path)
+        if name in ('status', 'ports', 'watch', 'devices', 'profiles'):
             sub.add_argument('--json', action='store_true', help='machine-readable output (JSON Lines for watch)')
     return cli
 
@@ -119,12 +121,12 @@ def port_state(path):
             return 'access denied or stale binding', None
         dev = info.st_rdev
         link = Path('/sys/dev/char') / f'{os.major(dev)}:{os.minor(dev)}'
-        if not link.resolve().name.startswith('ttyACM'):
+        if not re.fullmatch('ttyACM[0-9]+', link.resolve().name):
             return 'not a CDC ACM serial port', None
         usb = (link / 'device').resolve().parent
         if tuple((usb / key).read_text().strip() for key in ('idVendor', 'idProduct')) != usb_setup.USB_MODEL:
             return 'unexpected USB model', None
-        return 'ready', dev
+        return 'ready', usb
     except FileNotFoundError:
         return 'missing or not bound', None
     except OSError:
@@ -132,11 +134,13 @@ def port_state(path):
 
 
 def ports(args):
-    roles = pair.ROLES if getattr(args, 'role', 'both') == 'both' else (args.role,)
+    roles = PORTS if getattr(args, 'role', 'both') == 'both' else (args.role,)
     results = {}
     devices = set()
     for role in roles:
-        path = getattr(args, role)
+        path = getattr(args, role, PORTS[role])
+        require(path == PORTS[role] or re.fullmatch('/dev/ttyACM[0-9]+', path),
+                'Use the socket aliases or select a diagnostic port from luna devices.')
         state, device = port_state(path)
         if device is not None and device in devices:
             raise Refuse('Both paths point to the same USB device. Check the physical sockets.')
@@ -146,57 +150,40 @@ def ports(args):
 
 
 def read_board(role, path):
-    with open(os.devnull, 'w') as discard, redirect_stdout(discard), redirect_stderr(discard), probe.connect(path) as radio:
-        pair.check_board(radio, role)
-        factory = pair.factory_primary(radio.localNode)
-        if not factory:
-            pair.private_primary(radio.localNode)
-        return probe.describe_radio(radio) | {'primary': 'factory' if factory else 'private',
-                                             'external_favorites': len(pair.external_favorites(radio))}
+    with probe.connect(path) as port:
+        board = probe.info(port, probe.nonce())
+    require(board.role in ('N', probe.ROLES[role]), 'Unexpected role. Check the physical sockets.')
+    return {'role': board.role, 'provisioning': board.state}
 
 
 def print_status(rows):
     for role, row in rows.items():
         print(f"{role.upper():8}  {row['port']}  ·  {row['state']}")
-        if 'board' not in row:
-            continue
-        print(f"  {row['board']}  ·  firmware {row['firmware']}  ·  {row['role']}")
-        print(f"  LoRa  {row['region']} / {row['preset']}  ·  {row['primary']} primary  ·  "
-              f"TX flag {'on' if row['tx_setting'] else 'off'} (not RF evidence)")
-        ar = f"{row['smart_min_s']} s + {row['smart_min_m']} m" if row['smart_broadcast'] else 'off'
-        print(f"  GPS   {row['gps_mode']}  ·  GPS/report settings {row['gps_update_s']}/{row['broadcast_s']} s  ·  AR {ar}")
-        if role == 'tracker':
-            pos = row['position']
-            source = 'internal position' if pos['internal_position_candidate'] else 'no internal position'
-            age = f"{pos['reported_age_s']} s" if pos['age_source'] == 'timestamp' else 'unknown'
-            print(f'  USB   {source} in snapshot  ·  GNSS age {age}')
+        if 'provisioning' in row:
+            print(f"  Luna Link  ·  {row['role']}  ·  {row['provisioning']}")
+
+
+def receiver_session(args, port):
+    probe.require_receiver(port)
+    if args.command == 'profile':
+        if args.profile is None:
+            pair.confirm('GET', 'Ask the tracker for its current profile over RF.')
         else:
-            print(f"  USB   external favorites: {row['external_favorites']}")
+            pair.confirm('TRACK', f'Change the tracker profile to {args.profile} over RF.')
+        seconds = monitor.Receiver(port).profile(args.profile)
+        name = next(name for name, value in monitor.PROFILES.items() if seconds == value)
+        print(f'APPLIED  {name}  ·  {seconds} s')
+        return 0
 
-
-def print_profiles(rows):
-    print('Requested settings  ·  EU_868 / slot 1  ·  not device readback')
-    print('PROFILE     MODEM        POWER    GPS    REPORT    ADAPTIVE           TELEMETRY')
-    for name, p in rows.items():
-        ar = f"{p['smart_s']} s + {p['smart_m']} m" if p['smart'] else 'off'
-        print(f"{name:11} {p['modem']:11} {p['power_dbm']:2} dBm {p['gps_s']:4} s {p['broadcast_s']:6} s    {ar:17} {p['telemetry_s']:5} s")
-
-
-def observe(args, path, profile):
-    output = sys.stdout
-
-    def emit(elapsed, event):
+    def emit(event):
         if args.json:
-            text = json.dumps({'elapsed_s': round(elapsed, 1), **event}, allow_nan=False)
+            print(json.dumps(event), flush=True)
         else:
-            fields = '  '.join(f"{key}={value if value is not None else '—'}" for key, value in event.items() if key != 'event')
-            text = f"{elapsed:7.1f}s  {event['event']:8}  {fields}"
-        print(text, file=output, flush=True)
+            print(f"{event['event']:8}  ·  {event['period_s']} s  ·  RSSI {event['rssi_dbm']} dBm  ·  "
+                  f"SNR {event['snr_db']} dB", flush=True)
 
-    with open(os.devnull, 'w') as discard, redirect_stdout(discard), redirect_stderr(discard), probe.connect(path) as radio:
-        enough = monitor.watch(radio, args.role, profile, args.seconds, emit)
-    if not enough:
-        print('Inconclusive: fewer than two advancing GNSS measurements. Check sky view, clocks and duration.', file=sys.stderr)
+    if not monitor.Receiver(port).watch(args.seconds, emit):
+        print('Inconclusive: no live reports in this window.', file=sys.stderr)
         return 3
     return 0
 
@@ -371,15 +358,17 @@ def start_emulator(receiver, headless, host_gpu):
     if headless or host_gpu:
         command.extend(['-gpu', 'host' if host_gpu else 'swiftshader'])
     if receiver:
-        require(sys.stdin.isatty(), 'Confirm the Receiver socket in an interactive terminal.')
+        pair.require_console()
         help_text = subprocess.run([command[0], '-help-usb-passthrough'], env=env, text=True, capture_output=True,
                                    timeout=10, check=False)
         syntax = '-usb-passthrough vendorid=VID,productid=PID[,hostbus=BUS,hostport=PORT]'
         require(help_text.returncode == 0 and any(line.strip() == syntax for line in help_text.stdout.splitlines()),
                 'Cannot confirm socket-specific USB passthrough. Both boards share a USB model. Start without --receiver.')
         target = usb_setup.receiver_usb()
-        print('Close serial clients. USB handoff can reset the board. Aliases identify sockets, not roles.')
-        require(input(f"Type RECEIVER if {PORTS['receiver']} is the physical Receiver: ") == 'RECEIVER', 'USB cancelled.')
+        pair.confirm('RECEIVER', 'Hand off only the receiver socket to the guest. Close serial clients. '
+                     'USB handoff can reset the board.')
+        with probe.connect(PORTS['receiver']) as port:
+            probe.require_receiver(port)
         require(usb_setup.receiver_usb() == target, 'Receiver changed while confirming. Check the sockets.')
         command.extend(['-usb-passthrough', target.selector])
     return subprocess.run(command, env=env, check=False).returncode
@@ -436,7 +425,7 @@ def install_emulator():
     return 0
 
 
-def attached_xiaos(usb_dump):
+def attached_candidates(usb_dump):
     """Count current Android USB host devices, never permissions or connection history."""
     # Android 16 AOSP may show no devices in shell lsusb even when UsbManager sees them.
     # Read only direct children in the structured dumpsys tree. Don't echo device details.
@@ -472,26 +461,23 @@ def check_emulator():
     if not host:
         print('This image does not advertise Android USB host support. Use a physical OTG phone for Receiver tests.')
         return 1
-    matches = attached_xiaos(guest_adb('shell', 'dumpsys', 'usb'))
-    print(f'USB       matching XIAO devices: {matches}  ·  not proof of app permission, role or radio traffic')
+    matches = attached_candidates(guest_adb('shell', 'dumpsys', 'usb'))
+    print(f'USB       matching USB devices: {matches}  ·  not proof of firmware, app permission, role or radio traffic')
     return 0 if matches == 1 else 1
 
 
 def environment():
     system = f'{platform.machine()}-{sys.platform}'
-    versions = {name: version(name) for name in ('meshtastic', 'pyserial', 'pyudev')}
-    assets = (usb_setup.TEMPLATE, Path(__file__).resolve().parents[1] / 'docs' / 'luna-lab.html')
-    ready = (system in ('x86_64-linux', 'aarch64-linux') and versions['meshtastic'] == '2.7.11'
-             and all(path.is_file() for path in assets))
+    versions = {name: version(name) for name in ('pyserial', 'pyudev')}
+    ready = system in ('x86_64-linux', 'aarch64-linux') and usb_setup.TEMPLATE.is_file()
     return {'system': system, 'python': platform.python_version(), **versions,
-            'expected_firmware': pair.FIRMWARE, 'ready': ready}
+            'protocol': 'Luna Link LL1', 'ready': ready}
 
 
 def print_environment(env):
     state = 'ready' if env['ready'] else 'check the pinned Nix environment and assets'
     print(f"SETUP     {env['system']}  ·  Python {env['python']}  ·  {state}")
-    print(f"  Meshtastic {env['meshtastic']}  ·  pyserial {env['pyserial']}  ·  pyudev {env['pyudev']}")
-    print(f"  Expected firmware: {env['expected_firmware']}")
+    print(f"  {env['protocol']}  ·  pyserial {env['pyserial']}  ·  pyudev {env['pyudev']}")
 
 
 def setup(args):
@@ -579,26 +565,15 @@ def execute(args):
             return 0 if env['ready'] else 1
     if command == 'profiles':
         if args.json:
-            print(json.dumps(PROFILES))
+            print(json.dumps(monitor.PROFILES))
         else:
-            print_profiles(PROFILES)
+            for name, seconds in monitor.PROFILES.items():
+                print(f'{name:8}  {seconds} s')
         return 0
     if command == 'watch':
         require(1 <= args.seconds <= 86400, 'Use --seconds between 1 and 86400.')
-    if command in ('stage', 'arm', 'test'):
-        require(sys.stdin.isatty(), 'Run this phase in an interactive terminal on the Setup Station.')
-    if hasattr(args, 'profile'):
-        try:
-            profile = load(args.profile)
-        except (OSError, ValueError, RecursionError):
-            raise Refuse('Cannot load profile. Use luna profiles or a valid public JSON file.') from None
-        if command == 'preview' and args.json:
-            print(json.dumps(profile))
-            return 0
-        if command != 'watch':
-            print_profiles({args.profile if args.profile in PROFILES else 'custom': profile})
-        if command == 'preview':
-            return 0
+    if command in ('stage', 'arm', 'profile'):
+        pair.require_console()
     rows = ports(args)
     if command in ('ports', 'status'):
         if command == 'status':
@@ -613,7 +588,7 @@ def execute(args):
                 except BlockingIOError:
                     row['state'] = 'port busy; close other serial clients'
                 except (Exception, SystemExit):  # noqa: BLE001 - upstream exceptions can contain private packets
-                    row['state'] = 'read failed; check cable, permissions and Meshtastic firmware'
+                    row['state'] = 'read failed; check cable, permissions and Luna Link firmware'
         if args.json:
             print(json.dumps({**summary, **rows} if command == 'status' else rows))
         else:
@@ -623,10 +598,11 @@ def execute(args):
         return 0 if all(row['state'] in ('ready', 'read OK') for row in rows.values()) else 1
     for role, row in rows.items():
         require(row['state'] == 'ready', f"{role}: {row['state']}. Run luna ports.")
-    if command == 'watch':
-        return observe(args, rows[args.role]['port'], profile)
-    paths = (args.tracker, args.receiver)
-    pair.commission(command, paths, None if command == 'inspect' else profile, getattr(args, 'setup_html', None))
+    with ExitStack() as stack:
+        opened = {role: stack.enter_context(probe.connect(row['port'])) for role, row in rows.items()}
+        if command in ('watch', 'profile'):
+            return receiver_session(args, opened['receiver'])
+        pair.commission(command, opened)
     return 0
 
 
@@ -650,9 +626,7 @@ def main(argv=None):
               or getattr(args, 'role', None) == 'android'):
             print('Android tool check or setup interrupted. Retry from nix develop.', file=sys.stderr)
         else:
-            print(f'{type(exc).__name__}: check the profile, USB ports and firmware.', file=sys.stderr)
-        if args.command in ('stage', 'arm', 'test'):
-            print('If interrupted, let both boards finish saving, restart and inspect before continuing.', file=sys.stderr)
+            print('Operation interrupted. Check the USB sockets and Luna Link firmware.', file=sys.stderr)
         return 130 if isinstance(exc, KeyboardInterrupt) else 1
 
 

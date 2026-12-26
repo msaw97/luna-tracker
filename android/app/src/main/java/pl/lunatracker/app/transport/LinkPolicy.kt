@@ -15,14 +15,15 @@ internal fun selectReceiver(names: List<String>, expected: String? = null): Stri
     return names.singleOrNull() ?: throw LinkFailure("MULTIPLE")
 }
 
-internal fun isXiao(vendor: Int, product: Int) = vendor == 0x2886 && product == 0x0059
+// ESP32-S3 USB Serial/JTAG is shared with the ROM. Only a matching READY starts reception.
+internal fun isLunaLinkCandidate(vendor: Int, product: Int) = vendor == 0x303a && product == 0x1001
 
 // Do not reopen after an explicit disconnect, denial or failed handshake on every resume.
 internal fun LinkState.autoConnectAllowed() = status in setOf("IDLE", "MISSING", "DETACHED")
 
 internal fun Snapshot.linkState(handshakeMs: Long): LinkState {
     val status = when {
-        error != null -> "PROTOCOL_ERROR"
+        rebooted -> "REBOOTED"
         ready -> "READY"
         handshakeMs >= 30_000L -> "TIMEOUT"
         else -> "HANDSHAKE"

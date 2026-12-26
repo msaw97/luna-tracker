@@ -15,7 +15,6 @@
         fileset = lib.fileset.unions [
           (lib.fileset.fileFilter (f: f.hasExt "py") ./tools)
           ./android/delivery.py
-          ./docs/luna-lab.html
           ./nix/usb/luna.rules.in
         ];
       };
@@ -64,7 +63,7 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           python = pkgs.python3.withPackages (p: [
-            p.meshtastic
+            p.pyserial
             p.pyudev
           ]);
           luna = pkgs.callPackage ./nix/packages/luna-cli.nix { inherit python source; };
@@ -82,7 +81,6 @@
               ${luna}/bin/luna --help >/dev/null
               ${luna}/bin/luna status --offline --json >/dev/null
               ${luna}/bin/luna setup android --help >/dev/null
-              ${luna}/bin/luna preview --profile walk --json >/dev/null
               touch "$out"
             '';
             usb = import ./nix/check-usb.nix {
@@ -118,6 +116,17 @@
       });
       devShells = eachSystem (system: {
         default = stations.${system}.shell;
+        link =
+          let
+            pkgs = nixpkgs.legacyPackages.${system};
+          in
+          pkgs.mkShell {
+            packages = [
+              pkgs.cmake
+              pkgs.ninja
+              pkgs.mbedtls
+            ];
+          };
       });
       checks = eachSystem (system: stations.${system}.checks);
       nixosModules.usb = import ./nix/usb;

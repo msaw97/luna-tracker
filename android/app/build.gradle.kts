@@ -52,6 +52,5 @@ dependencies {
     implementation(libs.maplibre)
     implementation(libs.gson)
     implementation(libs.lifecycle.viewmodel)
-    implementation(libs.protobuf.lite)
     testImplementation(libs.junit)
 }

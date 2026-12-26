@@ -20,12 +20,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import pl.lunatracker.app.firmware.FirmwareUpdater
-import pl.lunatracker.app.firmware.FirmwareCard
-import pl.lunatracker.app.updates.UpdateState
 import pl.lunatracker.app.R
 import pl.lunatracker.app.updates.UpdateController
 import pl.lunatracker.app.updates.UpdatesCard
@@ -43,17 +38,6 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
     var page by rememberSaveable { mutableStateOf(Page.MAP) }
     var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
     var recenter by rememberSaveable { mutableIntStateOf(0) }
-    val firmware by FirmwareUpdater.state.collectAsStateWithLifecycle()
-    val servicing = firmware.stage != null
-    val view = LocalView.current
-    if (servicing) {
-        DisposableEffect(view) {
-            val previous = view.keepScreenOn
-            view.keepScreenOn = true
-            onDispose { view.keepScreenOn = previous }
-        }
-        LaunchedEffect(Unit) { page = Page.KIT; panel = null }
-    }
     val phone = phoneSensors(activity, now, page == Page.FIND)
     val reception = link.reception(now)
     val fix = link.radio.fix
@@ -61,12 +45,12 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
     val statusCard = @Composable {
         ConnectionCard(link, reception, now, target, connect, disconnect = RadioLink::disconnect)
     }
-    BackHandler(enabled = servicing || (page != Page.MAP && panel == null)) { if (!servicing) page = Page.MAP }
+    BackHandler(enabled = page != Page.MAP && panel == null) { page = Page.MAP }
     Scaffold(
         bottomBar = {
             NavigationBar {
                 Page.entries.forEach { entry ->
-                    NavigationBarItem(selected = entry == page, enabled = !servicing, onClick = { page = entry },
+                    NavigationBarItem(selected = entry == page, onClick = { page = entry },
                         icon = { TabIcon(entry) }, label = { Text(stringResource(entry.label)) })
                 }
             }
@@ -79,10 +63,10 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Image(painterResource(R.drawable.ic_luna), null, Modifier.size(36.dp).clip(CircleShape))
                         Text("Luna", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                        TextButton(enabled = !servicing, onClick = { panel = Panel.CONNECTION }) { Text(stringResource(R.string.link)) }
-                        if (page == Page.MAP) OutlinedButton(onClick = { panel = Panel.MODES }) {
-                            Text(stringResource(R.string.modes))
+                        if (page == Page.MAP) {
+                            OutlinedButton(onClick = { panel = Panel.MODES }) { Text(stringResource(R.string.modes)) }
                         }
+                        TextButton(onClick = { panel = Panel.CONNECTION }) { Text(stringResource(R.string.link)) }
                     }
                     when (page) {
                         Page.MAP -> {
@@ -106,44 +90,54 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                             PhoneCard(phone)
                         }
                         Page.KIT -> {
-                            if (!servicing) CardBlock(R.string.hardware_live) {
-                                if (link.radio.ready) {
-                                    Text(stringResource(R.string.hardware_verified))
-                                    Text(stringResource(R.string.hardware_firmware, link.radio.receiverFirmware ?: "—"))
-                                } else Text(stringResource(R.string.hardware_unknown))
+                            CardBlock(R.string.hardware_live) {
+                                Text(stringResource(if (link.radio.ready) R.string.hardware_ready else R.string.hardware_unknown))
+                                Text(stringResource(R.string.hardware_hint), style = MaterialTheme.typography.bodyMedium)
                             }
+                            if (link.radio.ready) ReceptionDetails(link.radio)
                             val updates = remember(activity) { ViewModelProvider(activity)[UpdateController::class.java] }
-                            val apk by updates.state.collectAsStateWithLifecycle()
-                            FirmwareCard(firmware, apk is UpdateState.Downloading || apk == UpdateState.Verified ||
-                                apk == UpdateState.NeedsPermission)
-                            if (!servicing) {
-                                UpdatesCard(updates)
-                                CardBlock(R.string.hardware_design) {
-                                    Text(stringResource(R.string.hardware_tx))
-                                    HorizontalDivider()
-                                    Text(stringResource(R.string.hardware_rx))
-                                }
-                                CardBlock(R.string.hardware_spec) { Text(stringResource(R.string.hardware_range)) }
-                            }
+                            UpdatesCard(updates)
                         }
                     }
                 }
             }
         }
     }
-    if (panel != null) {
+    panel?.let { selected ->
         ModalBottomSheet(onDismissRequest = { panel = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (panel == Panel.CONNECTION) {
-                    statusCard()
-                    val radio = link.radio
-                    if (radio.ready) ReceptionDetails(radio)
-                    PhoneCard(phone)
-                } else Modes()
+                when (selected) {
+                    Panel.CONNECTION -> {
+                        statusCard()
+                        if (link.radio.ready) ReceptionDetails(link.radio)
+                        PhoneCard(phone)
+                    }
+                    Panel.MODES -> ModeCard(link.radio.reportSeconds.takeIf { link.radio.ready })
+                }
                 OutlinedButton(onClick = { panel = null }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.close_panel)) }
             }
         }
+    }
+}
+
+@Composable
+private fun ModeCard(lastPeriod: Int?) {
+    CardBlock(R.string.modes) {
+        if (lastPeriod == null) Text(stringResource(R.string.wait_period))
+        for ((period, name) in listOf(1 to R.string.mode_active, 10 to R.string.mode_walk, 300 to R.string.mode_eco)) {
+            val reported = period == lastPeriod
+            Surface(
+                modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+                color = if (reported) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(stringResource(name), style = MaterialTheme.typography.titleMedium)
+                    if (reported) Text(stringResource(R.string.mode_reported), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Text(stringResource(R.string.mode_hint), style = MaterialTheme.typography.bodyMedium)
     }
 }
 

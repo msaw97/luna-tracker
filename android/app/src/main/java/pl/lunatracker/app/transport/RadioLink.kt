@@ -24,22 +24,9 @@ object RadioLink {
     private val updates = MutableStateFlow(LinkState())
     val state: StateFlow<LinkState> = updates.asStateFlow()
     private var current: Attempt? = null
-    private var maintenance = false
-
-    /** Main thread. Prevent resume/attach and late permission callbacks from reopening CDC. */
-    internal fun reserveForFirmware() {
-        check(Looper.myLooper() == main.looper && !maintenance)
-        maintenance = true
-        disconnectWith("STOPPED")
-    }
-
-    internal fun releaseFirmware() {
-        check(Looper.myLooper() == main.looper)
-        maintenance = false // A walk must be restarted explicitly after servicing either board.
-    }
 
     fun connect(context: Context, automatic: Boolean = false, requestNotifications: (() -> Unit)? = null) = onMain {
-        if (maintenance || current != null || (automatic && !updates.value.autoConnectAllowed())) return@onMain
+        if (current != null || (automatic && !updates.value.autoConnectAllowed())) return@onMain
         val app = context.applicationContext
         try {
             val usb = app.getSystemService(UsbManager::class.java)
@@ -48,7 +35,7 @@ object RadioLink {
                 return@onMain
             }
             val device = usb.receiver()
-            // Avoid a permission dialog when no unambiguous Receiver is attached.
+            // Avoid a permission dialog unless there is a single candidate.
             // On return the activity calls connect again, rechecking USB before opening it.
             if (requestNotifications != null) {
                 updates.value = LinkState("CONNECTING")
@@ -177,6 +164,6 @@ internal class Attempt(
 internal const val EXTRA_ATTEMPT = "attempt"
 
 private fun UsbManager.receiver(expected: String? = null): UsbDevice {
-    val matches = deviceList.filterValues { isXiao(it.vendorId, it.productId) }
+    val matches = deviceList.filterValues { isLunaLinkCandidate(it.vendorId, it.productId) }
     return matches.getValue(selectReceiver(matches.keys.toList(), expected))
 }

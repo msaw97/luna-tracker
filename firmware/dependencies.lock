@@ -1,0 +1,10 @@
+dependencies:
+  idf:
+    source:
+      type: idf
+    version: 5.5.2
+direct_dependencies:
+- idf
+manifest_hash: 61103c7e73ab86d12861c8d934d7c7fb24b8cc6e592831ab0c2bf3643eda938b
+target: esp32s3
+version: 2.0.0

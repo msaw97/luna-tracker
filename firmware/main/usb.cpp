@@ -1,0 +1,124 @@
+#include "node.hpp"
+#include <mbedtls/platform_util.h>
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+
+namespace luna {
+namespace {
+constexpr std::string_view hex = "0123456789abcdef";
+
+bool valid_hex(std::string_view s, size_t count) {
+    return s.size() == count && s.find_first_not_of(hex) == s.npos && s.find_first_not_of('0') != s.npos;
+}
+
+bool parse_key(std::string_view text, Key& key) {
+    if (!valid_hex(text, 64)) return false;
+    for (size_t i = 0; i < key.size(); ++i)
+        key[i] = static_cast<uint8_t>(hex.find(text[2*i]) * 16 + hex.find(text[2*i+1]));
+    return std::any_of(key.begin(), key.end(), [&](auto v) { return v != key[0]; });
+}
+
+Profile parse_period(std::string_view value) {
+    if (value == "1") return Profile::Active;
+    if (value == "10") return Profile::Walk;
+    if (value == "300") return Profile::Eco;
+    return Profile::None;
+}
+}  // namespace
+
+void Node::output(const char* fmt, ...) {
+    char buf[128];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    if (n > 0 && static_cast<size_t>(n) < sizeof(buf)) board_.usb({buf, static_cast<size_t>(n)});
+    mbedtls_platform_zeroize(buf, sizeof(buf));
+}
+
+void Node::input(char byte) {
+    if (byte == '\n') {
+        if (used_ && (used_ >= sizeof(line_) || !command({line_, used_}))) board_.usb("LL1 ERROR");
+        mbedtls_platform_zeroize(line_, sizeof(line_));
+        used_ = 0;
+    } else if (byte < ' ' || byte > '~' || used_ >= sizeof(line_) - 1) {
+        used_ = sizeof(line_);  // discard the entire malformed line, never reparse a suffix
+    } else {
+        line_[used_++] = byte;
+    }
+}
+
+bool Node::command(std::string_view line) {
+    if (fault_ || !line.starts_with("LL1 ")) return false;
+    line.remove_prefix(4);
+    const auto sep = line.find(' ');
+    if (sep == line.npos) return false;
+    const auto verb = line.substr(0, sep);
+    line.remove_prefix(sep + 1);
+    auto nonce = line.substr(0, 16);
+    if (!valid_hex(nonce, 16)) return false;
+    const auto args = line.substr(16);
+    if (verb == "INFO" && args.empty()) {
+        session_[0] = 0;
+        request_ = {};
+        std::memcpy(setup_, nonce.data(), 16);
+        char proof[65] = "-";
+        if (state_.role != Role::New) {
+            Key hmac{};
+            if (!mac(state_.master, nonce, hmac)) return false;
+            for (size_t i = 0; i < hmac.size(); ++i) {
+                proof[i*2] = hex[hmac[i] >> 4];
+                proof[i*2 + 1] = hex[hmac[i] & 15];
+            }
+        }
+        const char* status = state_.armed ? "ARMED" : state_.role == Role::New ? "NEW" : "STAGED";
+        output("LL1 INFO %s %c %s %s", setup_, static_cast<char>(state_.role), status, proof);
+        return true;
+    }
+    if (verb == "STAGE" && nonce == setup_ && state_.role == Role::New &&
+        args.size() == 67 && (args.starts_with(" T ") || args.starts_with(" R "))) {
+        auto role = static_cast<Role>(args[1]);
+        Key key{};
+        const bool ok = parse_key(args.substr(3), key) && board_.stage(role, key);
+        if (ok) {
+            state_.role = role;
+            state_.master = key;
+            output("LL1 STAGED %s", setup_);
+        }
+        mbedtls_platform_zeroize(key.data(), key.size());
+        setup_[0] = 0;
+        return ok;
+    }
+    if (verb == "ARM" && nonce == setup_ && state_.role != Role::New && args.empty()) {
+        if (!state_.armed) {
+            if (!board_.persist(Field::Armed, 1)) return false;
+            state_.armed = true;
+            if (!begin()) return false;
+        }
+        output("LL1 ARMED %s", setup_);
+        return true;
+    }
+    if (!state_.armed || state_.role != Role::Receiver) return false;
+    if (verb == "HELLO" && args.empty()) {
+        setup_[0] = 0;
+        request_ = {};
+        std::memcpy(session_, nonce.data(), 16);
+        output("LL1 READY %s", session_);
+        return true;
+    }
+    if (nonce != session_ || request_.kind != Kind{}) return false;
+    if (verb == "GET" && args.empty()) {
+        request_.kind = Kind::Get;
+    } else if (verb == "SET" && args.starts_with(' ') && period(parse_period(args.substr(1)))) {
+        request_.kind = Kind::Set;
+        request_.desired = parse_period(args.substr(1));
+    } else {
+        return false;
+    }
+    request_.expires = board_.now() + 930000;
+    output("LL1 QUEUED %s", session_);
+    return true;
+}
+}  // namespace luna

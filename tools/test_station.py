@@ -6,17 +6,11 @@ import os
 import subprocess
 import tempfile
 import unittest
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-import monitor
-import pair
-import probe
 import station
-from meshtastic.protobuf import mesh_pb2, portnums_pb2
-from presets import Refuse, load
-from test_pair import fake
 
 
 def run_cli(*args):
@@ -24,15 +18,6 @@ def run_cli(*args):
     with redirect_stdout(out), redirect_stderr(err), patch('station.logging.disable'):
         code = station.main(list(args))
     return code, out.getvalue(), err.getvalue()
-
-
-def position(seq, stamp, lat=520000000, source=mesh_pb2.Position.LOC_INTERNAL):
-    raw = mesh_pb2.MeshPacket(id=seq, to=0xffffffff, rx_rssi=-75, rx_snr=5, hop_start=1, hop_limit=1)
-    setattr(raw, 'from', 101)
-    raw.decoded.portnum = portnums_pb2.POSITION_APP
-    raw.decoded.payload = mesh_pb2.Position(latitude_i=lat, longitude_i=191234567, timestamp=stamp,
-                                           time=1234, location_source=source, precision_bits=32).SerializeToString()
-    return raw
 
 
 class AndroidSetupTests(unittest.TestCase):
@@ -43,7 +28,7 @@ class AndroidSetupTests(unittest.TestCase):
         self.enterContext(patch('station.platform.machine', return_value='x86_64'))
         self.enterContext(patch('station.sys.stdin.isatty', return_value=True))
         self.build = self.enterContext(patch('station.subprocess.run'))
-        for name in ('usb_setup.discover', 'station.ports', 'probe.SerialInterface'):
+        for name in ('usb_setup.discover', 'station.ports', 'probe.StationPort'):
             op = self.enterContext(patch(name))
             self.addCleanup(op.assert_not_called)
 
@@ -144,12 +129,12 @@ class EmulatorTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, XDG_STATE_HOME=folder, LUNA_FLAKE='/nix/store/test-source'))
         self.enterContext(patch('station.sys.stdin.isatty', return_value=True))
         self.android = self.enterContext(patch('station.android_status', return_value={'ready': True}))
-        self.target = station.usb_setup.ReceiverUSB('vendorid=0x2886,productid=0x0059,hostbus=3,hostport=2', '7')
+        self.target = station.usb_setup.ReceiverUSB('vendorid=0x303a,productid=0x1001,hostbus=3,hostport=2', '7')
         self.usb = self.enterContext(patch('usb_setup.receiver_usb', return_value=self.target))
         self.run = self.enterContext(patch('station.subprocess.run'))
         self.run.return_value.returncode = 0
         self.env = station.emulator_env()
-        for name in ('usb_setup.discover', 'station.ports', 'probe.SerialInterface'):
+        for name in ('usb_setup.discover', 'station.ports', 'probe.StationPort'):
             op = self.enterContext(patch(name))
             self.addCleanup(op.assert_not_called)
 
@@ -265,6 +250,9 @@ class EmulatorTests(unittest.TestCase):
         self.image()
         self.avd()
         self.enterContext(patch('station.host_checks', return_value={'kvm': True, 'display': True}))
+        self.enterContext(patch('pair.require_console'))
+        opened = self.enterContext(patch('probe.connect'))
+        identify = self.enterContext(patch('probe.require_receiver'))
         self.run.return_value.stdout = '-usb-passthrough vendorid=VID,productid=PID'
         with patch('builtins.input') as prompt:
             self.assertEqual(run_cli('emulator', 'start', '--receiver')[0], 2)
@@ -273,7 +261,12 @@ class EmulatorTests(unittest.TestCase):
         self.run.return_value.stdout = '  -usb-passthrough vendorid=VID,productid=PID[,hostbus=BUS,hostport=PORT]\n'
         with patch('builtins.input', return_value=''):
             self.assertEqual(run_cli('emulator', 'start', '--receiver')[0], 2)
+        opened.assert_not_called()
         with patch('builtins.input', return_value='RECEIVER'):
+            identify.side_effect = station.Refuse('wrong role')
+            self.assertEqual(run_cli('emulator', 'start', '--receiver')[0], 2)
+            opened.assert_called_once_with(station.PORTS['receiver'])
+            identify.side_effect = None
             for change in (self.target._replace(address='8'), self.target._replace(selector='another socket')):
                 self.usb.side_effect = [self.target, change]
                 self.assertEqual(run_cli('emulator', 'start', '--receiver')[0], 2)
@@ -297,7 +290,7 @@ class EmulatorTests(unittest.TestCase):
         for host, matches, expected in ((True, 1, 0), (False, 1, 1), (True, 0, 1), (True, 2, 1)):
             output = ['Luna_API_36\nOK', '1', 'feature:android.hardware.usb.host' if host else '',
                       'private usb information\n  host_manager={\n' +
-                      '    devices={\n      vendor_id=10374\n      product_id=89\n    }\n' * matches + '  }\n']
+                      '    devices={\n      vendor_id=12346\n      product_id=4097\n    }\n' * matches + '  }\n']
             self.run.side_effect = [subprocess.CompletedProcess([], 0, text) for text in output]
             code, out, err = run_cli('emulator', 'check')
             self.assertEqual(code, expected)
@@ -309,15 +302,15 @@ class EmulatorTests(unittest.TestCase):
             self.assertEqual(call.args[0][:3], [adb, '-s', 'emulator-5560'])
 
     def test_guest_usb_counts_only_complete_current_device_pairs(self):
-        current = '    devices={\n      vendor_id=10374\n      product_id=89\n    }\n'
+        current = '    devices={\n      vendor_id=12346\n      product_id=4097\n    }\n'
         history = current.replace('devices=', 'connections=')
-        other = current.replace('=89', '=90') + current.replace('=10374', '=999')
+        other = current.replace('=4097', '=90') + current.replace('=12346', '=999')
         prefix = current + '  host_manager={\n' + other + history
-        self.assertEqual(station.attached_xiaos(prefix + '  }\n' + current), 0)
-        self.assertEqual(station.attached_xiaos(prefix + current + '  }\n'), 1)
+        self.assertEqual(station.attached_candidates(prefix + '  }\n' + current), 0)
+        self.assertEqual(station.attached_candidates(prefix + current + '  }\n'), 1)
         for malformed in ('permission denied', '  host_manager={\n' + current, prefix):
             with self.assertRaises(station.Refuse):
-                station.attached_xiaos(malformed)
+                station.attached_candidates(malformed)
 
     def debug_build(self):
         root = station.android_home().parent / 'checkout'
@@ -389,138 +382,38 @@ class EmulatorTests(unittest.TestCase):
 
 
 class StationTests(unittest.TestCase):
-    def test_offline_commands_and_duplicate_port_never_open_serial(self):
-        with patch('probe.SerialInterface') as serial, patch('station.port_state', return_value=('ready', 10)):
-            self.assertEqual(run_cli('profiles')[0], 0)
-            self.assertEqual(json.loads(run_cli('preview', '--json')[1]), load('walk'))
+    def setUp(self):
+        serial = self.enterContext(patch('probe.StationPort', side_effect=AssertionError('unexpected serial open')))
+        self.addCleanup(serial.assert_not_called)
+
+    def test_duplicates_invalid_duration_and_offline_profiles_never_open_serial(self):
+        with patch('station.port_state', return_value=('ready', 10)):
+            self.assertEqual(json.loads(run_cli('profiles', '--json')[1]), {'active': 1, 'walk': 10, 'eco': 300})
             self.assertEqual(run_cli('ports')[0], 2)
             self.assertEqual(run_cli('inspect')[0], 2)
-            self.assertEqual(run_cli('watch', 'tracker', '--seconds', '0')[0], 2)
-            self.assertEqual(run_cli('watch', 'receiver', '--profile', '/missing/file')[0], 2)
-            serial.assert_not_called()
+            self.assertEqual(run_cli('watch', 'receiver', '--seconds', '0')[0], 2)
+            self.assertEqual(run_cli('watch', 'receiver', '--seconds', '86401')[0], 2)
+            self.assertEqual(run_cli('status', 'tracker', '--tracker', 'tcp://untrusted')[0], 2)
 
-    def test_write_refused_without_operator(self):
-        with patch('station.sys.stdin.isatty', return_value=False), patch('pair.commission') as op:
-            for name in ('stage', 'arm', 'test'):
-                self.assertEqual(run_cli(name)[0], 2)
-            op.assert_not_called()
+    def test_writes_use_fixed_aliases_and_named_profiles_only(self):
+        with patch('station.ports') as ports:
+            for args in (('stage', '--tracker', '/dev/ttyACM0'), ('arm', '--receiver', '/dev/ttyACM1'),
+                         ('profile', 'set', '/tmp/profile'), ('watch', 'tracker')):
+                with self.assertRaises(SystemExit):
+                    run_cli(*args)
+            ports.assert_not_called()
 
-    def test_one_missing_board_and_snapshot_redaction(self):
-        radio = fake(101)
-        radio.getMyNodeInfo = lambda: {'position': {'latitudeI': 521234567, 'longitudeI': 191234567,
-                                                     'locationSource': 'LOC_INTERNAL', 'time': 100}}
-
-        @contextmanager
-        def connect(_):
-            print('not for terminal')
-            yield radio
-
-        with patch('station.port_state', side_effect=[('ready', 1), ('missing', None)]), patch('probe.connect', connect):
-            code, out, err = run_cli('status', '--json')
-        self.assertEqual(code, 1)
-        data = json.loads(out)
-        self.assertEqual(data['receiver']['state'], 'missing')
-        self.assertEqual(data['tracker']['position']['age_source'], 'time')
-        self.assertEqual(data['tracker']['primary'], 'factory')
-        for secret in ('not for terminal', '521234567', '191234567'):
-            self.assertNotIn(secret, out + err)
-        radio.localNode.beginSettingsTransaction.assert_not_called()
-
-    def test_errors_never_dump_device_data(self):
-        with patch('station.port_state', return_value=('ready', 1)), patch('probe.connect', side_effect=ValueError('hidden packet')):
-            code, out, err = run_cli('status', 'tracker')
-        self.assertEqual(code, 1)
-        self.assertNotIn('hidden packet', out + err)
-
-    def test_inspect_validates_but_never_generates_a_key(self):
-        radios = [fake(101), fake(202)]
-        with patch('pair.report'), patch('pair.secrets.token_bytes') as random_key:
-            pair.run('inspect', radios, None)
-            pair.primary(radios[0].localNode).name = 'unexpected'
-            with self.assertRaises(Refuse):
-                pair.run('inspect', radios, None)
-            random_key.assert_not_called()
-
-    def test_arm_requires_explicit_tx_off_on_staged_boards(self):
-        radios = [fake(101), fake(202)]
-        with patch('pair.report'), patch('pair.time.sleep'), patch('pair.confirm') as confirm:
-            pair.run('stage', radios, load('walk'))
-            radios[0].localNode.localConfig.lora.tx_enabled = True
-            with self.assertRaises(Refuse):
-                pair.run('arm', radios, load('walk'))
-            self.assertEqual(confirm.call_count, 1)
-
-    def test_receiver_monitor_checks_profile_primary_and_favorites(self):
-        tx, rx = fake(101), fake(202)
-        with self.assertRaises(Refuse):
-            monitor.receiver_peer(rx, load('walk'))
-        with patch('pair.report'), patch('pair.time.sleep'), patch('pair.confirm'), patch('pair.exchange'):
-            for phase in ('stage', 'arm', 'test'):
-                pair.run(phase, [tx, rx], load('walk'))
-        self.assertEqual(monitor.receiver_peer(rx, load('walk')), 101)
-        with self.assertRaises(Refuse):
-            monitor.receiver_peer(rx, load('eco'))
-        rx.nodesByNum[303] = {'isFavorite': True}
-        with self.assertRaises(Refuse):
-            monitor.receiver_peer(rx, load('walk'))
-        del rx.nodesByNum[303]
-        pair.primary(rx.localNode).uplink_enabled = True
-        with self.assertRaises(Refuse):
-            monitor.receiver_peer(rx, load('walk'))
-
-    def test_local_log_allowlist_and_timestamp_instead_of_node_time(self):
-        line = 'Publish pos@65:2, hasVal=1, Sats=9, GPSlock=1'
-        self.assertEqual(monitor.publication('DEBUG [GPS] ' + line + '\x1b[0m'), (101, 9))
-        self.assertIsNone(monitor.publication('chat: ' + line))
-        self.assertIsNone(monitor.publication('GPS: ' + line + ' extra'))
-        self.assertEqual(monitor.publication(line.replace('GPSlock=1', 'GPSlock=0')), (0, 9))
-        self.assertEqual(monitor.publication(line.replace('hasVal=1', 'hasVal=0')), (0, 9))
-        run = monitor.Run(None, 100)
-        for stamp in (0, 90, 101, 101, 100, 220, 990):
-            run.gps((stamp, 8), 224)
-        self.assertEqual(run.summary(125, 225)['new_fixes'], 2)
-        self.assertEqual(run.summary(125, 225)['last_fix_age_s'], 5)
-
-    def test_receiver_separates_contact_measurement_and_displacement(self):
-        run = monitor.Run(101, 100)
-        first = position(1, 101)
-        event = run.received(first, 2, 102)
-        self.assertEqual(event['from_start_m'], 0)
-        self.assertIsNone(run.received(first, 5, 105))
-        run.received(position(2, 101), 62, 162)
-        run.received(position(3, 0), 122, 222)
-        run.received(position(4, 250, source=mesh_pb2.Position.LOC_MANUAL), 151, 251)
-        last = run.received(position(5, 280, lat=520004500), 182, 282)
-        self.assertEqual(last['from_start_m'], 50)
-        self.assertEqual(last['fix_interval_s'], 179)
-        ping = position(6, 290)
-        ping.decoded.portnum = portnums_pb2.TELEMETRY_APP
-        run.received(ping, 195, 295)
-        result = run.summary(200, 300)
-        self.assertEqual((result['radio_packets'], result['positions'], result['new_fixes']), (6, 5, 2))
-        self.assertEqual((result['radio_silence_s'], result['last_fix_age_s']), (5, 20))
-        self.assertEqual(result['longest_position_gap_s'], 60)
-        self.assertEqual(result['longest_fix_interval_s'], 179)
-        self.assertEqual((result['median_arrival_age_s'], result['p95_arrival_age_s']), (1.5, 2))
-        self.assertNotIn('191234567', str((event, last, result)))
-        self.assertNotIn('520004500', str((event, last, result)))
-
-    def test_foreign_backlogged_or_missing_rf_metadata_ignored(self):
-        run = monitor.Run(101, 100)
-        for field, value in [('from', 202), ('channel', 1), ('via_mqtt', True), ('rx_rssi', 0), ('id', 0), ('rx_time', 90)]:
-            raw = position(1, 100)
-            setattr(raw, field, value)
-            self.assertIsNone(run.received(raw, 1, 101))
-        run.received(position(2, 105, lat=910000000), 6, 106)
-        self.assertEqual(run.summary(7, 107)['new_fixes'], 0)
-        self.assertEqual(run.summary(7, 107)['radio_packets'], 1)
-
-    def test_lost_usb_never_yields_a_successful_summary(self):
-        radio = fake(101)
-        radio.stream = None
-        with self.assertRaises(Refuse):
-            monitor.watch(radio, 'tracker', load('walk'), 5, lambda *args: None)
-
-    def test_probe_timestamp_precedence(self):
-        result = probe.describe_position({'latitudeI': 10, 'longitudeI': 20, 'time': 155, 'timestamp': 100}, False, 160)
-        self.assertEqual((result['age_source'], result['reported_age_s']), ('timestamp', 60))
+    def test_changes_require_konsole_and_interactive_streams_before_usb(self):
+        with patch.dict(os.environ, KONSOLE_VERSION='', KONSOLE_DBUS_SERVICE=''), patch('station.ports') as ports:
+            with patch('station.sys.stdin.isatty', return_value=False):
+                for args in (('stage',), ('arm',), ('profile', 'get'), ('profile', 'set', 'active')):
+                    self.assertEqual(run_cli(*args)[0], 2)
+            with patch('station.sys.stdin.isatty', return_value=True):
+                self.assertEqual(run_cli('stage')[0], 2)  # redirected output
+            ports.assert_not_called()
+            with patch('sys.stdin.isatty', return_value=True), patch('sys.stdout.isatty', return_value=True), \
+                    patch('sys.stderr.isatty', return_value=True):
+                with self.assertRaises(station.Refuse):
+                    station.pair.require_console()
+                with patch.dict(os.environ, KONSOLE_VERSION='test'):
+                    station.pair.require_console()

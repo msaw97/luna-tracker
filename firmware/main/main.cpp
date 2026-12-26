@@ -1,0 +1,180 @@
+#include "node.hpp"
+#include <RadioLib.h>
+#include <driver/gpio.h>
+#include <driver/uart.h>
+#include <driver/usb_serial_jtag.h>
+#include <esp_sleep.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <mbedtls/platform_util.h>
+#include <nvs_flash.h>
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace luna {
+namespace {
+constexpr gpio_num_t gnss_enable = GPIO_NUM_1;
+constexpr gpio_num_t dio1 = GPIO_NUM_39;
+constexpr uart_port_t gnss_port = UART_NUM_1;
+constexpr const char* fields[] = {"armed", "profile", "reserved", "received"};
+
+class Xiao final : public Board {
+    nvs_handle_t nvs_{};
+    EspHal hal_{7, 8, 9}; // SCK, MISO, MOSI
+    Module module_{&hal_, 41, dio1, 42, 40}; // NSS, DIO1, reset, busy
+    SX1262 radio_{&module_};
+    bool listening_{};
+    bool tracker_{};
+
+    bool read(Field field, uint64_t& value) {
+        return nvs_get_u64(nvs_, fields[static_cast<unsigned>(field)], &value) == ESP_OK;
+    }
+
+    bool gps_init() {
+        uart_config_t cfg{};
+        cfg.baud_rate = 9600;
+        cfg.data_bits = UART_DATA_8_BITS;
+        cfg.parity = UART_PARITY_DISABLE;
+        cfg.stop_bits = UART_STOP_BITS_1;
+        cfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
+        cfg.source_clk = UART_SCLK_DEFAULT;
+        gpio_deep_sleep_hold_dis();
+        return gpio_set_direction(gnss_enable, GPIO_MODE_OUTPUT) == ESP_OK &&
+               gpio_set_level(gnss_enable, 1) == ESP_OK && gpio_hold_dis(gnss_enable) == ESP_OK &&
+               uart_param_config(gnss_port, &cfg) == ESP_OK &&
+               uart_set_pin(gnss_port, UART_PIN_NO_CHANGE, 44, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK &&
+               uart_driver_install(gnss_port, 2048, 0, 0, nullptr, 0) == ESP_OK;
+    }
+
+public:
+    uint64_t now() override { return esp_timer_get_time() / 1000; }
+
+    bool load(State& s) {
+        // Never erase or reset counters on an NVS error. A new pair requires a fresh key.
+        if (nvs_flash_init_partition("llstate") != ESP_OK ||
+            nvs_open_from_partition("llstate", "link1", NVS_READWRITE, &nvs_) != ESP_OK) return false;
+        uint8_t role{};
+        const auto err = nvs_get_u8(nvs_, "role", &role);
+        if (err == ESP_ERR_NVS_NOT_FOUND) return true;
+        if (err != ESP_OK) return false;
+        s.role = static_cast<Role>(role);
+        size_t len = s.master.size();
+        uint64_t armed{}, profile{};
+        if ((s.role != Role::Tracker && s.role != Role::Receiver) ||
+            nvs_get_blob(nvs_, "master", s.master.data(), &len) != ESP_OK || len != s.master.size() ||
+            !read(Field::Armed, armed) || armed > 1 || !read(Field::Profile, profile) || profile > 3 || !profile ||
+            !read(Field::Reserved, s.reserved) || !read(Field::Received, s.received)) return false;
+        s.armed = armed;
+        s.profile = static_cast<Profile>(profile);
+        return true;
+    }
+
+    bool persist(Field field, uint64_t value) override {
+        uint64_t actual{};
+        return nvs_set_u64(nvs_, fields[static_cast<unsigned>(field)], value) == ESP_OK &&
+               nvs_commit(nvs_) == ESP_OK && read(field, actual) && actual == value;
+    }
+
+    bool stage(Role role, const Key& key) override {
+        uint8_t present{};
+        if (nvs_get_u8(nvs_, "role", &present) != ESP_ERR_NVS_NOT_FOUND ||
+            !persist(Field::Armed, 0) || !persist(Field::Profile, static_cast<uint8_t>(Profile::Walk)) ||
+            !persist(Field::Reserved, 0) || !persist(Field::Received, 0) ||
+            nvs_set_blob(nvs_, "master", key.data(), key.size()) != ESP_OK || nvs_commit(nvs_) != ESP_OK ||
+            nvs_set_u8(nvs_, "role", static_cast<uint8_t>(role)) != ESP_OK || nvs_commit(nvs_) != ESP_OK) return false;
+        State stored;
+        const bool ok = load(stored) && stored.role == role && stored.master == key && !stored.armed;
+        mbedtls_platform_zeroize(stored.master.data(), stored.master.size());
+        return ok;
+    }
+
+    bool start(Role role) override {
+        tracker_ = role == Role::Tracker;
+        if (tracker_ && !gps_init()) return false;
+        // RadioLib 8 uses integer Hz (not MHz/kHz as in earlier releases).
+        ConfigLoRa_t cfg{};
+        cfg.frequency = 869525000;
+        cfg.bandwidth = 250000;
+        cfg.spreadingFactor = 7;
+        cfg.codingRate = 5;
+        cfg.syncWord = RADIOLIB_LORA_SYNC_WORD_PRIVATE;
+        cfg.power = 5;
+        cfg.preambleLength = 16;
+        radio_.tcxoVoltage = Voltage1V8;
+        if (radio_.begin(cfg) != RADIOLIB_ERR_NONE || radio_.setDio2AsRfSwitch(true) != RADIOLIB_ERR_NONE ||
+            radio_.setCRC(2) != RADIOLIB_ERR_NONE) return false;
+        radio_.setRfSwitchPins(38, RADIOLIB_NC);
+        auto airtime = radio_.getTimeOnAir(Frame{}.size());
+        return airtime >= 45000 && airtime <= 50000 && (tracker_ || listen(true));
+    }
+
+    bool listen(bool enabled) override {
+        listening_ = enabled;
+        return (enabled ? radio_.startReceive() : radio_.sleep()) == RADIOLIB_ERR_NONE;
+    }
+
+    bool transmit(const Frame& frame) override {
+        listening_ = false;
+        return radio_.transmit(frame.data(), frame.size()) == RADIOLIB_ERR_NONE;
+    }
+
+    void usb(std::string_view line) override {
+        char bytes[129];
+        if (line.size() + 1 > sizeof(bytes)) return;
+        std::memcpy(bytes, line.data(), line.size());
+        bytes[line.size()] = '\n';
+        usb_serial_jtag_write_bytes(bytes, line.size() + 1, pdMS_TO_TICKS(10));
+        mbedtls_platform_zeroize(bytes, sizeof(bytes));
+    }
+
+    bool poll(Node& node, Gnss& gps) {
+        char buf[128];
+        int n = usb_serial_jtag_read_bytes(buf, sizeof(buf), 0);
+        for (int i = 0; i < n; ++i) node.input(buf[i]);
+        mbedtls_platform_zeroize(buf, sizeof(buf));
+        if (node.fault()) return false;
+        if (tracker_) {
+            n = uart_read_bytes(gnss_port, buf, sizeof(buf), 0);
+            for (int i = 0; i < n; ++i) gps.feed(buf[i], now());
+        }
+        if (listening_ && gpio_get_level(dio1)) {
+            Frame frame{};
+            if (radio_.getPacketLength() == frame.size() &&
+                radio_.readData(frame.data(), frame.size()) == RADIOLIB_ERR_NONE) {
+                node.receive(frame, std::lround(radio_.getRSSI()), std::lround(radio_.getSNR() * 10));
+            }
+            if (listening_ && !listen(true)) return false;
+        }
+        node.tick(gps);
+        const auto sleep_ms = node.eco_sleep_ms();
+        if (sleep_ms && !usb_serial_jtag_is_connected()) {
+            if (gpio_set_level(gnss_enable, 0) != ESP_OK || gpio_hold_en(gnss_enable) != ESP_OK ||
+                esp_sleep_enable_timer_wakeup(sleep_ms * 1000) != ESP_OK) return false;
+            gpio_deep_sleep_hold_en();
+            esp_deep_sleep_start();
+        }
+        return !node.fault();
+    }
+};
+}  // namespace
+}  // namespace luna
+
+extern "C" void app_main() {
+    using namespace luna;
+    usb_serial_jtag_driver_config_t usb = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    if (usb_serial_jtag_driver_install(&usb) != ESP_OK) return;
+    static Xiao board;
+    static State state;
+    static Gnss gps;
+    board.usb("LL1 BOOT");
+    if (board.load(state)) {
+        Node node(board, state);
+        const bool waking = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+        if (node.begin(waking ? 20000 : 0)) {
+            while (board.poll(node, gps)) vTaskDelay(pdMS_TO_TICKS(2));
+        }
+    }
+    board.usb("LL1 ERROR"); // fail closed: no automatic NVS erase or retry
+}

@@ -25,17 +25,12 @@ private fun LinkState.message(reception: Reception): Pair<Int, Int?> = when (rec
         "UNSUPPORTED" -> R.string.missing_host to R.string.missing_host_hint
         "MISSING" -> R.string.disconnected to R.string.idle_hint
         "MULTIPLE" -> R.string.ambiguous to R.string.ambiguous_hint
-        "PERMISSION" -> R.string.permission_usb to null
+        "PERMISSION" -> R.string.permission_usb to R.string.permission_hint
         "DENIED" -> R.string.denied_usb to R.string.idle_hint
         "HANDSHAKE", "CONNECTING" -> R.string.checking_usb to null
         "DETACHED" -> R.string.removed_usb to R.string.usb_retry
-        "TIMEOUT" -> R.string.timeout_usb to R.string.usb_retry
-        "PROTOCOL_ERROR" -> when (radio.error) {
-            "REBOOTED" -> R.string.reboot_usb to R.string.usb_retry
-            "CHANNEL" -> R.string.bad_channel to R.string.bad_config_hint
-            "FAVORITE" -> R.string.bad_favorite to R.string.bad_config_hint
-            else -> R.string.bad_receiver to R.string.bad_config_hint
-        }
+        "TIMEOUT" -> R.string.timeout_usb to R.string.timeout_hint
+        "REBOOTED" -> R.string.reboot_usb to R.string.usb_retry
         else -> R.string.usb_error to R.string.usb_retry
     }
 }
@@ -105,7 +100,7 @@ internal fun ConnectionCard(
 
 @Composable
 internal fun ReceptionDetails(radio: Snapshot) {
-    val period = radio.warningPeriodSeconds
+    val period = radio.reportSeconds
     CardBlock(R.string.reception_details) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Metric(R.string.rf_count, radio.packets.toString())
@@ -120,11 +115,12 @@ internal fun ReceptionDetails(radio: Snapshot) {
                 Metric(R.string.arrival_age, age(fix.ageAtReceiptMs))
                 Metric(R.string.arrival_gap, age(radio.fixGapMs))
             }
-            fix.satellites?.let { Text(stringResource(R.string.satellites, it)) }
         }
-        Text(stringResource(if (radio.reportSeconds == null) R.string.alerts_default else R.string.alerts_info,
-            period, period * 2, period * 3),
-            style = MaterialTheme.typography.bodyMedium)
+        Text(
+            if (period == null) stringResource(R.string.wait_period)
+            else stringResource(R.string.alerts_info, period, period * 2, period * 3),
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 

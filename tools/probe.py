@@ -1,122 +1,125 @@
-"""Read a local Meshtastic snapshot without printing identifiers, keys or coordinates."""
+"""Luna Link on a local Linux CDC ACM port. Never echo wire data or driver errors."""
 
-import argparse
-import fcntl
-import json
-import logging
 import os
+import re
+import secrets
+import termios
 import time
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import contextmanager
+from dataclasses import dataclass
 
-from meshtastic.protobuf import mesh_pb2
-from meshtastic.serial_interface import SerialInterface
-from serial import SerialException
+import serial
 
-
-def describe_position(pos, fixed, now):
-    lat, lon = pos.get('latitudeI'), pos.get('longitudeI')
-    coords = (isinstance(lat, int) and isinstance(lon, int)
-              and abs(lat) <= 900_000_000 and abs(lon) <= 1_800_000_000
-              and (lat, lon) != (0, 0))
-    source = pos.get('locationSource', 'LOC_UNSET')
-    stamp = pos.get('timestamp') or pos.get('time')
-    result = {
-        'coordinates_present': coords,
-        'source': source,
-        'internal_position_candidate': coords and not fixed and source == 'LOC_INTERNAL',
-        'reported_age_s': now - stamp if coords and stamp else None,
-        'age_source': ('timestamp' if pos.get('timestamp') else 'time') if coords and stamp else None,
-    }
-    for key in ('fixQuality', 'fixType', 'satsInView', 'HDOP'):
-        if key in pos:
-            result[key] = pos[key]
-    return result
+MAX_LINE = 127  # including LF
+REPLY_SECONDS = 5
+ROLES = {'tracker': 'T', 'receiver': 'R'}
+BAD_REPLY = 'Invalid Luna Link reply. Check the socket and running firmware.'
+TIMEOUT = 'No Luna Link reply. Check the USB cable and running firmware (not ROM).'
 
 
-def check_port(port):
-    # The library sets HUPCL before opening its own exclusive serial session.
-    # Avoid even that change if a terminal already owns the port.
-    fd = os.open(port, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    finally:
-        os.close(fd)
+class Refuse(Exception):
+    """Only fixed, non-sensitive messages may reach the console."""
 
 
-def _lost_stream(radio, error):
-    # Meshtastic 2.7.11's reader can clear stream between the two close() flushes.
-    return (radio.stream is None and error.obj is None
-            and error.name in ('flush', 'write', 'read', 'close'))
+def require(condition, message):
+    if not condition:
+        raise Refuse(message)
+
+
+class StationPort(serial.Serial):
+    # pyserial's Linux open() normally drives these separately, even with flow
+    # control off. Do not send either modem-control ioctl to USB Serial/JTAG.
+    def _update_dtr_state(self):
+        pass
+
+    def _update_rts_state(self):
+        pass
 
 
 @contextmanager
-def connect(port, *, interface=None):
-    check_port(port)
-    radio = (interface or SerialInterface)(devPath=port, connectNow=False, timeout=15)
+def connect(path):
     try:
-        try:
-            radio.connect()
-        except AttributeError as exc:
-            if not _lost_stream(radio, exc):
-                raise
-            raise SerialException('USB disconnected during startup.') from None
-        yield radio
-    finally:
-        if radio.heartbeatTimer:
-            radio.heartbeatTimer.cancel()
-        if radio.stream is not None:
-            try:
-                radio.close()
-            except AttributeError as exc:
-                # The reader has already closed the port. Preserve any original error.
-                if not _lost_stream(radio, exc):
-                    raise
+        with StationPort(path, baudrate=115200, exclusive=True, timeout=0.2, write_timeout=2) as port:
+            fd = port.fileno()
+            require(os.fstat(fd).st_rdev == os.stat(path).st_rdev, 'USB alias changed. Check the sockets.')
+            attrs = termios.tcgetattr(fd)
+            if attrs[2] & termios.HUPCL:
+                attrs[2] &= ~termios.HUPCL
+                termios.tcsetattr(fd, termios.TCSANOW, attrs)
+            yield port
+    except (OSError, termios.error):
+        raise Refuse('Serial access failed. Check USB, permissions and other serial clients.') from None
 
 
-def describe_radio(radio):
-    if not radio.myInfo or not radio.metadata:
-        raise RuntimeError('No local device metadata')
-    config = radio.localNode.localConfig
-    gps, lora = config.position, config.lora
-    node = radio.getMyNodeInfo() or {}
-    return {
-        'board': mesh_pb2.HardwareModel.Name(radio.metadata.hw_model),
-        'firmware': radio.metadata.firmware_version,
-        'role': config.device.Role.Name(config.device.role),
-        'uptime_s': node.get('deviceMetrics', {}).get('uptimeSeconds'),
-        'gps_mode': gps.GpsMode.Name(gps.gps_mode),
-        'fixed_position': gps.fixed_position,
-        'gps_update_s': gps.gps_update_interval,
-        'broadcast_s': gps.position_broadcast_secs,
-        'smart_broadcast': gps.position_broadcast_smart_enabled,
-        'smart_min_s': gps.broadcast_smart_minimum_interval_secs,
-        'smart_min_m': gps.broadcast_smart_minimum_distance,
-        'position': describe_position(node.get('position') or {}, gps.fixed_position, int(time.time())),
-        'region': lora.RegionCode.Name(lora.region),
-        'preset': lora.ModemPreset.Name(lora.modem_preset),
-        'tx_setting': lora.tx_enabled,
-    }
+def nonce():
+    while True:
+        value = secrets.token_hex(8)
+        if value != '0' * 16:
+            return value
 
 
-def snapshot(port):
-    # The upstream library sometimes prints packet contents directly.
-    with open(os.devnull, 'w') as discard, redirect_stdout(discard), redirect_stderr(discard), connect(port) as radio:
-        return describe_radio(radio)
+def send(port, verb, challenge, *args):
+    require(re.fullmatch('[0-9a-f]{16}', challenge) and challenge != '0' * 16, 'Invalid challenge.')
+    fields = ('LL1', verb, challenge, *args)
+    require(all(re.fullmatch('[A-Za-z0-9]+', field) for field in fields), 'Invalid command.')
+    line = (' '.join(fields) + '\n').encode('ascii')
+    require(len(line) <= MAX_LINE, 'Command too long.')
+    require(port.write(line) == len(line), 'Incomplete USB write.')
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--port', default='/dev/luna-tracker')
-    args = parser.parse_args()
-    logging.disable(logging.CRITICAL)
-    try:
-        data = snapshot(args.port)
-    except BlockingIOError:
-        parser.exit(2, 'Serial port busy. Exit picocom with Ctrl+A, Ctrl+X and retry.\n')
-    except (OSError, SerialException, RuntimeError, SerialInterface.MeshInterfaceError) as err:
-        parser.exit(1, f'{type(err).__name__}: check port, permissions and Meshtastic firmware.\n')
-    print(json.dumps(data, indent=2))
+def receive(port, challenge, deadline, *, handshake=False):
+    """One whole nonce-bound reply under an absolute deadline, or None on timeout."""
+    line = bytearray()
+    while time.monotonic() < deadline:
+        char = port.read(1)
+        if not char:
+            continue
+        if char != b'\n':
+            require(32 <= char[0] <= 126 and len(line) < MAX_LINE - 1, BAD_REPLY)
+            line.extend(char)
+            continue
+        fields = line.decode('ascii').split(' ')
+        # A reset banner can precede INFO or READY. In an established session
+        # a reset invalidates the challenge; never skip it during a write.
+        if handshake and fields == ['LL1', 'BOOT']:
+            line.clear()
+            continue
+        require(fields != ['LL1', 'ERROR'], 'Luna Link rejected the request.')
+        require(len(fields) >= 3 and all(fields) and fields[0] == 'LL1', BAD_REPLY)
+        # An armed receiver can still be streaming from a previous USB session.
+        if handshake and fields[1] in ('P', 'S') and fields[2] != challenge:
+            line.clear()
+            continue
+        require(fields[2] == challenge, BAD_REPLY)
+        return (fields[1], *fields[3:])
+    return None
 
 
-if __name__ == '__main__':
-    main()
+def request(port, verb, challenge, *args):
+    send(port, verb, challenge, *args)
+    reply = receive(port, challenge, time.monotonic() + REPLY_SECONDS, handshake=verb in ('INFO', 'HELLO'))
+    require(reply is not None, TIMEOUT)
+    return reply
+
+
+@dataclass(frozen=True, repr=False)
+class Info:
+    role: str
+    state: str
+    proof: str
+
+
+def info(port, challenge):
+    reply = request(port, 'INFO', challenge)
+    require(len(reply) == 4 and reply[0] == 'INFO', BAD_REPLY)
+    _, role, state, proof = reply
+    if state == 'NEW':
+        require(role == 'N' and proof == '-', BAD_REPLY)
+    else:
+        require(role in ROLES.values() and state in ('STAGED', 'ARMED') and re.fullmatch('[0-9a-f]{64}', proof), BAD_REPLY)
+    return Info(role, state, proof)
+
+
+def require_receiver(port):
+    board = info(port, nonce())
+    require(board.role == 'R' and board.state == 'ARMED', 'Expected an ARMED Luna Link receiver on this socket.')

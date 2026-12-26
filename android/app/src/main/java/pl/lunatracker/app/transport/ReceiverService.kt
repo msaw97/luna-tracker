@@ -16,7 +16,6 @@ import android.os.SystemClock
 import java.util.concurrent.Executors
 import pl.lunatracker.app.MainActivity
 import pl.lunatracker.app.R
-import pl.lunatracker.app.protocol.RadioSession
 
 class ReceiverService : Service() {
     private var running: Attempt? = null
@@ -121,16 +120,14 @@ class ReceiverService : Service() {
         private const val CHANNEL_ID = "receiver_usb"
         private const val NOTIFICATION_ID = 1
 
-        // Serialize close/reopen even across service instances. RadioSession never leaves this thread.
-        internal val serial = Executors.newSingleThreadExecutor()
+        // Serialize close/reopen even across service instances.
+        private val serial = Executors.newSingleThreadExecutor()
 
         private fun receive(attempt: Attempt) {
             if (attempt.cancelled) return
             try {
-                CdcPort.use(attempt) { port ->
+                CdcPort.use(attempt) { port, session ->
                     if (attempt.cancelled) return@use
-                    val session = RadioSession()
-                    port.write(session.request())
                     val start = SystemClock.elapsedRealtime()
                     var last = LinkState("HANDSHAKE")
                     RadioLink.publish(attempt, last)
@@ -140,13 +137,13 @@ class ReceiverService : Service() {
                         val now = SystemClock.elapsedRealtime()
                         if (bytes != null) {
                             try {
-                                session.feed(bytes, now, System.currentTimeMillis() / 1000L)
+                                session.feed(bytes, now, System.currentTimeMillis())
                             } finally {
                                 bytes.fill(0)
                             }
                         }
                         val next = session.snapshot.linkState(now - start)
-                        if (next.status == "PROTOCOL_ERROR" || next.status == "TIMEOUT") {
+                        if (next.status == "REBOOTED" || next.status == "TIMEOUT") {
                             RadioLink.end(attempt, next.status, next.radio)
                             break
                         }

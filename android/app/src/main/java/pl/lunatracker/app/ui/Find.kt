@@ -3,8 +3,7 @@ package pl.lunatracker.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -53,31 +52,4 @@ internal fun FindCard(target: Direction?, historical: Boolean, ageMs: Long?) {
         } else Text(stringResource(R.string.no_heading))
         Text(stringResource(R.string.bearing, target.bearing.roundToInt() % 360))
     }
-}
-
-private enum class Mode(val label: Int, val gps: Int, val fixed: Int, val regular: Int, val early: Int, val metres: Int) {
-    WALK(R.string.mode_walk, 30, 60, 60, 30, 75),
-    ACTIVE(R.string.mode_fast, 1, 10, 30, 10, 25),
-    ECO(R.string.mode_eco, 120, 300, 300, 120, 150),
-}
-
-@Composable
-internal fun Modes() {
-    var mode by rememberSaveable { mutableStateOf(Mode.WALK) }
-    var adaptive by rememberSaveable { mutableStateOf(false) }
-    Text(stringResource(R.string.mode_preview), style = MaterialTheme.typography.headlineSmall)
-    Text(stringResource(R.string.mode_help))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Mode.entries.forEach { option ->
-            FilterChip(mode == option, { mode = option }, { Text(stringResource(option.label)) })
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.adaptive), Modifier.weight(1f))
-        Switch(checked = adaptive, onCheckedChange = { adaptive = it })
-    }
-    Text(stringResource(R.string.timing, mode.gps, if (adaptive) mode.regular else mode.fixed),
-        style = MaterialTheme.typography.titleMedium)
-    if (adaptive) Text(stringResource(R.string.adaptive_rule, mode.early, mode.metres))
-    Text(stringResource(R.string.power_cost))
 }

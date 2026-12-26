@@ -10,9 +10,9 @@ import pl.lunatracker.app.protocol.Snapshot
 
 class LinkPolicyTest {
     @Test fun onlyOneMatchingDeviceAndNoSubstitutionWhileAwaitingPermission() {
-        assertTrue(isXiao(0x2886, 0x0059))
-        assertFalse(isXiao(0x2886, 0x0058))
-        assertFalse(isXiao(0x1234, 0x0059))
+        assertTrue(isLunaLinkCandidate(0x303a, 0x1001))
+        assertFalse(isLunaLinkCandidate(0x303a, 0x0009))
+        assertFalse(isLunaLinkCandidate(0x1234, 0x1001))
         assertEquals("a", selectReceiver(listOf("a"), "a"))
         failure("MISSING") { selectReceiver(emptyList()) }
         failure("MULTIPLE") { selectReceiver(listOf("a", "b"), "a") }
@@ -30,18 +30,17 @@ class LinkPolicyTest {
         for (invalid in listOf(-1, 0, 8)) failure("USB_ERROR") { writeFully(7) { _, _ -> invalid } }
     }
 
-    @Test fun deadlineOnlyAppliesDuringHandshakeAndErrorsWin() {
+    @Test fun deadlineOnlyAppliesDuringHandshakeAndRebootEndsReception() {
         assertEquals("HANDSHAKE", Snapshot().linkState(29_999).status)
         assertEquals("TIMEOUT", Snapshot().linkState(30_000).status)
         val ready = Snapshot(readyAtMs = 1200)
         assertEquals("READY", ready.linkState(90_000).status)
-        val rejected = ready.copy(error = "RECEIVER").linkState(90_000)
-        assertEquals("PROTOCOL_ERROR", rejected.status)
-        assertEquals("RECEIVER", rejected.radio.error)
+        val rejected = Snapshot(rebooted = true).linkState(90_000)
+        assertEquals("REBOOTED", rejected.status)
         assertNull(rejected.timerBaseMs())
     }
 
-    @Test fun timerStartsAtValidatedCompletionThenUsesOnlyActualContact() {
+    @Test fun timerStartsAtReadyThenUsesOnlyActualContact() {
         val ready = Snapshot(readyAtMs = 1200)
         assertNull(Snapshot().linkState(1000).timerBaseMs())
         assertEquals(1200L, ready.linkState(2000).timerBaseMs())
@@ -52,7 +51,7 @@ class LinkPolicyTest {
 
     @Test fun automaticStartRespectsDisconnectAndDenial() {
         for (status in listOf("IDLE", "MISSING", "DETACHED")) assertTrue(LinkState(status).autoConnectAllowed())
-        for (status in listOf("STOPPED", "DENIED", "CONNECTING", "READY", "PERMISSION", "PROTOCOL_ERROR", "MULTIPLE")) {
+        for (status in listOf("STOPPED", "DENIED", "CONNECTING", "READY", "PERMISSION", "REBOOTED", "MULTIPLE", "TIMEOUT")) {
             assertFalse(LinkState(status).autoConnectAllowed())
         }
     }
