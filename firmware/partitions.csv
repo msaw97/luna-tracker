@@ -1,5 +1,8 @@
-# Name,   Type, SubType, Offset,   Size
-nvs,      data, nvs,      0x9000,   0x6000
-phy_init, data, phy,      0xf000,   0x1000
-factory,  app,  factory,  0x10000,  0x2f0000
-llstate,  data, nvs,      0x300000, 0x80000
+# Luna Link A/B, 8 MiB. The last 64 KiB (0x7f0000..0x7fffff) remain unallocated.
+# Name,   Type, SubType,    Offset,   Size
+nvs,      data, nvs,        0x9000,   0x5000
+otadata,  data, ota,        0xe000,   0x2000
+app0,     app,  ota_0,      0x10000,  0x300000
+app1,     app,  ota_1,      0x310000, 0x300000
+llstate,  data, nvs,        0x610000, 0x80000
+storage,  data, undefined,  0x690000, 0x160000

@@ -13,9 +13,29 @@ cd firmware
 idf.py build
 ```
 
-CMake selects `esp32s3`, pins [RadioLib 8.0.0](https://github.com/jgromes/RadioLib/releases/tag/8.0.0) by SHA-256, and builds its native ESP-IDF HAL. First configure requires HTTPS. `sdkconfig.defaults` sets 1 kHz FreeRTOS ticks. `build/` contains the generated SDK configuration, bootloader, partition table, `luna-link.bin` and `flash_args`. Rebuild in a new build folder after changing defaults. Portable host tests are described in the [README](../README.md#quick-start-without-devices).
+CMake selects `esp32s3`, pins [RadioLib 8.0.0](https://github.com/jgromes/RadioLib/releases/tag/8.0.0) by SHA-256, and builds its native ESP-IDF HAL. First configure requires HTTPS. `sdkconfig.defaults` enables bootloader rollback and 1 kHz FreeRTOS ticks. An existing `build/sdkconfig` overrides new defaults. Use `idf.py -B build/ab build` with a fresh directory if switching from the single-slot build. Building never programs a device. See the [portable host tests](../README.md#quick-start-without-devices).
 
-**Do not install `luna-link.bin` as an update to an existing tracker.** This is a new factory layout for an 8 MB XIAO ESP32S3. [partitions.csv](../firmware/partitions.csv) places the app at `0x10000` and a dedicated 512 KiB `llstate` at `0x300000`. It overlaps other layouts. A first installation needs a clean, dedicated board, the matching bootloader, partition table and app together. Do not mix existing NVS/OTA data, copy a provisioned image to the other radio, or roll back counters under an existing key. Back up the old system privately and plan recovery before considering a destructive migration. There is no in-app or unattended flasher. `idf.py build` alone never programs a device.
+## A/B firmware layout
+
+**Do not install `luna-link.bin` alone on an existing board.** This [8 MiB layout](../firmware/partitions.csv) is incompatible with both the original radios and the single-slot Luna Link prototype. The start of the first image is unchanged, but slot A now overlaps the former `llstate`. Back up the old system privately and plan recovery before considering a destructive migration. A runtime layout check cannot undo a write.
+
+| Partition | Offset | Size | Purpose |
+|---|---:|---:|---|
+| `nvs` | `0x9000` | 20 KiB | System settings |
+| `otadata` | `0xe000` | 8 KiB | ESP-IDF boot selection and validation state |
+| `app0` / `ota_0` | `0x10000` | 3 MiB | Slot A, initial image |
+| `app1` / `ota_1` | `0x310000` | 3 MiB | Slot B, initially empty |
+| `llstate` | `0x610000` | 512 KiB | Pair key, role, profile, armed state and counters shared by both slots |
+| `storage` | `0x690000` | 1408 KiB | Reserved, not formatted or mounted |
+| Unallocated | `0x7f0000` | 64 KiB | End of flash |
+
+**First installation** requires a clean board and the matching bootloader, partition table, blank `ota_data_initial.bin` and app from the same build. The generated `flash_args` includes all four, but does not clear unrelated old data. It is **not** an update recipe: overwriting `otadata` resets the slot selection. There is no factory fallback image. The first boot starts A as valid; there is no previous version to recover yet.
+
+**Subsequent updates:** A/B describes how a board boots, not how it receives firmware. There is no wireless or USB image transfer service yet. A future updater must authenticate the image, write only the inactive slot, verify it and select it through [ESP-IDF OTA](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32s3/api-reference/system/ota.html). A direct overwrite of the running image does not provide rollback. Both versions must understand the same persistent state. Never copy a provisioned image, restore old counters or erase `llstate` during an update.
+
+**Trial boot:** the bootloader changes `NEW` to `PENDING_VERIFY`. [Startup checks](../firmware/main/ota.cpp) verify the layout before opening `llstate`. Confirmation requires the USB driver and persistent state to initialize, plus role-specific startup when armed (radio, Receiver listening or Transmitter GNSS UART). No connected phone, satellite fix or radio peer is required. Only after confirmation does normal processing begin, including transmission and Eco sleep. A failed trial requests rollback; a reset before confirmation also lets the bootloader reject the trial. A working previous slot is required. If state is unknown or rollback fails, the app stops without erasing keys or counters. A later fault in an already valid image does not trigger automatic rollback.
+
+## Board connections
 
 | Connection | ESP32-S3 GPIO |
 |---|---|

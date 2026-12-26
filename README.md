@@ -2,7 +2,7 @@
 
 Offline GPS for Luna's harness. The **Transmitter** sends independent, authenticated LoRa reports to the **Receiver**. An Android phone powers the Receiver over USB-C and plots fresh measurements on local maps. No internet, SIM, account, gateway or third-party app is needed for tracking.
 
-**Experimental branch, not field-validated.** Build this branch's Android APK and the same Luna Link image for both XIAO ESP32S3 boards. The previously released APK and existing radio installations are not compatible. Do not use the public Latest QR to test this branch. There is no in-app radio flasher or automatic firmware migration.
+**Experimental branch, not field-validated.** Build this branch's Android APK and the same Luna Link image for both XIAO ESP32S3 boards. The previously released APK and existing radio installations are not compatible. Do not use the public Latest QR to test this branch. The [A/B layout](docs/luna-link.md#ab-firmware-layout) supports a trial boot and rollback, not wireless delivery. There is no in-app radio flasher or automatic firmware migration.
 
 ## Quick start without devices
 

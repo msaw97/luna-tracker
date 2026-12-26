@@ -19,3 +19,9 @@ set(EXTRA_COMPONENT_DIRS "${deps}/RadioLib")
 set(COMPONENTS main)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(luna-link)
+
+# An existing build/sdkconfig takes precedence over sdkconfig.defaults.
+if(NOT CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_8MB
+   OR NOT CONFIG_PARTITION_TABLE_CUSTOM OR NOT CONFIG_PARTITION_TABLE_FILENAME STREQUAL "partitions.csv")
+    message(FATAL_ERROR "Luna Link requires its 8 MiB A/B layout and rollback bootloader. Use a fresh build directory (idf.py -B build/ab build).")
+endif()

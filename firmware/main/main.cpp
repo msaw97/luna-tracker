@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "ota.hpp"
 #include <RadioLib.h>
 #include <driver/gpio.h>
 #include <driver/uart.h>
@@ -163,18 +164,20 @@ public:
 
 extern "C" void app_main() {
     using namespace luna;
+    const auto image = boot_image();
     usb_serial_jtag_driver_config_t usb = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
-    if (usb_serial_jtag_driver_install(&usb) != ESP_OK) return;
+    const bool usb_ready = usb_serial_jtag_driver_install(&usb) == ESP_OK;
     static Xiao board;
     static State state;
     static Gnss gps;
-    board.usb("LL1 BOOT");
-    if (board.load(state)) {
-        Node node(board, state);
-        const bool waking = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
-        if (node.begin(waking ? 20000 : 0)) {
-            while (board.poll(node, gps)) vTaskDelay(pdMS_TO_TICKS(2));
-        }
+    if (usb_ready) board.usb("LL1 BOOT");
+    const bool loaded = usb_ready && image != BootImage::Unknown && board.load(state);
+    Node node(board, state); // Snapshot the counter reservation only after loading NVS.
+    const bool waking = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+    // Run role-specific initialization, but don't process commands, transmit, or
+    // enter Eco sleep until the bootloader knows this image is healthy.
+    if (finish_startup(image, loaded && node.begin(waking ? 20000 : 0))) {
+        while (board.poll(node, gps)) vTaskDelay(pdMS_TO_TICKS(2));
     }
-    board.usb("LL1 ERROR"); // fail closed: no automatic NVS erase or retry
+    if (usb_ready) board.usb("LL1 ERROR"); // no automatic NVS erase or retry
 }

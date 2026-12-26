@@ -2,6 +2,15 @@
 
 **Not yet tested on hardware or released.** This is a checklist, not a test record. A USB handshake, a radio report and a fresh GNSS measurement are three different results. Record each separately.
 
+## A/B bench checks
+
+Use a dedicated test pair, a recovery plan, antennas and stable power. These checks require separate authorization and an update tool or test harness. The [firmware layout](luna-link.md#ab-firmware-layout) alone does not deliver updates.
+
+- [ ] Verify first boot from A with blank OTA metadata and no dependency on a second image. Check that unarmed boards stay silent.
+- [ ] Exercise A → B and B → A using compatible test images. Check confirmation after startup and persistence across reset and Eco wake. Verify pairing, profile and increasing counters without exporting secrets or positions.
+- [ ] With a known-good previous slot, test a failed startup and a reset before confirmation. Confirm the previous slot boots and no unconfirmed image transmits. Test interrupted writing to the inactive slot separately.
+- [ ] Check that an incompatible layout or unusable state stops normal operation without reinitializing the pair.
+
 ## Field checklist
 
 Use a person to carry the Transmitter, not Luna. Start with `walk` (10 s). Keep a second person with the stationary Receiver. Stop at the first failure and change one thing at a time.

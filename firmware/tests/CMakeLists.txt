@@ -12,3 +12,10 @@ foreach(test gnss link)
     target_link_libraries(${test}_test PRIVATE luna)
     add_test(NAME ${test} COMMAND ${test}_test)
 endforeach()
+
+# Compile the actual startup policy against the narrow ESP-IDF test double.
+add_executable(ota_test ota_test.cpp ../main/ota.cpp)
+target_compile_features(ota_test PRIVATE cxx_std_20)
+target_compile_options(ota_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_include_directories(ota_test PRIVATE fakes ../main)
+add_test(NAME ota COMMAND ota_test "${CMAKE_CURRENT_SOURCE_DIR}/../partitions.csv")
