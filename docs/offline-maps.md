@@ -6,7 +6,17 @@ The app reads a local **Shortbread vector PMTiles v3** archive using [MapLibre N
 
 Open **Map → Settings → App** (**Mapa → Ustawienia → Aplikacja**) to hide the trail, switch between **Dots** and **Path**, or select 2–10 positions including the latest marker. The default is 10 positions shown as dots. Each new GPS fix fades the older dots or line segments and drops the oldest one once the limit is reached. Status packets and repeated timestamps do not advance the trail. The path joins successive fixes with straight lines, not a reconstruction of the route.
 
-These preferences take effect immediately, even offline, without sending a command to the tracker. Only the preferences are saved. The last ten accepted fixes are held in memory during the session; a new USB session starts empty. The phone marker and camera framing are independent of the trail.
+These preferences take effect immediately, even offline, without sending a command to the tracker. The live trail only saves its display preferences. The last ten accepted fixes are held in memory during the session; a new USB session starts empty. The phone marker and camera framing are independent of the trail.
+
+## Route history
+
+**History → Save routes** (**Historia → Zapisuj trasy**) is off by default. When enabled, the receiver service saves new, mappable GPS measurements from Luna to a private SQLite database in Android’s no-backup directory. It does not backfill the live trail or record the phone’s location. Leaving the tab or hiding the trail does not stop recording. No new permissions or radio commands are required.
+
+A route starts at the first saved point. Reconnecting, toggling saving off and back on, deleting the current route or a gap of at least 15 minutes between GPS timestamps starts a new route at the next fix. The app also splits at the antimeridian or an unprojectable measurement rather than drawing across the map. Times are local; duration spans the first and last fix. Distance sums straight-line legs between measurements and can include GPS drift or miss turns.
+
+Tap a route to see its start and last point on the active offline map. With no coverage the line is still visible. A single fix shows one marker and its time, not a distance or duration. The detail map shows every fix up to 16,384 points. For longer walks the display is simplified in chronological order, preserving both endpoints and the route bounds. Storage and distance always include every saved point. Return with **All routes** or Android Back.
+
+Turning saving off keeps existing routes. **Delete route** removes just the selected route and its points after confirmation. The switch is stored separately from SQLite in the same no-backup directory, so saving can be disabled even if the route list is unreadable. A failed write ends the current route; live reception continues and the next successful fix starts another route.
 
 ## Choose a map on Android
 

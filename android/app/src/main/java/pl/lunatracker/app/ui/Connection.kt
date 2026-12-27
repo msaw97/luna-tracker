@@ -58,7 +58,7 @@ internal fun distance(m: Double?): String = when {
 }
 
 @Composable
-private fun RowScope.Metric(label: Int, value: String) {
+internal fun RowScope.Metric(label: Int, value: String) {
     Column(Modifier.weight(1f)) {
         Text(stringResource(label), style = MaterialTheme.typography.labelMedium)
         Text(value, style = MaterialTheme.typography.titleMedium)

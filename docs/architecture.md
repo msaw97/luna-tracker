@@ -49,4 +49,4 @@ A USB disconnect takes precedence over radio silence, and radio silence over a s
 
 ## Offline use
 
-Tracking needs no Setup Station, SIM, internet service or account. The app shows live session data, not sample points or saved walks. MapLibre renders [local PMTiles](offline-maps.md); without a pack, positions still appear on a blank background. Only explicit map downloads and [APK updates](installation.md#in-app-updates) need internet. Radio firmware updates support USB and local Wi-Fi.
+Tracking needs no Setup Station, SIM, internet service or account. Map and Find use live session data only. The optional [route history](offline-maps.md#route-history) never supplies a live position. MapLibre renders [local PMTiles](offline-maps.md); without a pack, positions still appear on a blank background. Only explicit map downloads and [APK updates](installation.md#in-app-updates) need internet. Radio firmware updates support USB and local Wi-Fi.

@@ -86,13 +86,13 @@ internal class LunaLinkSession {
         }
     }
 
-    fun feed(bytes: ByteArray, elapsedMs: Long, unixMs: Long) {
+    fun feed(bytes: ByteArray, elapsedMs: Long, unixMs: Long, onFix: (Fix) -> Unit = {}) {
         if (snapshot.rebooted) return
         tick(elapsedMs) // Check even if the first read after a long pause contains the ACK.
         for (byte in bytes) {
             when {
                 byte == '\n'.code.toByte() -> {
-                    if (length > 0) accept(String(line, 0, length, Charsets.US_ASCII), elapsedMs, unixMs)
+                    if (length > 0) accept(String(line, 0, length, Charsets.US_ASCII), elapsedMs, unixMs, onFix)
                     line.fill(0)
                     length = 0
                     linePredatesCommand = false
@@ -130,7 +130,7 @@ internal class LunaLinkSession {
         }
     }
 
-    private fun accept(text: String, elapsedMs: Long, unixMs: Long) {
+    private fun accept(text: String, elapsedMs: Long, unixMs: Long, onFix: (Fix) -> Unit) {
         val state = snapshot
         if (state.readyAtMs == null) {
             if (text == "LL1 READY $nonce") {
@@ -184,5 +184,7 @@ internal class LunaLinkSession {
             measurements = if (fix == null) state.measurements else state.measurements + 1,
             fixGapMs = if (fix == null) state.fixGapMs else state.fix?.let { elapsedMs - it.receivedMs },
         )
+        // A single USB read can contain multiple reports, even more than the live trail holds.
+        if (fix != null) onFix(fix)
     }
 }

@@ -16,6 +16,7 @@ import android.os.SystemClock
 import java.util.concurrent.Executors
 import pl.lunatracker.app.MainActivity
 import pl.lunatracker.app.R
+import pl.lunatracker.app.history.RouteHistory
 
 class ReceiverService : Service() {
     private var running: Attempt? = null
@@ -42,7 +43,7 @@ class ReceiverService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
-            serial.execute { receive(attempt) }
+            serial.execute { receive(attempt, RouteHistory.get(applicationContext)) }
         } catch (_: RuntimeException) {
             RadioLink.end(attempt, "USB_ERROR")
         }
@@ -123,7 +124,7 @@ class ReceiverService : Service() {
         // Serialize close/reopen even across service instances.
         internal val serial = Executors.newSingleThreadExecutor()
 
-        private fun receive(attempt: Attempt) {
+        private fun receive(attempt: Attempt, history: RouteHistory) {
             if (attempt.cancelled) return
             try {
                 CdcPort.use(attempt) { port, session ->
@@ -137,7 +138,9 @@ class ReceiverService : Service() {
                         val now = SystemClock.elapsedRealtime()
                         if (bytes != null) {
                             try {
-                                session.feed(bytes, now, System.currentTimeMillis())
+                                session.feed(bytes, now, System.currentTimeMillis()) { fix ->
+                                    history.record(fix)
+                                }
                             } finally {
                                 bytes.fill(0)
                             }
@@ -169,6 +172,8 @@ class ReceiverService : Service() {
                     }
                     RadioLink.end(attempt, status)
                 }
+            } finally {
+                history.finish()
             }
         }
     }

@@ -46,7 +46,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pl.lunatracker.app.R
-import pl.lunatracker.app.protocol.Fix
 
 private object OpenLocalDocument : ActivityResultContracts.OpenDocument() {
     override fun createIntent(context: Context, input: Array<String>): Intent =
@@ -60,10 +59,7 @@ private class Preview(val pack: MapPack) {
 /** Increment recenter to resume following after a gesture. */
 @Composable
 internal fun OfflineMap(
-    recentFixes: List<Fix>,
-    trail: TrailSettings,
-    owner: Pair<Double, Double>?,
-    stale: Boolean,
+    fixes: MapOverlay,
     recenter: Int,
     modifier: Modifier = Modifier,
 ) {
@@ -80,7 +76,6 @@ internal fun OfflineMap(
     var transfer by remember { mutableStateOf<Transfer?>(null) }
     var operation by remember { mutableStateOf<Job?>(null) }
     var overview by remember { mutableIntStateOf(0) }
-    val fixes = Fixes(recentFixes, trail, owner?.takeIf { it.validPoint() }, stale)
 
     LaunchedEffect(files) {
         try {
@@ -147,11 +142,11 @@ internal fun OfflineMap(
     val outside = pack != null && fixes.points.any { it !in pack.coverage }
     Box(modifier.fillMaxWidth().defaultMinSize(minHeight = 240.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
         if (pack != null || fixes.points.isNotEmpty()) {
-            key(pack, lifecycle) {
+            key(pack, lifecycle, fixes is RouteOverlay) {
                 AndroidView(
                     modifier = Modifier.matchParentSize(),
                     factory = { host ->
-                        TrackingMapView(host, lifecycle, pack, candidate != null,
+                        TrackingMapView(host, lifecycle, pack, candidate != null, history = fixes is RouteOverlay,
                             onPreview = { candidate?.rendered?.complete(it) },
                             onError = { error = R.string.maps_error },
                         )
@@ -171,12 +166,13 @@ internal fun OfflineMap(
             Surface(Modifier.align(Alignment.TopEnd).padding(6.dp), shape = MaterialTheme.shapes.medium) {
                 TextButton(onClick = { showInfo = true }, enabled = !busy) { Text(stringResource(R.string.maps_import)) }
             }
-            if (fixes.points.isNotEmpty()) Legend(fixes, Modifier.align(Alignment.TopStart).padding(6.dp))
+            if (fixes is Fixes && fixes.points.isNotEmpty()) Legend(fixes, Modifier.align(Alignment.TopStart).padding(6.dp))
         }
         Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
             val note = when {
                 busy -> R.string.maps_loading
                 error != null -> error
+                outside && fixes is RouteOverlay -> R.string.history_outside
                 outside -> R.string.maps_outside
                 pack == null && fixes.points.isNotEmpty() -> R.string.maps_empty
                 else -> null

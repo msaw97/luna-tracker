@@ -32,10 +32,10 @@ internal data class Fixes(
     val trail: TrailSettings,
     val owner: Pair<Double, Double>?,
     val stale: Boolean,
-) {
+) : MapOverlay {
     val tracker = recent.lastOrNull()?.let { it.lat to it.lon }?.takeIf { it.validPoint() }
     // Only the two main markers affect camera fitting and coverage warnings.
-    val points = listOfNotNull(tracker, owner)
+    override val points = listOfNotNull(tracker, owner)
     val trackerColor get() = if (stale) STALE_COLOR else TRACKER_COLOR
 
     fun trailGeometry(): TrailGeometry {

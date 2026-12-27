@@ -40,6 +40,7 @@ Use `nix flake check` for the Setup Station and USB rules. For Android, run `lun
 | Prepare the owner key, sign a `.luna` file and update one radio at a time | [Wi-Fi OTA](docs/ota.md) |
 | Check transmission limits and power assumptions | [Radio timing](docs/radio-evidence.md) |
 | Verify the real equipment before using it on a walk | [Field tests](docs/field-test.md) |
+| Save and review Luna’s walks on the phone (off by default) | [Route history](docs/offline-maps.md#route-history) |
 | Work on the app or prepare PMTiles | [Android](docs/plan.md) · [Offline maps](docs/offline-maps.md) |
 
 **Before connecting hardware:** fit both antennas. Read the [firmware layout warning](docs/luna-link.md) and [commissioning guide](docs/pairing.md). Keep keys, device exports and real locations outside the checkout and Nix store. Do not use a board's USB ID alone as evidence of its firmware or role.

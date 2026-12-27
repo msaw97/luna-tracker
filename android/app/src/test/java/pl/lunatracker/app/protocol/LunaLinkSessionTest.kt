@@ -47,6 +47,22 @@ class LunaLinkSessionTest {
         assertEquals(expected, other.snapshot)
     }
 
+    @Test fun historyGetsEveryAcceptedFixInABurstEvenBeyondTheLiveWindow() {
+        feed(ready)
+        val accepted = mutableListOf<Fix>()
+        val wire = buildString {
+            append(status)
+            for (i in 2..17) append("LL1 P $nonce 10 $i ${START + i} 1 2 -80 1\n")
+            append("LL1 P $nonce 10 18 ${START + 17} 2 3 -80 1\n") // duplicate GPS timestamp
+            append("LL1 P $nonce 10 19 ${START + 18} 0 0 -80 1\n") // invalid position
+            append("LL1 P 0000000000000000 10 20 ${START + 19} 1 2 -80 1\n")
+            append("LL1 S $nonce 10 21 -80 1\n")
+        }
+        session.feed(wire.toByteArray(), 200, START + 100) { accepted.add(it) }
+        assertEquals((2..17).map { START + it }, accepted.map { it.unixMs })
+        assertEquals(accepted.takeLast(MAX_RECENT_FIXES), session.snapshot.recentFixes)
+    }
+
     @Test fun nativeRmcReportFollowedByStatusAdvancesOnlyContact() {
         // Same RMC measurement and output as reports() in firmware/tests/link_test.cpp.
         val stamp = 1_709_210_119_125L
