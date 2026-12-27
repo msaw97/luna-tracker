@@ -1,0 +1,30 @@
+<resources>
+    <string name="ota_title">Luna Link · radio firmware (OTA)</string>
+    <string name="ota_intro">Choose a signed .luna file on this phone to update the radio, not the Android app. The phone checks the file format and checksum. Only the radio verifies the signature using the key chosen when its first firmware was built.</string>
+    <string name="ota_choose">Choose local .luna file</string>
+    <string name="ota_selected">Selected firmware: build %1$d</string>
+    <string name="ota_target">Which radio do you want to check or update?</string>
+    <string name="ota_transmitter">Transmitter (T)</string>
+    <string name="ota_receiver">Receiver (R)</string>
+    <string name="ota_safety">OTA stops tracking. Remove the unit from your pet first. Keep the LoRa and Wi-Fi antennas attached and power stable until the radio restarts.</string>
+    <string name="ota_activate">Activate only one radio at a time. While it is awake and ARMED, hold BOOT for about 4 seconds, then release. You have 3 minutes to join Wi-Fi and upload the file.</string>
+    <string name="ota_join">In phone settings, join your Luna-Link-%1$s network with the WPA2 password configured in Setup Station. Stay connected without Internet and return here.</string>
+    <string name="ota_settings">Open Wi-Fi settings</string>
+    <string name="ota_check">Check current build (read only)</string>
+    <string name="ota_review">Review radio update</string>
+    <string name="ota_confirm">%1$s · Upload build %2$d?</string>
+    <string name="ota_send">Upload firmware</string>
+    <string name="ota_reading">Checking file…</string>
+    <string name="ota_checking">Reading the build number…</string>
+    <string name="ota_uploading">Updating the radio… Keep Wi-Fi connected and power on.</string>
+    <string name="ota_no_picker">The system file picker is unavailable.</string>
+    <string name="ota_bad_file">Could not read or validate the package. Choose a complete Luna Link .luna file stored on this phone.</string>
+    <string name="ota_no_settings">Open Wi-Fi manually in phone settings.</string>
+    <string name="ota_no_wifi">No direct radio Wi-Fi connection. Join the selected radio network in phone settings.</string>
+    <string name="ota_wrong_role">The radio reported a different role. Nothing was sent. Check the target and Wi-Fi network.</string>
+    <string name="ota_not_newer">The radio reported build %1$d. Nothing was sent. Choose a newer build.</string>
+    <string name="ota_check_failed">Could not read the build number. Check the access point and Wi-Fi connection.</string>
+    <string name="ota_current">Last check: the radio reported build %1$d.</string>
+    <string name="ota_trial">Selected for trial boot: build %1$d. Startup is not confirmed. After restart, activate the access point again, rejoin Wi-Fi and check the current build.</string>
+    <string name="ota_unknown">Update outcome unknown. Keep power on. Once the radio is ready, activate the access point again, rejoin Wi-Fi and check the build before another upload.</string>
+</resources>

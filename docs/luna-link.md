@@ -6,7 +6,7 @@ This branch uses its own direct two-board protocol. It has no mesh, Internet dep
 
 ## Build and installation boundary
 
-Use [ESP-IDF v5.5.2](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32s3/get-started/index.html) with the ESP32-S3 tools and its Python environment. The default CLI development shell and `.#link` host test shell do **not** install this cross-toolchain. On NixOS the vendor binaries need a compatible FHS environment or patched loader. From an activated ESP-IDF environment at the checkout root:
+Use [ESP-IDF v5.5.2](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32s3/get-started/index.html) with the ESP32-S3 tools and its Python environment. The default CLI development shell and `.#link` host test shell do **not** install this cross-toolchain. On NixOS the vendor binaries need a compatible FHS environment or patched loader. For wireless updates, follow [OTA initial setup](ota.md#initial-setup) instead of the default build. To build **without Wi-Fi updates** from an activated ESP-IDF environment at the checkout root and a fresh build directory:
 
 ```sh
 cd firmware
@@ -25,13 +25,13 @@ CMake selects `esp32s3`, pins [RadioLib 8.0.0](https://github.com/jgromes/RadioL
 | `otadata` | `0xe000` | 8 KiB | ESP-IDF boot selection and validation state |
 | `app0` / `ota_0` | `0x10000` | 3 MiB | Slot A, initial image |
 | `app1` / `ota_1` | `0x310000` | 3 MiB | Slot B, initially empty |
-| `llstate` | `0x610000` | 512 KiB | Pair key, role, settings, armed state and counters shared by both slots |
+| `llstate` | `0x610000` | 512 KiB | Pair key, role, settings, armed state, counters and optional Wi-Fi password shared by both slots |
 | `storage` | `0x690000` | 1408 KiB | Reserved, not formatted or mounted |
 | Unallocated | `0x7f0000` | 64 KiB | End of flash |
 
 **First installation** requires a clean board and the matching bootloader, partition table, blank `ota_data_initial.bin` and app from the same build. The generated `flash_args` includes all four, but does not clear unrelated old data. It is **not** an update recipe: overwriting `otadata` resets the slot selection. There is no factory fallback image. The first boot starts A as valid; there is no previous version to recover yet.
 
-**Subsequent updates:** A/B describes how a board boots, not how it receives firmware. There is no wireless or USB image transfer service yet. A future updater must authenticate the image, write only the inactive slot, verify it and select it through [ESP-IDF OTA](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32s3/api-reference/system/ota.html). A direct overwrite of the running image does not provide rollback. Both versions must understand the same persistent state. Never copy a provisioned image, restore old counters or erase `llstate` during an update.
+**Subsequent updates:** [Wi-Fi OTA](ota.md) requires an owner-keyed build, an armed role, a dedicated password and physical BOOT activation. The board authenticates the signed package, writes only the inactive slot, verifies it and selects it through [ESP-IDF OTA](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32s3/api-reference/system/ota.html). A direct overwrite of the running image does not provide rollback. Both versions must understand the same persistent state. Never copy a provisioned image, restore old counters or erase `llstate` during an update.
 
 **Trial boot:** the bootloader changes `NEW` to `PENDING_VERIFY`. [Startup checks](../firmware/main/ota.cpp) verify the layout before opening `llstate`. Confirmation requires the USB driver and persistent state to initialize, plus role-specific startup when armed (radio, Receiver listening or Transmitter GNSS UART). No connected phone, satellite fix or radio peer is required. Only after confirmation does normal processing begin, including transmission and deep sleep. A failed trial requests rollback; a reset before confirmation also lets the bootloader reject the trial. A working previous slot is required. If state is unknown or rollback fails, the app stops without erasing keys or counters. A later fault in an already valid image does not trigger automatic rollback.
 
@@ -45,6 +45,7 @@ CMake selects `esp32s3`, pins [RadioLib 8.0.0](https://github.com/jgromes/RadioL
 | L76K TX → UART1 RX | 44, 9600 8N1; no GNSS configuration writes |
 | L76K wake | 1, high while awake |
 | USB | Built-in USB Serial/JTAG CDC ACM (`303a:1001`) |
+| BOOT button | 0, active low; release after a 3–10 s hold while awake for OTA |
 
 Use the L76K revision with reset on D2, **not D10** (SPI conflict). Fit 868 MHz antennas before powering either board. `NEW` and `STAGED` do not start the radio. Once `ARMED`, the role, RF enable and settings survive a reset. Booting an armed Transmitter can send real positions.
 
@@ -60,7 +61,7 @@ The RF settings byte is `0` for GET only. IDs `1, 2, 3` retain the presets `acti
 
 [Setup](../firmware/main/main.cpp) initializes the required legacy NVS `profile` key (1–3) to `2` (walk); later changes leave it untouched. The optional `settings1` value (u64) stores `(candidateId << 8) | currentId` in one commit. A nonzero candidate is valid only on the Receiver and must use a different SF. Only an **absent** `settings1` falls back to `profile`; invalid state stops startup.
 
-**Update both boards before using CFG1. Do not downgrade to pre-CFG1 firmware after custom changes:** it would read the old profile, not the current settings or recovery candidate. The new NVS settings have not been field-tested.
+**Update both boards before using CFG1. Do not downgrade to pre-CFG1 firmware after custom changes:** it would read the old profile, not the current settings or recovery candidate. The new NVS and OTA paths are not field-tested.
 
 ## Radio wire format
 
@@ -104,6 +105,7 @@ ASCII, one space between tokens, LF terminated, at most 127 bytes including LF. 
 
 - `LL1 INFO n` → `LL1 INFO n role state proof`. Role `N/T/R`, state `NEW/STAGED/ARMED`. Proof is `-` for NEW, otherwise lowercase HMAC-SHA256 under the pair key over the ASCII nonce. Compare the same fresh challenge on both boards. Only the Setup Station handles the key.
 - `LL1 STAGE n role keyhex` → `LL1 STAGED n`. Only on NEW after INFO, role T or R. `LL1 ARM n` → `LL1 ARMED n` after fresh verification. Use [supervised commissioning](pairing.md), not a terminal history or command-line key.
+- `LL1 WIFI n password` → `LL1 SAVED n`. Only on an ARMED, OTA-enabled board after a fresh INFO on that port. Use the [hidden Setup Station prompts](pairing.md#ota-password-optional). This sets the password but does not enable the access point.
 - `LL1 HELLO n` → `LL1 READY n` only on an armed Receiver. Replaces the previous USB session and clears its request. Updated Receivers immediately add `LL1 CAPS n CFG1`; this does not verify the Transmitter version.
 - Live events: `LL1 P n settings counter unix_ms lat_e7 lon_e7 rssi snr10` or `LL1 S n settings counter rssi snr10`. Numbers are decimal, RSSI in dBm, SNR in tenths of dB. The Receiver authenticates the radio packet. Android also checks freshness against its session and clock.
 - Setup Station: `LL1 GET n` queries any settings; `LL1 SET n period` accepts only `1`, `10` or `300` and restores the **whole** corresponding preset.

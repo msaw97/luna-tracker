@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.22)
 set(IDF_TARGET esp32s3)
-set(PROJECT_VER "1.0.0-dev")
+set(LUNA_BUILD "1" CACHE STRING "Monotonic Luna Link image revision")
+set(LUNA_OTA_PUBLIC_KEY "" CACHE FILEPATH "Owner's uncompressed P-256 public key; empty disables Wi-Fi updates")
+if(NOT LUNA_BUILD MATCHES "^[1-9][0-9]*$" OR LUNA_BUILD GREATER 2147483647)
+    message(FATAL_ERROR "LUNA_BUILD must be a positive decimal integer up to 2147483647")
+endif()
+set(PROJECT_VER "ll1-${LUNA_BUILD}")
 set(SDKCONFIG "${CMAKE_BINARY_DIR}/sdkconfig")
 
 # Use the upstream ESP-IDF component with its native EspHal, not Arduino.

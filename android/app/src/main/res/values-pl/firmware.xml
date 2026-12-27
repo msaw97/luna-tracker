@@ -1,0 +1,30 @@
+<resources>
+    <string name="ota_title">Luna Link · oprogramowanie radia (OTA)</string>
+    <string name="ota_intro">Wybierz podpisany plik .luna z telefonu, aby zaktualizować radio, a nie aplikację na Androida. Telefon sprawdza format i sumę kontrolną pliku. Podpis weryfikuje tylko radio, używając klucza wybranego przy kompilacji pierwszej wersji oprogramowania.</string>
+    <string name="ota_choose">Wybierz lokalny plik .luna</string>
+    <string name="ota_selected">Wybrane oprogramowanie: wersja %1$d</string>
+    <string name="ota_target">Które radio chcesz sprawdzić lub zaktualizować?</string>
+    <string name="ota_transmitter">Nadajnik (T)</string>
+    <string name="ota_receiver">Odbiornik (R)</string>
+    <string name="ota_safety">Na czas aktualizacji śledzenie zostanie wstrzymane. Zdejmij urządzenie ze zwierzęcia. Podłącz anteny LoRa i Wi-Fi. Zapewnij stabilne zasilanie do końca restartu.</string>
+    <string name="ota_activate">Włącz OTA tylko na jednym urządzeniu. Gdy jest wybudzone i w stanie ARMED, przytrzymaj BOOT przez około 4 sekundy i puść. Masz 3 minuty na połączenie z Wi-Fi i przesłanie pliku.</string>
+    <string name="ota_join">W ustawieniach telefonu połącz się z własną siecią Luna-Link-%1$s, używając hasła WPA2 ustawionego w Setup Station. Pozostań w sieci bez Internetu i wróć tutaj.</string>
+    <string name="ota_settings">Otwórz ustawienia Wi-Fi</string>
+    <string name="ota_check">Sprawdź wersję (tylko odczyt)</string>
+    <string name="ota_review">Przejrzyj aktualizację radia</string>
+    <string name="ota_confirm">%1$s · Czy przesłać wersję %2$d?</string>
+    <string name="ota_send">Prześlij oprogramowanie</string>
+    <string name="ota_reading">Sprawdzam plik…</string>
+    <string name="ota_checking">Odczytuję numer wersji…</string>
+    <string name="ota_uploading">Aktualizuję radio… Utrzymaj połączenie Wi-Fi i nie odłączaj zasilania.</string>
+    <string name="ota_no_picker">Systemowy wybór plików jest niedostępny.</string>
+    <string name="ota_bad_file">Nie udało się odczytać lub zweryfikować pakietu. Wybierz kompletny plik .luna dla Luna Link zapisany na tym telefonie.</string>
+    <string name="ota_no_settings">Otwórz Wi-Fi ręcznie w ustawieniach telefonu.</string>
+    <string name="ota_no_wifi">Brak bezpośredniego połączenia Wi-Fi z radiem. Połącz się z siecią wybranego radia w ustawieniach telefonu.</string>
+    <string name="ota_wrong_role">Radio zgłosiło inną rolę. Nic nie wysłano. Sprawdź wybrane urządzenie i sieć Wi-Fi.</string>
+    <string name="ota_not_newer">Radio zgłosiło wersję %1$d. Nic nie wysłano. Wybierz nowszą wersję.</string>
+    <string name="ota_check_failed">Nie udało się odczytać wersji. Sprawdź punkt dostępu i połączenie Wi-Fi.</string>
+    <string name="ota_current">Ostatni odczyt: radio zgłosiło wersję %1$d.</string>
+    <string name="ota_trial">Radio wybrało wersję %1$d do próbnego uruchomienia. Start nie został potwierdzony. Po restarcie ponownie włącz punkt dostępu, połącz się z Wi-Fi i sprawdź wersję.</string>
+    <string name="ota_unknown">Wynik aktualizacji jest nieznany. Nie odłączaj zasilania. Gdy radio będzie gotowe, ponownie włącz punkt dostępu, połącz się z Wi-Fi i sprawdź wersję przed kolejną próbą.</string>
+</resources>

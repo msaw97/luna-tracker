@@ -54,6 +54,7 @@ def parser():
         'watch': 'observe live receiver reports without coordinates or RF requests',
         'profiles': 'list Luna Link report intervals offline',
         'profile': 'request a profile over RF via an armed receiver (interactive)',
+        'ota-password': 'set or rotate the WPA2 SoftAP password on one armed board over USB (Konsole only)',
         **PAIR_COMMANDS,
     }
     for name, description in descriptions.items():
@@ -95,6 +96,8 @@ def parser():
             sub.add_argument('role', choices=(*PORTS, 'both', 'android', 'emulator'), nargs='?', default='both',
                              help='default: both radios; android and emulator do not open serial ports')
             sub.add_argument('--offline', action='store_true', help='check dependencies and assets only; no USB')
+        if name == 'ota-password':
+            sub.add_argument('role', choices=PORTS)
         if name == 'watch':
             sub.add_argument('role', choices=('receiver',))
             sub.add_argument('--seconds', default=300, type=int, help='observation window, 1–86400 (default: 300)')
@@ -577,7 +580,7 @@ def execute(args):
         return 0
     if command == 'watch':
         require(1 <= args.seconds <= 86400, 'Use --seconds between 1 and 86400.')
-    if command in ('stage', 'arm', 'profile'):
+    if command in ('stage', 'arm', 'profile', 'ota-password'):
         pair.require_console()
     rows = ports(args)
     if command in ('ports', 'status'):
@@ -607,13 +610,21 @@ def execute(args):
         opened = {role: stack.enter_context(probe.connect(row['port'])) for role, row in rows.items()}
         if command in ('watch', 'profile'):
             return receiver_session(args, opened['receiver'])
-        pair.commission(command, opened)
+        if command == 'ota-password':
+            pair.ota_password(opened[args.role], args.role)
+        else:
+            pair.commission(command, opened)
     return 0
 
 
 def main(argv=None):
     logging.disable(logging.CRITICAL)
     cli = parser()
+    if argv is None:
+        argv = sys.argv[1:]
+    # argparse normally repeats invalid arguments, including a mistakenly supplied password.
+    if argv and argv[0] == 'ota-password' and (len(argv) != 2 or argv[1] not in (*PORTS, '-h', '--help')):
+        cli.error('Use luna ota-password tracker|receiver. Never pass a password on the command line.')
     args = cli.parse_args(argv)
     if not args.command:
         cli.print_help()

@@ -1,12 +1,14 @@
 # Luna Link bench and field checks
 
-**Not yet tested on hardware or released.** This is a checklist, not a test record. A USB handshake, a radio report and a fresh GNSS measurement are three different results. Record each separately.
+**Not yet tested on hardware or released.** This is a checklist, not a test record. The current NVS settings and OTA paths still need bench and field validation. A USB handshake, a radio report and a fresh GNSS measurement are three different results. Record each separately.
 
 ## A/B bench checks
 
-Use a dedicated test pair, a recovery plan, antennas and stable power. These checks require separate authorization and an update tool or test harness. The [firmware layout](luna-link.md#ab-firmware-layout) alone does not deliver updates.
+Use a dedicated test pair, a recovery plan, antennas and stable power. These checks require separate authorization. Use the [A/B layout](luna-link.md#ab-firmware-layout), [signed updates](ota.md) with a test identity and this branch's Android APK.
 
 - [ ] Verify first boot from A with blank OTA metadata and no dependency on a second image. Check that unarmed boards stay silent.
+- [ ] Confirm Wi-Fi stays off with no password, on short presses and on ordinary boots. Check BOOT activation on each armed board, WPA2, role and read-only version display. Verify expiry after 180 seconds, restart and return to tracking.
+- [ ] Test wrong role, same or older version, damaged file and a different signing key. Confirm the running build stays unchanged and there is no automatic retry. Check that no upload uses mobile data or a VPN.
 - [ ] Exercise A → B and B → A using compatible test images. Check confirmation after startup and persistence across reset and deep-sleep wake. Verify pairing, settings and increasing counters without exporting secrets or positions.
 - [ ] With a known-good previous slot, test a failed startup and a reset before confirmation. Confirm the previous slot boots and no unconfirmed image transmits. Test interrupted writing to the inactive slot separately.
 - [ ] Check that an incompatible layout or unusable state stops normal operation without reinitializing the pair.

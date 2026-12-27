@@ -18,7 +18,7 @@
 - **Map → Settings** (Polish: **Ustawienia**) replaces Modes. Check the GPS, LoRa interval and SF sliders offline, including 0.2 s previews, airtime and alignment warnings. **Adjust LoRa packets** edits only the draft. Incoming reports should update the comparison without overwriting edits.
 - Require `CFG1`, a report and a valid change before **Apply**. Check cancellation, reconnect during confirmation and double taps. Only explicit confirmation should send one `CONFIG`. Test missing, late and mismatched acknowledgements; reports alone never confirm a request.
 - **Find** uses the phone’s foreground location and heading. Check that the app shows a bearing instead of turn guidance when heading is unreliable, and no distance or arrow without both positions.
-- **Equipment** includes the Android app updater. Firmware installation still needs USB. Provisioning stays on the Setup Station, which can also restore the three presets. There is no sample feed or saved walk history.
+- **Equipment** separates the Android app updater from [signed radio firmware updates](ota.md) over local Wi-Fi. Initial installation still needs USB. Provisioning stays on the Setup Station, which can also restore the three presets. There is no sample feed or saved walk history.
 
 ### Loss of contact
 

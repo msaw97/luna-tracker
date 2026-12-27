@@ -58,10 +58,11 @@ struct Fake : Board {
     std::vector<std::string> lines;
     std::vector<Frame> packets;
     bool started{}, listening{}, fail_write{}, fail_tx{};
-    int saves{};
+    int saves{}, credentials{};
     unsigned sf{};
     bool awake{true}, fail_tune{}, fail_settings{};
     std::vector<unsigned> sent_sf;
+    bool save_wifi_password(std::string_view) override { ++credentials; return !fail_write; }
     uint64_t now() override { return time; }
     bool stage(Role, const Key& k) override { return !fail_write && k == key(); }
     bool persist(Field f, uint64_t) override {
@@ -115,8 +116,30 @@ void provision() {
     CHECK(board.lines.back() == "LL1 INFO 0123456789abcdef R STAGED 75de808a0aacf75b83f1158ec2a4d3c2d60bd190f438a9a580d2bb27c32005d7");
     input(n, std::string("LL1 STAGE 0123456789abcdef T ") + key_hex);
     CHECK(board.lines.back() == "LL1 ERROR" && state.role == Role::Receiver);
+    const std::string setup = "LL1 INFO 0123456789abcdef";
+    const std::string wifi = "LL1 WIFI 0123456789abcdef ";
+    const auto sample = std::string(15, 'a') + "B";
+    input(n, wifi + sample); // STAGED: no password or radio changes
+    CHECK(!board.credentials && !board.started);
     input(n, "LL1 ARM 0123456789abcdef");
     CHECK(board.lines.back() == "LL1 ARMED 0123456789abcdef" && board.started);
+    input(n, wifi + sample); // ARM consumed the setup nonce
+    CHECK(!board.credentials);
+    for (const auto& bad : {sample.substr(1), std::string(16, 'a'), sample + " ", sample + "!", std::string(48, 'x') + sample}) {
+        input(n, setup);
+        input(n, wifi + bad);
+        CHECK(!board.credentials && board.lines.back() == "LL1 ERROR");
+    }
+    input(n, setup);
+    input(n, wifi + sample);
+    CHECK(board.lines.back() == "LL1 SAVED 0123456789abcdef" && board.credentials == 1);
+    input(n, wifi + sample);
+    CHECK(board.credentials == 1 && board.lines.back() == "LL1 ERROR");
+    input(n, setup);
+    board.fail_write = true;
+    input(n, wifi + sample);
+    CHECK(board.credentials == 2 && board.lines.back() == "LL1 ERROR");
+    board.fail_write = false;
     input(n, "LL1 HELLO 0123456789abcdef");
     CHECK(board.lines[board.lines.size()-2] == "LL1 READY 0123456789abcdef");
     CHECK(board.lines.back() == "LL1 CAPS 0123456789abcdef CFG1");

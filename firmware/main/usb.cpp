@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "maintenance.hpp"
 #include <mbedtls/platform_util.h>
 #include <algorithm>
 #include <charconv>
@@ -113,7 +114,15 @@ bool Node::command(std::string_view line) {
             if (!begin()) return false;
         }
         output("LL1 ARMED %s", setup_);
+        setup_[0] = 0;
         return true;
+    }
+    if (verb == "WIFI" && nonce == setup_ && state_.armed) {
+        const bool ok = args.starts_with(' ') && valid_password(args.substr(1)) &&
+                        board_.save_wifi_password(args.substr(1));
+        if (ok) output("LL1 SAVED %s", setup_);
+        setup_[0] = 0;
+        return ok;
     }
     if (!state_.armed || state_.role != Role::Receiver) return false;
     if (verb == "HELLO" && args.empty()) {

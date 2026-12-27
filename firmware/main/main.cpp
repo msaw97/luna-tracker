@@ -1,5 +1,9 @@
 #include "node.hpp"
 #include "ota.hpp"
+#include "maintenance.hpp"
+#ifdef LUNA_HAS_OTA
+#include "wireless.hpp"
+#endif
 #include <RadioLib.h>
 #include <driver/gpio.h>
 #include <driver/uart.h>
@@ -28,6 +32,24 @@ class Xiao final : public Board {
     SX1262 radio_{&module_};
     bool listening_{};
     bool tracker_{};
+#ifdef LUNA_HAS_OTA
+    MaintenanceButton button_;
+    Role role_{};
+    bool button_ready_{};
+
+    bool maintenance() {
+        char password[64]{};
+        size_t size = sizeof(password);
+        const bool configured = nvs_get_str(nvs_, "wifi", password, &size) == ESP_OK && valid_password(password);
+        // No concurrent client, LoRa or Eco sleep while this task owns the AP.
+        if (configured && (!listening_ || listen(false))) {
+            usb("LL1 BOOT"); // invalidate the phone's USB session
+            wireless_update(role_, password);
+        }
+        mbedtls_platform_zeroize(password, sizeof(password));
+        return !configured; // If radio shutdown failed, stop instead of silently losing reception.
+    }
+#endif
 
     bool read(Field field, uint64_t& value) {
         return nvs_get_u64(nvs_, fields[static_cast<unsigned>(field)], &value) == ESP_OK;
@@ -98,6 +120,22 @@ public:
         return ok;
     }
 
+    bool save_wifi_password(std::string_view password) override {
+#ifdef LUNA_HAS_OTA
+        if (!button_ready_ || !valid_password(password)) return false;
+        char text[64]{};
+        password.copy(text, password.size());
+        bool ok = nvs_set_str(nvs_, "wifi", text) == ESP_OK && nvs_commit(nvs_) == ESP_OK;
+        mbedtls_platform_zeroize(text, sizeof(text));
+        size_t size = sizeof(text);
+        ok = ok && nvs_get_str(nvs_, "wifi", text, &size) == ESP_OK && password == text;
+        mbedtls_platform_zeroize(text, sizeof(text));
+        return ok;
+#else
+        return false;
+#endif
+    }
+
     bool gps_power(bool awake) override {
         return tracker_ && gpio_set_level(gnss_enable, awake) == ESP_OK &&
                (!awake || uart_flush_input(gnss_port) == ESP_OK);
@@ -113,6 +151,12 @@ public:
     }
 
     bool start(Role role, unsigned sf) override {
+#ifdef LUNA_HAS_OTA
+        role_ = role;
+        button_ready_ = gpio_set_direction(GPIO_NUM_0, GPIO_MODE_INPUT) == ESP_OK &&
+                        gpio_set_pull_mode(GPIO_NUM_0, GPIO_PULLUP_ONLY) == ESP_OK;
+        if (!button_ready_) return false;
+#endif
         tracker_ = role == Role::Tracker;
         if (tracker_ && !gps_init()) return false;
         // RadioLib 8 uses integer Hz (not MHz/kHz as in earlier releases).
@@ -156,6 +200,9 @@ public:
         for (int i = 0; i < n; ++i) node.input(buf[i]);
         mbedtls_platform_zeroize(buf, sizeof(buf));
         if (node.fault()) return false;
+#ifdef LUNA_HAS_OTA
+        if (button_ready_ && button_.sample(gpio_get_level(GPIO_NUM_0) == 0, now()) && !maintenance()) return false;
+#endif
         if (tracker_) {
             n = uart_read_bytes(gnss_port, buf, sizeof(buf), 0);
             for (int i = 0; i < n; ++i) gps.feed(buf[i], now());
@@ -169,6 +216,9 @@ public:
             if (listening_ && !listen(true)) return false;
         }
         node.tick(gps);
+#ifdef LUNA_HAS_OTA
+        if (button_.held()) return !node.fault();
+#endif
         const auto sleep_ms = node.eco_sleep_ms();
         if (sleep_ms && !usb_serial_jtag_is_connected()) {
             if (gpio_set_level(gnss_enable, 0) != ESP_OK || gpio_hold_en(gnss_enable) != ESP_OK ||

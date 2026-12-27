@@ -18,7 +18,7 @@ Both ends use a Seeed XIAO ESP32S3 with a Wio-SX1262 and **the same firmware ima
 
 With antennas attached, install the [firmware](luna-link.md) on both boards. Use the [Setup Station](pairing.md) over two separate USB connections to provision two fresh boards with their roles and a new shared key. Verify the staged pair before arming it. Arming enables radio operation; a successful USB check alone does not establish radio contact.
 
-The station can query settings and select [three presets](pairing.md#setup-station-profiles). Only Android offers custom changes.
+The station can query settings and select [three presets](pairing.md#setup-station-profiles). Only Android offers custom changes. Separately, the phone can send a signed [firmware update](ota.md) to one radio over its temporary Wi-Fi access point. Tracking on that radio is suspended during the update.
 
 ## Tracker settings
 
@@ -49,4 +49,4 @@ A USB disconnect takes precedence over radio silence, and radio silence over a s
 
 ## Offline use
 
-Tracking needs no Setup Station, SIM, internet service or account. The app shows live session data, not sample points or saved walks. MapLibre renders [local PMTiles](offline-maps.md); without a pack, positions still appear on a blank background. Only explicit map downloads and [APK updates](installation.md#in-app-updates) use the network.
+Tracking needs no Setup Station, SIM, internet service or account. The app shows live session data, not sample points or saved walks. MapLibre renders [local PMTiles](offline-maps.md); without a pack, positions still appear on a blank background. Only explicit map downloads and [APK updates](installation.md#in-app-updates) need internet. Radio firmware updates use local Wi-Fi.

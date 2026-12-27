@@ -70,7 +70,7 @@ Review and include the printed `hardware.luna` settings. Add `luna` to your user
 
 `luna devices` lists candidates. `luna ports` checks `/dev/luna-tracker` and `/dev/luna-receiver` and their permissions without opening either port. Explicit port overrides on `ports` and `status` are for diagnostics only. If discovery fails, check data cables, CDC ACM and udev `ID_PATH`. For access errors, check group membership and socket assignments rather than opening all serial devices to everyone.
 
-Build the [Luna Link firmware](luna-link.md) once for both boards. With that image running on each board, `luna status` queries them over USB. Follow the [Setup Station guide](pairing.md) in an interactive Konsole terminal to inspect, provision and arm a **fresh pair**. Check [radio limits](radio-evidence.md) before arming. USB success is not a radio test.
+Build the [Luna Link firmware](luna-link.md) once for both boards. For later Wi-Fi updates, [set up the owner key](ota.md#initial-setup) before building the first image. With that image running on each board, `luna status` queries them over USB. Follow the [Setup Station guide](pairing.md) in an interactive Konsole terminal to inspect, provision and arm a **fresh pair**. Check [radio limits](radio-evidence.md) before arming. USB success is not a radio test.
 
 ## Android tools
 
@@ -93,7 +93,7 @@ Run `luna apk` to build and check the debug APK’s signature, package and launc
 
 Optionally [generate Pomorskie](offline-maps.md) **before** building. Local builds include `android/build/bundled/maps/pomorskie.pmtiles` if present (about 88 MB). CI omits it.
 
-On **Map → Import map**, choose **Download** for a BBBike pack, **Use** for a saved or bundled map, or **From file** for an extracted Shortbread `.pmtiles` archive. Maps stay in app-private storage. Tracking works without a map. Only explicit pack downloads and [app updates](#in-app-updates) use the network, not tracking or tile rendering.
+On **Map → Import map**, choose **Download** for a BBBike pack, **Use** for a saved or bundled map, or **From file** for an extracted Shortbread `.pmtiles` archive. Maps stay in app-private storage. Tracking works without a map. Only explicit pack downloads and [app updates](#in-app-updates) need internet. Neither tracking nor tile rendering needs a network.
 
 ### Install on a phone over USB
 
@@ -109,7 +109,7 @@ Turn off debugging when finished and disconnect the computer before attaching th
 2. Grant Android USB access to your Receiver. Notifications are optional. The foreground service opens CDC ACM (`303a:1001`) and sends `LL1 HELLO` with a fresh nonce. Only a provisioned, armed Receiver replies `LL1 READY` with that nonce. Check the running firmware, role, cable and permissions if the handshake fails.
 3. Check **Connection** for radio reports and fix age. `READY` alone is not contact. After a cable detach the app can reconnect automatically. After deliberate disconnect, denial or failed startup, fix the cause and select **Connection → Connect via USB**.
 
-The phone reads [Luna Link reports](architecture.md#contact-and-fix-age) over USB. It cannot install firmware or provision a pair. After updating both boards, use [Map → Settings](architecture.md#tracker-settings) to review and confirm custom changes. The [Setup Station](pairing.md#setup-station-profiles) retains the three presets. **Find** can use precise foreground phone location and heading; neither is needed for reception. Check [screen lock and recovery](field-test.md) on the intended phone.
+The phone reads [Luna Link reports](architecture.md#contact-and-fix-age) over USB. It cannot install the first firmware or provision a pair. For subsequent updates, see [Equipment → radio firmware (OTA)](ota.md). After updating both boards, use [Map → Settings](architecture.md#tracker-settings) to review and confirm custom changes. The [Setup Station](pairing.md#setup-station-profiles) retains the three presets. **Find** can use precise foreground phone location and heading; neither is needed for reception. Check [screen lock and recovery](field-test.md) on the intended phone.
 
 ## Android emulator
 

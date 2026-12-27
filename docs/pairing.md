@@ -56,6 +56,14 @@ Each pair check uses the same fresh, nonzero challenge on both ports. The statio
 - Before any write, a missing or unexpected reply can mean ROM mode, incompatible firmware, a busy port, bad power or a wrong socket. Stop and check the setup. Do not use USB IDs alone to approve a change.
 - **After partial, failed or uncertain provisioning, stop.** Do not retry one board, restore an old snapshot, mix pairs or attempt a rekey. Treat either board as potentially armed. Both boards require an explicit external full clean provisioning procedure before starting again from two `NEW` boards with a fresh key. The CLI has no recovery write or override.
 
+## OTA password (optional)
+
+For [OTA updates](ota.md), connect **one ARMED board** to its labeled USB socket. In Konsole run `luna ota-password tracker` or `luna ota-password receiver` once for setup, or again to rotate. After the station checks the role and state, type exactly `OTA`, then enter the password twice at the hidden prompts. Never supply it as an argument, environment variable or file.
+
+Use a **unique random WPA2 SoftAP password per board**, different from the radio pairing key and all other keys. Use 16–63 ASCII letters or digits, not all the same. The password travels over plaintext USB and is **not encrypted on the board**. The station sends no pairing key. Expect `SAVED`; otherwise stop. There is no automatic retry.
+
+The password survives A/B firmware updates. This command does **not** start Wi-Fi. To start the access point, follow the [antenna and power precautions](ota.md#update-from-the-phone), hold the physical **BOOT** button for 3–10 seconds while the board is awake, then release it.
+
 ## Live observation
 
 After successful verification, connect only the armed Receiver to the station. The Transmitter needs power and must remain operational. Leave both antennas attached.

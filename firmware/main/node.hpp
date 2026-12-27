@@ -17,6 +17,7 @@ enum class Field { Armed, Profile, Reserved, Received, Settings };
 struct Board {
     virtual uint64_t now() = 0;
     virtual bool stage(Role role, const Key& key) = 0;
+    virtual bool save_wifi_password(std::string_view password) = 0;
     virtual bool persist(Field field, uint64_t value) = 0;
     virtual bool start(Role role, unsigned sf) = 0;
     virtual bool tune(unsigned sf) = 0; // leave in standby

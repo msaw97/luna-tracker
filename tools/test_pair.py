@@ -1,11 +1,13 @@
 """Exercise the station against in-memory LL1 peers. No real ports, keys or RF."""
 
+import getpass
 import hashlib
 import hmac
 import json
 import re
 import secrets
 import unittest
+import warnings
 from contextlib import contextmanager
 from unittest.mock import patch
 
@@ -26,6 +28,8 @@ class Board:
         self.stream = ''
         self.boot_before = set()
         self.result = 'QUEUED @\nAPPLIED @ 10\n'
+        self.wifi_reply = 'SAVED @\n'
+        self.password = None
         self.fail = None
 
     def read(self, size):
@@ -72,6 +76,9 @@ class Board:
         if verb == 'ARM' and nonce == self.setup and not args and self.key:
             self.state = 'ARMED'
             return 'ARMED @\n'
+        if verb == 'WIFI' and nonce == self.setup and self.state == 'ARMED' and len(args) == 1:
+            self.password = args[0]
+            return self.wifi_reply
         if self.role == 'R' and self.state == 'ARMED':
             if verb == 'HELLO' and not args:
                 self.session = nonce
@@ -90,7 +97,7 @@ class PairTests(unittest.TestCase):
         self.rx = Board(self, 'R')
         self.closed = []
         self.enterContext(patch('probe.time.monotonic', side_effect=lambda: self.elapsed))
-        self.enterContext(patch('station.port_state', side_effect=lambda path: ('ready', path)))
+        self.port_state = self.enterContext(patch('station.port_state', side_effect=lambda path: ('ready', path)))
         self.enterContext(patch('probe.connect', self.connect))
         self.enterContext(patch('pair.require_console'))
         self.prompt = self.enterContext(patch('builtins.input', return_value=''))
@@ -219,6 +226,89 @@ class PairTests(unittest.TestCase):
         self.assertEqual(data['tracker']['role'], 'T')
         self.assertEqual(data['receiver']['state'], 'missing')
         self.assertEqual(self.calls, [('T', 'INFO')])
+
+    def test_ota_setup_and_rotation_use_one_alias_and_the_fresh_info_nonce(self):
+        self.paired()
+        for role, board, password in (('tracker', self.tx, 'aB09' * 4), ('receiver', self.rx, 'b01' * 21),
+                                      ('tracker', self.tx, 'cD21' * 5)):
+            self.private.add(password)
+            self.port_state.reset_mock()
+            self.closed.clear()
+            previous = board.setup
+            with patch('pair.getpass.getpass', return_value=password) as hidden:
+                out = self.cli('ota-password', role, answer='OTA')
+            self.assertEqual(hidden.call_count, 2)
+            self.port_state.assert_called_once_with(station.PORTS[role])
+            self.assertEqual(self.calls, [(board.socket, 'INFO'), (board.socket, 'WIFI')])
+            self.assertEqual(self.closed, [board.socket])
+            self.assertTrue(board.setup != previous and board.password == password)
+            self.assertIn('SAVED', out)
+            self.assertIn('not encrypted', out)
+
+    def test_ota_checks_port_identity_and_state_before_asking_for_consent(self):
+        with patch('pair.getpass.getpass') as hidden:
+            with patch('station.port_state', return_value=('missing', None)):
+                self.cli('ota-password', 'receiver', expected=2)
+                self.assertEqual(self.closed, [])
+            self.cli('ota-password', 'receiver', expected=2)  # NEW
+            self.paired('STAGED')
+            self.cli('ota-password', 'receiver', expected=2)
+            self.paired()
+            self.rx.role = 'T'
+            self.cli('ota-password', 'receiver', expected=2)
+            with patch.object(self.rx, 'reply', return_value='INFO stale R ARMED ' + 'a' * 64 + '\n'):
+                self.cli('ota-password', 'receiver', expected=2)
+            self.prompt.assert_not_called()
+            hidden.assert_not_called()
+
+    def test_ota_requires_exact_confirmation_and_two_matching_valid_entries(self):
+        self.paired()
+        sample = 'aB09' * 4
+        self.private.update((sample, sample.swapcase(), sample[:-1], 'x' * 16))
+        with patch('pair.getpass.getpass') as hidden:
+            for answer in ('', 'ota', 'OTA ', 'STAGE'):
+                self.cli('ota-password', 'tracker', answer=answer, expected=2)
+                self.assertEqual(self.calls, [('T', 'INFO')])
+            hidden.assert_not_called()
+            for bad in ('', sample[:-1], sample * 4, 'x' * 16, sample + ' ', sample + '_', sample + 'é', sample + '\n'):
+                hidden.side_effect = [bad, bad]
+                self.cli('ota-password', 'tracker', answer='OTA', expected=2)
+                self.assertEqual(self.calls, [('T', 'INFO')])
+            hidden.side_effect = [sample, sample.swapcase()]
+            self.cli('ota-password', 'tracker', answer='OTA', expected=2)
+            self.assertEqual(self.calls, [('T', 'INFO')])
+
+    def test_ota_no_stdin_or_echo_fallback_without_controlling_tty(self):
+        self.paired()
+        with patch('pair.sys.stdin') as stdin, patch('getpass.os.open', side_effect=OSError) as tty, \
+                patch('getpass._raw_input') as read, warnings.catch_warnings():
+            warnings.simplefilter('ignore', getpass.GetPassWarning)
+            self.cli('ota-password', 'receiver', answer='OTA', expected=2)
+            self.assertEqual(tty.call_args.args[0], '/dev/tty')
+            stdin.fileno.assert_not_called()
+            read.assert_not_called()
+            self.assertIs(station.sys.stdin, stdin)
+        self.assertEqual(self.calls, [('R', 'INFO')])
+
+    def test_ota_aborts_on_second_prompt_failure_without_leaking_input(self):
+        self.paired()
+        sample = 'aB09' * 4
+        self.private.add(sample)
+        for failure, code in ((getpass.GetPassWarning, 2), (EOFError, 2), (OSError, 2), (KeyboardInterrupt, 130)):
+            with patch('pair.getpass.getpass', side_effect=[sample, failure(sample)]):
+                self.cli('ota-password', 'receiver', answer='OTA', expected=code)
+                self.assertEqual(self.calls, [('R', 'INFO')])
+
+    def test_ota_requires_exact_saved_ack_and_never_retries_or_echoes_wire_data(self):
+        self.paired()
+        sample = 'aB09' * 4
+        self.private.add(sample)
+        with patch('pair.getpass.getpass', return_value=sample):
+            for bad in ('ERROR', '', 'BOOT\nSAVED @', 'SAVED stale', 'ARMED @', 'SAVED @ ' + sample, 'WIFI @ ' + sample):
+                self.rx.wifi_reply = bad
+                out = self.cli('ota-password', 'receiver', answer='OTA', expected=2)
+                self.assertNotIn('SAVED', out)
+                self.assertEqual(self.calls, [('R', 'INFO'), ('R', 'WIFI')])
 
     def test_rx_requires_identified_armed_receiver_and_explicit_consent(self):
         for state, role in (('STAGED', 'R'), ('ARMED', 'T')):

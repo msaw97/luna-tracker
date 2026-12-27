@@ -403,10 +403,20 @@ class StationTests(unittest.TestCase):
                     run_cli(*args)
             ports.assert_not_called()
 
+    def test_ota_rejects_overrides_and_does_not_repeat_invalid_arguments(self):
+        with patch('station.logging.disable'), patch('station.ports') as ports, redirect_stderr(io.StringIO()) as err:
+            for args in ((), ('both',), ('tracker', '--tracker', '/dev/ttyACM0'), ('receiver', '--json'),
+                         ('tracker', '--password', 'private'), ('tracker', 'private'), ('private',)):
+                with self.assertRaises(SystemExit):
+                    station.main(['ota-password', *args])
+            self.assertNotIn('private', err.getvalue())
+            ports.assert_not_called()
+
     def test_changes_require_konsole_and_interactive_streams_before_usb(self):
         with patch.dict(os.environ, KONSOLE_VERSION='', KONSOLE_DBUS_SERVICE=''), patch('station.ports') as ports:
             with patch('station.sys.stdin.isatty', return_value=False):
-                for args in (('stage',), ('arm',), ('profile', 'get'), ('profile', 'set', 'active')):
+                for args in (('stage',), ('arm',), ('profile', 'get'), ('profile', 'set', 'active'),
+                             ('ota-password', 'receiver')):
                     self.assertEqual(run_cli(*args)[0], 2)
             with patch('station.sys.stdin.isatty', return_value=True):
                 self.assertEqual(run_cli('stage')[0], 2)  # redirected output

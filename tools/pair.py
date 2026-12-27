@@ -1,9 +1,13 @@
-"""Supervised Luna Link provisioning. Both ports stay open throughout each phase."""
+"""Supervised Luna Link provisioning. Selected ports stay open throughout each phase."""
 
+import getpass
 import hmac
 import os
+import re
 import secrets
 import sys
+import termios
+import warnings
 
 import probe
 from probe import require
@@ -26,6 +30,41 @@ def confirm(word, description):
     except EOFError:
         answer = ''
     require(answer == word, 'Cancelled. No changes requested.')
+
+
+def prompt_ota_password():
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', getpass.GetPassWarning)
+        # Unix getpass opens /dev/tty itself. Disable its separate stdin fallback
+        # as well as the warning-and-echo fallback, even if stdin is a terminal.
+        stdin = sys.stdin
+        try:
+            sys.stdin = None
+            password = getpass.getpass('New WPA2 password: ')
+            repeat = getpass.getpass('Repeat WPA2 password: ')
+        except (getpass.GetPassWarning, EOFError, OSError, termios.error, UnicodeError):
+            raise probe.Refuse('Hidden password input unavailable or interrupted. No change requested.') from None
+        finally:
+            sys.stdin = stdin
+    require(re.fullmatch('[A-Za-z0-9]{16,63}', password) and len(set(password)) > 1,
+            'Use 16–63 ASCII letters or digits, not all the same.')
+    require(repeat.isascii() and hmac.compare_digest(password, repeat), 'Passwords do not match.')
+    return password
+
+
+def ota_password(port, role):
+    challenge = probe.nonce()
+    board = probe.info(port, challenge)
+    require(board.role == probe.ROLES[role] and board.state == 'ARMED',
+            f'Expected an ARMED {role}. Check the physical socket.')
+    confirm('OTA', f'Set or replace the WPA2 SoftAP password on the {role} over plaintext USB. '
+            'Storage on the board is not encrypted.\n'
+            'Use a unique random password per board, never the radio pairing key or any other key.\n'
+            'Use 16–63 ASCII letters or digits, not all the same.')
+    reply = probe.request(port, 'WIFI', challenge, prompt_ota_password())
+    require(reply == ('SAVED',), probe.BAD_REPLY)
+    print(f'{role}: WPA2 password SAVED. Wi-Fi was not started. '
+          'To start the access point, hold BOOT for 3–10 seconds while awake, then release.')
 
 
 def check_pair(ports, challenge, key=None):

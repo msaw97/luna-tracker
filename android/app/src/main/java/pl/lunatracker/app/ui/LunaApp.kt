@@ -22,6 +22,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import pl.lunatracker.app.R
+import pl.lunatracker.app.firmware.FirmwareCard
+import pl.lunatracker.app.firmware.FirmwareController
 import pl.lunatracker.app.updates.UpdateController
 import pl.lunatracker.app.updates.UpdatesCard
 import pl.lunatracker.app.maps.OfflineMap
@@ -108,6 +110,8 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                             if (link.receiverReady) ReceptionDetails(link.radio)
                             val updates = remember(activity) { ViewModelProvider(activity)[UpdateController::class.java] }
                             UpdatesCard(updates)
+                            val firmware = remember(activity) { ViewModelProvider(activity)[FirmwareController::class.java] }
+                            FirmwareCard(firmware)
                         }
                     }
                 }

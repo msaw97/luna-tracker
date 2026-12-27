@@ -2,7 +2,7 @@
 
 Offline GPS for Luna's harness. The **Transmitter** sends independent, authenticated LoRa reports to the **Receiver**. An Android phone powers the Receiver over USB-C and plots fresh measurements on local maps. No internet, SIM, account, gateway or third-party app is needed for tracking.
 
-**Experimental branch, not field-validated.** Build this branch's Android APK and the same Luna Link image for both XIAO ESP32S3 boards. The previously released APK and existing radio installations are not compatible. Do not use the public Latest QR to test this branch. The [A/B layout](docs/luna-link.md#ab-firmware-layout) supports a trial boot and rollback, not wireless delivery. There is no in-app radio flasher or automatic firmware migration.
+**Experimental branch, not field-validated.** Build this branch's Android APK and the same Luna Link image for both XIAO ESP32S3 boards. The previously released APK and existing radio installations are not compatible. Do not use the public Latest QR to test this branch. The first installation requires USB and a compatible [A/B layout](docs/luna-link.md#ab-firmware-layout). Choose an owner key **before** building if you want to send later [signed updates from Android over local Wi-Fi](docs/ota.md). A fresh default build has Wi-Fi updates disabled.
 
 ## Quick start without devices
 
@@ -35,6 +35,7 @@ Use `nix flake check` for the Setup Station and USB rules. For Android, run `lun
 | Build ESP32-S3 firmware and review the binary radio and USB protocols | [Luna Link](docs/luna-link.md) |
 | Prepare Linux, NixOS USB rules, Android tools, the emulator or APK release workflow | [Installation](docs/installation.md) |
 | Assign roles, verify a pair, arm it and select one of three presets from the computer | [Setup Station](docs/pairing.md) |
+| Prepare the owner key, sign a `.luna` file and update one radio at a time | [Wi-Fi OTA](docs/ota.md) |
 | Check transmission limits and power assumptions | [Radio timing](docs/radio-evidence.md) |
 | Verify the real equipment before using it on a walk | [Field tests](docs/field-test.md) |
 | Work on the app or prepare PMTiles | [Android](docs/plan.md) · [Offline maps](docs/offline-maps.md) |
