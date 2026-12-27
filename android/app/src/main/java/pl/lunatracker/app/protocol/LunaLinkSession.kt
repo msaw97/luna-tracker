@@ -15,11 +15,13 @@ data class Fix(
 
 enum class ChangeState { IDLE, PENDING, APPLIED, UNKNOWN }
 
+internal const val MAX_RECENT_FIXES = 10
+
 data class Snapshot(
     val readyAtMs: Long? = null,
     val reportSeconds: Int? = null,
     val contactMs: Long? = null,
-    val fix: Fix? = null,
+    val recentFixes: List<Fix> = emptyList(), // Oldest first, scoped to this USB session.
     val rssi: Int? = null,
     val snr: Float? = null,
     val packets: Int = 0,
@@ -31,6 +33,7 @@ data class Snapshot(
     val change: ChangeState = ChangeState.IDLE,
     val requested: LinkSettings? = null,
 ) {
+    val fix: Fix? = recentFixes.lastOrNull()
     val ready: Boolean get() = readyAtMs != null && !rebooted
 
     internal fun canRequest(value: LinkSettings): Boolean =
@@ -177,7 +180,7 @@ internal class LunaLinkSession {
             rssi = rssi,
             snr = snr10 / 10f,
             packets = state.packets + 1,
-            fix = fix ?: state.fix,
+            recentFixes = if (fix == null) state.recentFixes else (state.recentFixes + fix).takeLast(MAX_RECENT_FIXES),
             measurements = if (fix == null) state.measurements else state.measurements + 1,
             fixGapMs = if (fix == null) state.fixGapMs else state.fix?.let { elapsedMs - it.receivedMs },
         )

@@ -1,5 +1,16 @@
 <resources>
     <string name="settings">Settings</string>
+    <string name="settings_tracker">Tracker</string>
+    <string name="settings_tracker_title">GPS and LoRa</string>
+    <string name="settings_app">App</string>
+    <string name="settings_app_title">App settings</string>
+    <string name="settings_app_hint">Changes are saved automatically on this phone.</string>
+    <string name="settings_trail">Luna’s trail on the map</string>
+    <string name="settings_trail_dots">Dots</string>
+    <string name="settings_trail_path">Path</string>
+    <string name="settings_trail_count">Number of positions</string>
+    <string name="settings_trail_hint">The count includes Luna’s latest position. Older dots fade with each new fix.</string>
+    <string name="settings_path_hint">The line connects consecutive GPS fixes. Older segments fade. Luna may have taken a different route between fixes.</string>
     <string name="settings_defaults">Defaults</string>
     <string name="settings_preview">Preview with the sliders. To send changes, choose Apply and confirm.</string>
     <string name="settings_gps">GPS location</string>

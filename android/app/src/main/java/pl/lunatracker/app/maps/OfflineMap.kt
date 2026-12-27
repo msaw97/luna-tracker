@@ -46,6 +46,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pl.lunatracker.app.R
+import pl.lunatracker.app.protocol.Fix
 
 private object OpenLocalDocument : ActivityResultContracts.OpenDocument() {
     override fun createIntent(context: Context, input: Array<String>): Intent =
@@ -56,10 +57,11 @@ private class Preview(val pack: MapPack) {
     val rendered = CompletableDeferred<Boolean>()
 }
 
-/** Both pairs are latitude, longitude. Increment recenter to resume following after a gesture. */
+/** Increment recenter to resume following after a gesture. */
 @Composable
-fun OfflineMap(
-    tracker: Pair<Double, Double>?,
+internal fun OfflineMap(
+    recentFixes: List<Fix>,
+    trail: TrailSettings,
     owner: Pair<Double, Double>?,
     stale: Boolean,
     recenter: Int,
@@ -78,7 +80,7 @@ fun OfflineMap(
     var transfer by remember { mutableStateOf<Transfer?>(null) }
     var operation by remember { mutableStateOf<Job?>(null) }
     var overview by remember { mutableIntStateOf(0) }
-    val fixes = Fixes(tracker?.takeIf { it.validPoint() }, owner?.takeIf { it.validPoint() }, stale)
+    val fixes = Fixes(recentFixes, trail, owner?.takeIf { it.validPoint() }, stale)
 
     LaunchedEffect(files) {
         try {

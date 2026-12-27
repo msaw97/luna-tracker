@@ -2,6 +2,12 @@
 
 The app reads a local **Shortbread vector PMTiles v3** archive using [MapLibre Native](https://maplibre.org/maplibre-native/android/examples/data/PMTiles/) (`org.maplibre.gl:android-sdk:12.3.1`). No tile service, location lookup, API key, browser or local HTTP server is needed. With no archive, supplied fixes still appear against a blank background. The center of a region is never a position marker.
 
+## Luna’s trail
+
+Open **Map → Settings → App** (**Mapa → Ustawienia → Aplikacja**) to hide the trail, switch between **Dots** and **Path**, or select 2–10 positions including the latest marker. The default is 10 positions shown as dots. Each new GPS fix fades the older dots or line segments and drops the oldest one once the limit is reached. Status packets and repeated timestamps do not advance the trail. The path joins successive fixes with straight lines, not a reconstruction of the route.
+
+These preferences take effect immediately, even offline, without sending a command to the tracker. Only the preferences are saved. The last ten accepted fixes are held in memory during the session; a new USB session starts empty. The phone marker and camera framing are independent of the trail.
+
 ## Choose a map on Android
 
 Open **Import mapy** (Import map) on the map screen. The catalog is part of the app, not an online search. **Polska** and **Ukraina** each have their own section. **Pozostałe** (Other) lists the remaining 43 [European country packages](https://data.bbbike.org/osm/region/europe/) alphabetically. These are BBBike extracts, not a guarantee of complete coverage or a statement about borders. Poland also has 16 voivodeships and smaller city extracts. For Ukraine choose the country (~916 MB) or just Kyiv (~15 MB). Country sizes vary; Poland is about 1.57 GB.

@@ -11,7 +11,7 @@ class NavigationTest {
     private val point = Fix(0.0, 0.001, 1000, 7000, ageAtReceiptMs = 6000)
     private val walker = Walker(0.0, 0.0, 8f, 0)
     private val waiting = Snapshot(readyAtMs = 1000)
-    private val link = LinkState("READY", waiting.copy(contactMs = 7000, fix = point, reportSeconds = 10))
+    private val link = LinkState("READY", waiting.copy(contactMs = 7000, recentFixes = listOf(point), reportSeconds = 10))
 
     @Test fun warnAtTwoAndThreeReportedIntervalsAndRecoverIndependently() {
         assertEquals(Reception.CURRENT, link.reception(20_999))
@@ -21,7 +21,8 @@ class NavigationTest {
         val resumed = link.copy(radio = link.radio.copy(contactMs = 38_000, reportSeconds = 1))
         assertEquals(Reception.STALE, resumed.reception(38_000))
         val newFix = Fix(0.0, 0.002, 38_000, 38_000)
-        assertEquals(Reception.CURRENT, resumed.copy(radio = resumed.radio.copy(fix = newFix)).reception(38_000))
+        val updated = resumed.radio.copy(recentFixes = listOf(point, newFix))
+        assertEquals(Reception.CURRENT, resumed.copy(radio = updated).reception(38_000))
         assertEquals(Reception.OFFLINE, link.copy(status = "DETACHED").reception(38_000))
     }
 

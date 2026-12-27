@@ -37,7 +37,7 @@ class LunaLinkSessionTest {
     @Test fun partialLinesAndMultipleEventsPerReadHaveTheSameMeaning() {
         val wire = status + ready + status + "LL1 P $nonce 1 2 $START -123456789 1790000000 -103 42\n"
         val expected = Snapshot(readyAtMs = 100, contactMs = 100, reportSeconds = 1, rssi = -103,
-            snr = 4.2f, packets = 2, measurements = 1, fix = Fix(-12.3456789, 179.0, START, 100),
+            snr = 4.2f, packets = 2, measurements = 1, recentFixes = listOf(Fix(-12.3456789, 179.0, START, 100)),
             settings = LinkSettings(radioSeconds = 1))
         wire.toByteArray().forEach { session.feed(byteArrayOf(it), 100, START) }
         assertEquals(expected, session.snapshot)
@@ -54,7 +54,7 @@ class LunaLinkSessionTest {
         session.feed("LL1 P $nonce 10 1 $stamp 481173000 115166667 -80 72\n".toByteArray(), 350, stamp + 150)
         session.feed("LL1 S $nonce 10 2 -80 72\n".toByteArray(), 10_350, stamp + 10_150)
         assertEquals(Snapshot(readyAtMs = 100, reportSeconds = 10, contactMs = 10_350,
-            fix = Fix(48.1173, 11.5166667, stamp, 350, 150), rssi = -80, snr = 7.2f,
+            recentFixes = listOf(Fix(48.1173, 11.5166667, stamp, 350, 150)), rssi = -80, snr = 7.2f,
             packets = 2, measurements = 1, settings = LinkSettings()), session.snapshot)
     }
 
@@ -134,6 +134,28 @@ class LunaLinkSessionTest {
         assertEquals(1100L, state.contactMs)
         assertEquals(Fix(0.0, -12.3456789, START + 3, 500, ageAtReceiptMs = 397), state.fix)
         assertEquals(997L, state.fix!!.ageMs(1100))
+    }
+
+    @Test fun lastTenMeasurementsSurviveBatchedReadsButNotAReceiverReboot() {
+        feed(ready)
+        fun position(i: Int) = "LL1 P $nonce 1 $i ${START + i} 1 $i -80 1\n"
+        feed((1..10).joinToString("") { position(it) }, 10)
+        val first = session.snapshot
+        feed(position(11) + position(12), 12)
+        val latest = session.snapshot
+        assertEquals((1..10).map { START + it }, first.recentFixes.map { it.unixMs })
+        assertEquals((3..12).map { START + it }, latest.recentFixes.map { it.unixMs })
+        assertEquals(12, latest.measurements)
+        assertEquals(START + 12, latest.fix!!.unixMs)
+
+        feed("LL1 S $nonce 1 13 -80 1\n" +
+            "LL1 P $nonce 1 14 ${START + 12} 1 2 -80 1\n" +
+            "LL1 P $nonce 1 15 ${START + 4} 1 2 -80 1\n" +
+            "LL1 P $nonce 1 16 ${START + 16} 0 0 -80 1\n", 16)
+        assertEquals(16, session.snapshot.packets)
+        assertEquals(latest.recentFixes, session.snapshot.recentFixes)
+        feed("LL1 BOOT\n", 17)
+        assertTrue(session.snapshot.recentFixes.isEmpty())
     }
 
     @Test fun wrongSessionOrBackwardsArrivalCannotSupplyAReportOrConsumeACounter() {

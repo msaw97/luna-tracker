@@ -1,5 +1,16 @@
 <resources>
     <string name="settings">Ustawienia</string>
+    <string name="settings_tracker">Lokalizator</string>
+    <string name="settings_tracker_title">GPS i LoRa</string>
+    <string name="settings_app">Aplikacja</string>
+    <string name="settings_app_title">Ustawienia aplikacji</string>
+    <string name="settings_app_hint">Zmiany zapisują się automatycznie na tym telefonie.</string>
+    <string name="settings_trail">Ślad Luny na mapie</string>
+    <string name="settings_trail_dots">Kropki</string>
+    <string name="settings_trail_path">Ścieżka</string>
+    <string name="settings_trail_count">Liczba pozycji</string>
+    <string name="settings_trail_hint">Liczba obejmuje ostatnią pozycję Luny. Z każdym nowym pomiarem starsze punkty bledną.</string>
+    <string name="settings_path_hint">Linia łączy kolejne pomiary GPS. Starsze odcinki bledną. Między pomiarami Luna mogła iść inną drogą.</string>
     <string name="settings_defaults">Domyślne</string>
     <string name="settings_preview">Suwaki służą do podglądu. Aby wysłać zmiany, wybierz „Zastosuj” i potwierdź.</string>
     <string name="settings_gps">Lokalizacja GPS</string>

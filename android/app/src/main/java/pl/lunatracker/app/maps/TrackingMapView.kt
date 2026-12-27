@@ -2,6 +2,7 @@ package pl.lunatracker.app.maps
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Color
 import android.graphics.RectF
 import android.net.Uri
 import android.view.MotionEvent
@@ -16,28 +17,26 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property.LINE_CAP_ROUND
+import org.maplibre.android.style.layers.Property.LINE_JOIN_ROUND
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.lineCap
+import org.maplibre.android.style.layers.PropertyFactory.lineGradient
+import org.maplibre.android.style.layers.PropertyFactory.lineJoin
+import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
-
-internal val OWNER_COLOR = 0xff1255b5.toInt()
-internal val TRACKER_COLOR = 0xffb30d58.toInt()
-internal val STALE_COLOR = 0xff754e18.toInt()
-
-internal data class Fixes(
-    val tracker: Pair<Double, Double>?,
-    val owner: Pair<Double, Double>?,
-    val stale: Boolean,
-) {
-    val points = listOfNotNull(tracker, owner)
-    val trackerColor get() = if (stale) STALE_COLOR else TRACKER_COLOR
-}
 
 private fun offlineOptions(context: Context): MapLibreMapOptions {
     MapLibre.getInstance(context)
@@ -69,6 +68,9 @@ internal class TrackingMapView(
     private val ownerSource = GeoJsonSource("walker")
     private val trackerSource = GeoJsonSource("tracker")
     private val trackerLayer = CircleLayer("tracker-dot", "tracker")
+    private val trailSource = GeoJsonSource("trail", GeoJsonOptions().withLineMetrics(true))
+    private val trailDots = CircleLayer("trail-dots", "trail")
+    private val trailPath = LineLayer("trail-path", "trail")
 
     init {
         onCreate(null)
@@ -98,6 +100,17 @@ internal class TrackingMapView(
                     if (!released) {
                         style.addSource(ownerSource)
                         style.addSource(trackerSource)
+                        style.addSource(trailSource)
+                        val alpha = Expression.get("alpha")
+                        style.addLayer(trailDots.withFilter(Expression.eq(Expression.geometryType(), "Point"))
+                            .withProperties(
+                                circleRadius(4f), circleColor(TRACKER_COLOR), circleOpacity(alpha),
+                                circleStrokeWidth(1f), circleStrokeColor("#ffffff"), circleStrokeOpacity(alpha),
+                            ))
+                        style.addLayer(trailPath.withFilter(Expression.eq(Expression.geometryType(), "LineString"))
+                            .withProperties(
+                                lineWidth(4f), lineCap(LINE_CAP_ROUND), lineJoin(LINE_JOIN_ROUND),
+                            ))
                         style.addLayer(CircleLayer("walker-dot", "walker").withProperties(
                             circleRadius(11f), circleColor(OWNER_COLOR), circleStrokeWidth(2f), circleStrokeColor("#ffffff"),
                         ))
@@ -137,7 +150,7 @@ internal class TrackingMapView(
         lastRecenter = recenter
         lastOverview = overviewRequest
         val map = ready ?: return
-        if (prior != fixes) drawFixes(fixes)
+        if (prior != fixes) drawFixes(fixes, prior)
         if (checking) return
         if (regionRequested && pack != null) {
             follow = false
@@ -148,14 +161,30 @@ internal class TrackingMapView(
         }
     }
 
-    private fun drawFixes(fixes: Fixes) {
+    private fun drawFixes(fixes: Fixes, prior: Fixes? = null) {
         fun GeoJsonSource.show(point: Pair<Double, Double>?) {
             if (point == null) setGeoJson(FeatureCollection.fromFeatures(emptyArray<Feature>()))
             else setGeoJson(Point.fromLngLat(point.second, point.first))
         }
-        trackerSource.show(fixes.tracker)
-        ownerSource.show(fixes.owner)
-        trackerLayer.setProperties(circleColor(fixes.trackerColor))
+        if (prior?.recent != fixes.recent || prior.trail != fixes.trail || prior.stale != fixes.stale) {
+            val geometry = fixes.trailGeometry()
+            if (geometry.gradient.isNotEmpty()) {
+                val ink = fixes.trackerColor
+                val stops = geometry.gradient.map {
+                    Expression.stop(it.progress, Expression.rgba(Color.red(ink), Color.green(ink), Color.blue(ink), it.alpha))
+                }
+                trailPath.setProperties(lineGradient(Expression.interpolate(
+                    Expression.linear(), Expression.lineProgress(), *stops.toTypedArray(),
+                )))
+            }
+            trailSource.setGeoJson(geometry.features)
+        }
+        if (prior?.tracker != fixes.tracker) trackerSource.show(fixes.tracker)
+        if (prior?.owner != fixes.owner) ownerSource.show(fixes.owner)
+        if (prior?.stale != fixes.stale) {
+            trackerLayer.setProperties(circleColor(fixes.trackerColor))
+            trailDots.setProperties(circleColor(fixes.trackerColor))
+        }
     }
 
     private fun overview(map: MapLibreMap) {

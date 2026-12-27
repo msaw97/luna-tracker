@@ -40,16 +40,26 @@ internal fun settingsSummary(settings: LinkSettings): String = stringResource(
     R.string.settings_summary, interval(settings.gpsMs), interval(settings.radioSeconds * 1000), settings.sf,
 )
 
+@Composable
+internal fun SettingsPanel(app: AppSettings, link: LinkState, edits: SettingsDraft?, onEdit: (SettingsDraft?) -> Unit) {
+    var showApp by rememberSaveable { mutableStateOf(false) }
+    PrimaryTabRow(selectedTabIndex = if (showApp) 1 else 0, containerColor = MaterialTheme.colorScheme.background) {
+        Tab(selected = !showApp, onClick = { showApp = false }, text = { Text(stringResource(R.string.settings_tracker)) })
+        Tab(selected = showApp, onClick = { showApp = true }, text = { Text(stringResource(R.string.settings_app)) })
+    }
+    if (showApp) AppSettingsPanel(app.trail, app::saveTrail) else TrackerSettingsPanel(link, edits, onEdit)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SettingsPanel(link: LinkState, edits: SettingsDraft?, onEdit: (SettingsDraft?) -> Unit) {
+private fun TrackerSettingsPanel(link: LinkState, edits: SettingsDraft?, onEdit: (SettingsDraft?) -> Unit) {
     val observed = link.radio.settings.takeIf { link.receiverReady }
     // Follow reports until the first edit. Subsequent packets only update the comparison below.
     val draft = edits ?: SettingsDraft(observed ?: LinkSettings())
     val review = LinkSettings.review(draft.gpsMs, draft.radioMs, draft.sf)
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
         itemVerticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.settings), Modifier.semantics { heading() },
+        Text(stringResource(R.string.settings_tracker_title), Modifier.semantics { heading() },
             style = MaterialTheme.typography.headlineSmall)
         TextButton(onClick = { onEdit(SettingsDraft(LinkSettings())) }) {
             val ink = LocalContentColor.current

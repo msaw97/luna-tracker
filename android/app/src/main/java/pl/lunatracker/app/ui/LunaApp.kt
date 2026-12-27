@@ -40,6 +40,7 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
     // Keep comparisons when switching to Connection or rotating, never a write confirmation.
     var edits by rememberSaveable { mutableStateOf<SettingsDraft?>(null) }
     var recenter by rememberSaveable { mutableIntStateOf(0) }
+    val appSettings = remember(activity) { AppSettings(activity.applicationContext) }
     val phone = phoneSensors(activity, now, page == Page.FIND)
     val reception = link.reception(now)
     val fix = link.radio.fix
@@ -81,7 +82,8 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                         Page.MAP -> {
                             Surface(shape = MaterialTheme.shapes.extraLarge) {
                                 OfflineMap(
-                                    tracker = fix?.let { it.lat to it.lon },
+                                    recentFixes = link.radio.recentFixes,
+                                    trail = appSettings.trail,
                                     owner = phone.owner?.let { it.lat to it.lon },
                                     stale = reception != Reception.CURRENT,
                                     recenter = recenter, modifier = Modifier.fillMaxWidth().height(324.dp),
@@ -126,7 +128,7 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                         if (link.receiverReady) ReceptionDetails(link.radio)
                         PhoneCard(phone)
                     }
-                    Panel.SETTINGS -> SettingsPanel(link, edits) { edits = it }
+                    Panel.SETTINGS -> SettingsPanel(appSettings, link, edits) { edits = it }
                 }
                 OutlinedButton(onClick = { panel = null }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.close_panel)) }
             }
