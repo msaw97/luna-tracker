@@ -2,11 +2,17 @@
 
 The app reads a local **Shortbread vector PMTiles v3** archive using [MapLibre Native](https://maplibre.org/maplibre-native/android/examples/data/PMTiles/) (`org.maplibre.gl:android-sdk:12.3.1`). No tile service, location lookup, API key, browser or local HTTP server is needed. With no archive, supplied fixes still appear against a blank background. The center of a region is never a position marker.
 
+## Luna’s trail
+
+Open **Map → Settings → App** (**Mapa → Ustawienia → Aplikacja**) to hide the trail, switch between **Dots** and **Path**, or select 2–10 positions including the latest marker. The default is 10 positions shown as dots. Each new GPS fix fades the older dots or line segments and drops the oldest one once the limit is reached. Status packets and repeated timestamps do not advance the trail. The path joins successive fixes with straight lines, not a reconstruction of the route.
+
+These preferences take effect immediately, even offline, without sending a command to the tracker. Only the preferences are saved. The last ten accepted fixes are held in memory during the session; a new USB session starts empty. The phone marker and camera framing are independent of the trail.
+
 ## Choose a map on Android
 
 Open **Import mapy** (Import map) on the map screen. The catalog is part of the app, not an online search. **Polska** and **Ukraina** each have their own section. **Pozostałe** (Other) lists the remaining 43 [European country packages](https://data.bbbike.org/osm/region/europe/) alphabetically. These are BBBike extracts, not a guarantee of complete coverage or a statement about borders. Poland also has 16 voivodeships and smaller city extracts. For Ukraine choose the country (~916 MB) or just Kyiv (~15 MB). Country sizes vary; Poland is about 1.57 GB.
 
-- **Pobierz** (Download) fetches one Shortbread ZIP over HTTPS from `data.bbbike.org` (country or voivodeship) or `download.bbbike.org` (city). The provider sees the IP address and chosen pack, not GPS fixes, map viewport or radio data. Tracking and map display do not require connectivity. The Android INTERNET permission covers these optional downloads and [app updates](installation.md#in-app-updates).
+- **Pobierz** (Download) fetches one Shortbread ZIP over HTTPS from `data.bbbike.org` (country or voivodeship) or `download.bbbike.org` (city). The provider sees the IP address and chosen pack, not GPS fixes, map viewport or radio data. Tracking and map display do not require connectivity. The Android INTERNET permission covers these optional downloads, [app updates](installation.md#in-app-updates) and the [local Wi-Fi firmware transfer](ota.md).
 - Keep the map screen open during download and verification. Allow roughly twice the indicated size plus a 16 MiB reserve. The temporary ZIP is removed after extraction. Downloads are cancellable, not resumable. The app checks lengths, the exact member, CRC and the archive format before switching. Size limits are 64 MiB per city, 512 MiB per province and 4 GiB per country. No redirects, server-provided paths or styles are used.
 - The new map opens automatically and stays in app-private storage after restart. **Użyj** (Use) switches without downloading. **Usuń** (Remove) deletes an inactive download. Switch first to remove the current download. **Z pliku** (From file) keeps a separate local import slot. A bundled Pomorskie map appears in the saved list instead of the downloads list. Clearing app data removes downloaded and imported files.
 

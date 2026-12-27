@@ -1,18 +1,24 @@
 package pl.lunatracker.app.firmware
 
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,76 +26,111 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.lunatracker.app.R
 import pl.lunatracker.app.ui.CardBlock
 
+private object LocalDocument : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(context: Context, input: Array<String>): Intent =
+        super.createIntent(context, input).addCategory(Intent.CATEGORY_OPENABLE)
+            .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+}
+
+private val RadioRole.label get() = if (this == RadioRole.T) R.string.ota_transmitter else R.string.ota_receiver
+
 @Composable
-internal fun FirmwareCard(state: FirmwareState, apkBusy: Boolean) {
-    val context = LocalContext.current
-    var confirmation by remember { mutableStateOf<Board?>(null) }
-    LaunchedEffect(Unit) { FirmwareUpdater.checkCache(context) }
-    CardBlock(R.string.fw_title) {
-        val board = state.board
-        val role = stringResource(if (board?.receiver == true) R.string.fw_rx else R.string.fw_tx)
-        if (board != null) {
-            Text(stringResource(R.string.fw_readback, role, board.version), style = MaterialTheme.typography.titleMedium)
-        }
-        if (state.stage != null) {
-            val label = when (state.stage) {
-                Stage.OPEN -> R.string.fw_open
-                Stage.READ -> R.string.fw_read
-                Stage.LOADER -> R.string.fw_loader
-                Stage.IDENTIFY -> R.string.fw_identify
-                Stage.WRITE -> R.string.fw_write
-                Stage.RESTART -> R.string.fw_restart
-                Stage.VERIFY -> R.string.fw_verify
-            }
-            Text(stringResource(label))
-            if (state.stage == Stage.WRITE) Progress(state.percent) else LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(stringResource(R.string.fw_hold), style = MaterialTheme.typography.bodyMedium)
-            return@CardBlock
-        }
-        if (state.message != null) {
-            val success = state.message == R.string.fw_tested || state.message == R.string.fw_done
-            Text(stringResource(state.message), color = if (success) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
-        }
-        if (state.canInstall && board != null) {
-            Button(onClick = { confirmation = board }, enabled = !apkBusy, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.fw_install, role))
-            }
-        }
-        Text(stringResource(R.string.fw_help), style = MaterialTheme.typography.bodyMedium)
-        OutlinedButton(onClick = { FirmwareUpdater.test(context) }, enabled = !state.busy && !apkBusy,
-            modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.fw_test)) }
-        HorizontalDivider()
-        Text(stringResource(R.string.fw_target, TARGET_FW), style = MaterialTheme.typography.titleSmall)
-        when {
-            board?.version == TARGET_FW -> Text(stringResource(R.string.fw_current))
-            state.download != null -> Progress(state.download)
-            state.cached -> Text(stringResource(R.string.fw_cached))
-            else -> OutlinedButton(onClick = { FirmwareUpdater.download(context) }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.fw_download))
-            }
-        }
-        if (confirmation != null && board === confirmation && state.canInstall && !apkBusy) {
-            AlertDialog(onDismissRequest = { confirmation = null },
-                title = { Text(stringResource(R.string.fw_question, role)) },
-                text = { Text(stringResource(R.string.fw_warning, ORIGINAL_FW, TARGET_FW),
-                    modifier = Modifier.verticalScroll(rememberScrollState())) },
-                dismissButton = { TextButton(onClick = { confirmation = null }) { Text(stringResource(android.R.string.cancel)) } },
-                confirmButton = {
-                    Button(onClick = {
-                        val confirmed = confirmation ?: return@Button
-                        confirmation = null
-                        FirmwareUpdater.install(context, confirmed)
-                    }) { Text(stringResource(R.string.fw_confirm)) }
-                })
-        }
-    }
+internal fun VersionComparison(status: BuildStatus) {
+    Text(stringResource(when (status) {
+        BuildStatus.AVAILABLE -> R.string.firmware_available
+        BuildStatus.CURRENT -> R.string.firmware_current
+        BuildStatus.AHEAD -> R.string.firmware_ahead
+    }), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
 }
 
 @Composable
-private fun Progress(percent: Int) {
-    Text(stringResource(R.string.fw_progress, percent))
-    LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+internal fun FirmwareCard(controller: FirmwareController) {
+    val context = LocalContext.current
+    val state by controller.state.collectAsStateWithLifecycle()
+    val picker = rememberLauncherForActivityResult(LocalDocument) { uri -> uri?.let(controller::load) }
+    val role = state.role
+    val firmware = state.firmware
+    var confirming by remember(state) { mutableStateOf(false) }
+
+    CardBlock(R.string.ota_title) {
+        val embedded = firmware != null && firmware === state.bundle?.update
+        if (embedded) {
+            Text(stringResource(R.string.bundle_build, firmware.build), style = MaterialTheme.typography.titleMedium)
+        } else {
+            Text(stringResource(R.string.ota_intro), style = MaterialTheme.typography.bodyMedium)
+            if (state.bundle != null) {
+                TextButton(enabled = !state.busy, onClick = controller::useBundle) { Text(stringResource(R.string.bundle_use)) }
+            }
+        }
+        TextButton(enabled = !state.busy, onClick = {
+            try {
+                picker.launch(arrayOf("*/*"))
+            } catch (_: RuntimeException) {
+                controller.unavailable(R.string.ota_no_picker)
+            }
+        }) { Text(stringResource(if (embedded) R.string.bundle_manual else R.string.ota_choose)) }
+        if (firmware != null && !embedded) Text(stringResource(R.string.ota_selected, firmware.build))
+        Text(stringResource(R.string.ota_target), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (option in RadioRole.entries) {
+                FilterChip(selected = role == option, enabled = !state.busy, modifier = Modifier.weight(1f),
+                    onClick = { controller.select(option) }, label = { Text(stringResource(option.label)) })
+            }
+        }
+        if (role != null) {
+            Text(stringResource(R.string.ota_safety), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.ota_activate), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.ota_join, role.name), style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(enabled = !state.busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                try {
+                    context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+                } catch (_: RuntimeException) {
+                    controller.unavailable(R.string.ota_no_settings)
+                }
+            }) { Text(stringResource(R.string.ota_settings)) }
+        }
+        state.message?.let { message ->
+            val build = state.checkedBuild ?: state.trialBuild
+            Text(if (build == null) stringResource(message) else stringResource(message, build),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+        if (state.busy) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            TextButton(onClick = controller::cancel) { Text(stringResource(android.R.string.cancel)) }
+        } else if (role != null) {
+            OutlinedButton(onClick = controller::check, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.ota_check))
+            }
+            state.comparison?.let { VersionComparison(it) }
+            if (state.canUpload) {
+                Button(onClick = { confirming = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.ota_review))
+                }
+            }
+        }
+    }
+    if (confirming && role != null && firmware != null) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text(stringResource(R.string.ota_confirm, stringResource(role.label), firmware.build)) },
+            text = { Text(stringResource(R.string.ota_safety), Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                Button(onClick = {
+                    confirming = false
+                    controller.upload(state)
+                }) { Text(stringResource(R.string.ota_send)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirming = false }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
+    }
 }

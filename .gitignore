@@ -16,3 +16,10 @@ local.properties
 *.osm.pbf
 *.gpx
 private/
+*.luna
+*.lunafactory
+*.pem
+# Only the two reviewed, public Android release inputs belong in this directory.
+/android/radio/*
+!/android/radio/ll1.lunafactory
+!/android/radio/release.properties

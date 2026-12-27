@@ -20,13 +20,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import pl.lunatracker.app.firmware.FirmwareUpdater
-import pl.lunatracker.app.firmware.FirmwareCard
-import pl.lunatracker.app.updates.UpdateState
 import pl.lunatracker.app.R
+import pl.lunatracker.app.firmware.FirmwareCard
+import pl.lunatracker.app.firmware.FirmwareController
+import pl.lunatracker.app.firmware.PhoneSetup
+import pl.lunatracker.app.firmware.SetupPage
 import pl.lunatracker.app.updates.UpdateController
 import pl.lunatracker.app.updates.UpdatesCard
 import pl.lunatracker.app.maps.OfflineMap
@@ -35,24 +35,21 @@ import pl.lunatracker.app.transport.LinkState
 import pl.lunatracker.app.transport.RadioLink
 
 private enum class Page(val label: Int) { MAP(R.string.tab_map), FIND(R.string.tab_find), KIT(R.string.tab_kit) }
-private enum class Panel { CONNECTION, MODES }
+private enum class Panel { CONNECTION, SETTINGS }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, connect: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(Page.MAP) }
     var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
+    // Keep comparisons when switching to Connection or rotating, never a write confirmation.
+    var edits by rememberSaveable { mutableStateOf<SettingsDraft?>(null) }
     var recenter by rememberSaveable { mutableIntStateOf(0) }
-    val firmware by FirmwareUpdater.state.collectAsStateWithLifecycle()
-    val servicing = firmware.stage != null
-    val view = LocalView.current
-    if (servicing) {
-        DisposableEffect(view) {
-            val previous = view.keepScreenOn
-            view.keepScreenOn = true
-            onDispose { view.keepScreenOn = previous }
-        }
-        LaunchedEffect(Unit) { page = Page.KIT; panel = null }
+    val appSettings = remember(activity) { AppSettings(activity.applicationContext) }
+    val setup by PhoneSetup.state.collectAsStateWithLifecycle()
+    setup?.let {
+        SetupPage(it)
+        return
     }
     val phone = phoneSensors(activity, now, page == Page.FIND)
     val reception = link.reception(now)
@@ -61,12 +58,12 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
     val statusCard = @Composable {
         ConnectionCard(link, reception, now, target, connect, disconnect = RadioLink::disconnect)
     }
-    BackHandler(enabled = servicing || (page != Page.MAP && panel == null)) { if (!servicing) page = Page.MAP }
+    BackHandler(enabled = page != Page.MAP && panel == null) { page = Page.MAP }
     Scaffold(
         bottomBar = {
             NavigationBar {
                 Page.entries.forEach { entry ->
-                    NavigationBarItem(selected = entry == page, enabled = !servicing, onClick = { page = entry },
+                    NavigationBarItem(selected = entry == page, onClick = { page = entry },
                         icon = { TabIcon(entry) }, label = { Text(stringResource(entry.label)) })
                 }
             }
@@ -76,19 +73,27 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
             key(page) {
                 Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Image(painterResource(R.drawable.ic_luna), null, Modifier.size(36.dp).clip(CircleShape))
-                        Text("Luna", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                        TextButton(enabled = !servicing, onClick = { panel = Panel.CONNECTION }) { Text(stringResource(R.string.link)) }
-                        if (page == Page.MAP) OutlinedButton(onClick = { panel = Panel.MODES }) {
-                            Text(stringResource(R.string.modes))
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        itemVerticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Image(painterResource(R.drawable.ic_luna), null, Modifier.size(36.dp).clip(CircleShape))
+                            Text("Luna", style = MaterialTheme.typography.titleLarge)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (page == Page.MAP) {
+                                OutlinedButton(onClick = { panel = Panel.SETTINGS }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                                    Text(stringResource(R.string.settings))
+                                }
+                            }
+                            TextButton(onClick = { panel = Panel.CONNECTION }) { Text(stringResource(R.string.link)) }
                         }
                     }
                     when (page) {
                         Page.MAP -> {
                             Surface(shape = MaterialTheme.shapes.extraLarge) {
                                 OfflineMap(
-                                    tracker = fix?.let { it.lat to it.lon },
+                                    recentFixes = link.radio.recentFixes,
+                                    trail = appSettings.trail,
                                     owner = phone.owner?.let { it.lat to it.lon },
                                     stale = reception != Reception.CURRENT,
                                     recenter = recenter, modifier = Modifier.fillMaxWidth().height(324.dp),
@@ -106,41 +111,46 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                             PhoneCard(phone)
                         }
                         Page.KIT -> {
-                            if (!servicing) CardBlock(R.string.hardware_live) {
-                                if (link.radio.ready) {
-                                    Text(stringResource(R.string.hardware_verified))
-                                    Text(stringResource(R.string.hardware_firmware, link.radio.receiverFirmware ?: "—"))
-                                } else Text(stringResource(R.string.hardware_unknown))
+                            CardBlock(R.string.hardware_live) {
+                                Text(stringResource(if (link.receiverReady) R.string.hardware_ready else R.string.hardware_unknown))
+                                Text(stringResource(R.string.hardware_hint), style = MaterialTheme.typography.bodyMedium)
                             }
-                            val updates = remember(activity) { ViewModelProvider(activity)[UpdateController::class.java] }
-                            val apk by updates.state.collectAsStateWithLifecycle()
-                            FirmwareCard(firmware, apk is UpdateState.Downloading || apk == UpdateState.Verified ||
-                                apk == UpdateState.NeedsPermission)
-                            if (!servicing) {
-                                UpdatesCard(updates)
-                                CardBlock(R.string.hardware_design) {
-                                    Text(stringResource(R.string.hardware_tx))
-                                    HorizontalDivider()
-                                    Text(stringResource(R.string.hardware_rx))
+                            if (link.receiverReady) ReceptionDetails(link.radio)
+                            val firmware = remember(activity) { ViewModelProvider(activity)[FirmwareController::class.java] }
+                            val ota by firmware.state.collectAsStateWithLifecycle()
+                            CardBlock(R.string.setup_title) {
+                                Text(stringResource(R.string.setup_intro), style = MaterialTheme.typography.bodyMedium)
+                                ota.bundle?.let { Text(stringResource(R.string.bundle_build, it.factory.build)) }
+                                Button(onClick = firmware::openUsb,
+                                    enabled = !ota.busy, modifier = Modifier.fillMaxWidth()) {
+                                    Text(stringResource(R.string.setup_open))
                                 }
-                                CardBlock(R.string.hardware_spec) { Text(stringResource(R.string.hardware_range)) }
                             }
+                            FirmwareCard(firmware)
+                            val updates = remember(activity) { ViewModelProvider(activity)[UpdateController::class.java] }
+                            UpdatesCard(updates)
                         }
                     }
                 }
             }
         }
     }
-    if (panel != null) {
-        ModalBottomSheet(onDismissRequest = { panel = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    panel?.let { selected ->
+        ModalBottomSheet(
+            onDismissRequest = { panel = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.background,
+        ) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (panel == Panel.CONNECTION) {
-                    statusCard()
-                    val radio = link.radio
-                    if (radio.ready) ReceptionDetails(radio)
-                    PhoneCard(phone)
-                } else Modes()
+                when (selected) {
+                    Panel.CONNECTION -> {
+                        statusCard()
+                        if (link.receiverReady) ReceptionDetails(link.radio)
+                        PhoneCard(phone)
+                    }
+                    Panel.SETTINGS -> SettingsPanel(appSettings, link, edits) { edits = it }
+                }
                 OutlinedButton(onClick = { panel = null }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.close_panel)) }
             }
         }

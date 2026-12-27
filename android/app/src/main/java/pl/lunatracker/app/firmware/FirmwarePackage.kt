@@ -1,66 +1,46 @@
 package pl.lunatracker.app.firmware
 
-import java.io.File
+import java.io.DataInputStream
 import java.io.InputStream
-import java.net.URL
+import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.MessageDigest
-import javax.net.ssl.HttpsURLConnection
 
-// One reviewed file, not a feed. Updating the allowlist requires a new signed APK.
-internal const val ORIGINAL_FW = "2.7.15.567b8ea"
-internal const val TARGET_FW = "2.7.26.54e0d8d"
-internal const val PARTITION_MD5 = "801ba71678a964614657a6d8fbc6baca" // 0x8000..0x8bff, both releases
-internal const val IMAGE_BYTES = 2_141_696
-private const val SHA256 = "506cf14241a70be1447adef3bb66eebf7680a5b212acde0cfc4796077af0fb97"
-private const val IMAGE_URL = "https://release.meshtastic.org/$TARGET_FW/firmware-seeed-xiao-s3-$TARGET_FW.bin"
+private const val HEADER_SIZE = 112
+private const val MAX_APP_SIZE = 3 * 1024 * 1024
 
-internal fun verifyFirmware(image: ByteArray) {
-    require(image.size == IMAGE_BYTES && image.size <= 0x330000)
-    require(image[0] == 0xe9.toByte() && image[12] == 9.toByte() && image[13] == 0.toByte()) // S3
-    val digest = MessageDigest.getInstance("SHA-256").digest(image)
-    require(digest.contentEquals(SHA256.chunked(2).map { it.toInt(16).toByte() }.toByteArray()))
-}
+/** Keep the exact validated snapshot, never reopen the document at upload time. */
+internal class FirmwarePackage private constructor(val build: Int, private val bytes: ByteArray) {
+    fun writeTo(output: OutputStream) = output.write(bytes)
 
-internal fun readFirmware(input: InputStream, progress: (Int) -> Unit = {}): ByteArray {
-    val bytes = ByteArray(IMAGE_BYTES)
-    var offset = 0
-    while (offset < bytes.size) {
-        val n = input.read(bytes, offset, minOf(32_768, bytes.size - offset))
-        require(n > 0)
-        offset += n
-        progress(offset * 100 / bytes.size)
-    }
-    require(input.read() == -1)
-    verifyFirmware(bytes)
-    return bytes
-}
+    companion object {
+        fun read(stream: InputStream): FirmwarePackage {
+            val input = DataInputStream(stream)
+            val header = ByteArray(HEADER_SIZE)
+            input.readFully(header)
+            require(String(header, 0, 8, Charsets.US_ASCII) == "LUNAOTA1")
+            val fields = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
+            val build = fields.getInt(8)
+            val size = fields.getInt(12)
+            require(build > 0 && size in 288..MAX_APP_SIZE)
 
-/** Private offline copy. Never accept arbitrary URLs, ZIPs, factory images or local imports. */
-internal class FirmwarePackage(directory: File) {
-    private val saved = File(directory, "xiao-$TARGET_FW.bin")
+            val bytes = header.copyOf(HEADER_SIZE + size)
+            input.readFully(bytes, HEADER_SIZE, size)
+            require(input.read() == -1)
 
-    fun load(): ByteArray = saved.inputStream().use { readFirmware(it) }
+            val app = ByteBuffer.wrap(bytes, HEADER_SIZE, size).slice().order(ByteOrder.LITTLE_ENDIAN)
+            require(app.get(0) == 0xe9.toByte() && app.getShort(12).toInt() == 9) // ESP32-S3
+            require(app.getInt(32) == 0xabcd5432.toInt())
+            fun matches(offset: Int, value: String) =
+                String(bytes, HEADER_SIZE + offset, value.length + 1, Charsets.US_ASCII) == "$value\u0000"
+            require(matches(48, "ll1-$build") && matches(80, "luna-link"))
 
-    fun download(progress: (Int) -> Unit) {
-        val connection = URL(IMAGE_URL).openConnection() as HttpsURLConnection
-        val image = try {
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 12_000
-            connection.readTimeout = 25_000
-            connection.setRequestProperty("User-Agent", "LunaTracker/1.0 (Android; firmware update)")
-            connection.setRequestProperty("Accept-Encoding", "identity")
-            require(connection.responseCode == 200)
-            require(connection.contentLengthLong in setOf(-1L, IMAGE_BYTES.toLong()))
-            connection.inputStream.use { readFirmware(it, progress) }
-        } finally {
-            connection.disconnect()
-        }
-        val partial = File(saved.parentFile, "${saved.name}.part")
-        try {
-            partial.writeBytes(image)
-            check(partial.renameTo(saved))
-        } finally {
-            partial.delete()
+            val digest = MessageDigest.getInstance("SHA-256")
+            digest.update(bytes, HEADER_SIZE, size)
+            require(digest.digest().contentEquals(header.copyOfRange(16, 48)))
+            // Bytes 48..111 are the signature. The board decides trust using its installed owner key.
+            return FirmwarePackage(build, bytes)
         }
     }
 }

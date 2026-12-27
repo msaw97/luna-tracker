@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import usb_setup
-from presets import Refuse
+from probe import Refuse
 from test_station import run_cli
 
 TX = 'pci-0000:01:00.0-usb-0:1:1.0'
@@ -21,8 +21,8 @@ DEVICES = [
 SELECT = ['--tracker', '/dev/ttyACM5', '--receiver', '/dev/ttyACM2']
 
 
-def device(name, number, socket, model=b'0059'):
-    usb = SimpleNamespace(attributes={'idVendor': b'2886', 'idProduct': model, 'serial': b'never disclose'})
+def device(name, number, socket, model=b'1001'):
+    usb = SimpleNamespace(attributes={'idVendor': b'303a', 'idProduct': model, 'serial': b'never disclose'})
     return SimpleNamespace(sys_name=name, device_number=number,
                            properties={'ID_PATH': socket, 'ID_SERIAL': 'never disclose'},
                            find_parent=lambda *_: usb)
@@ -30,7 +30,7 @@ def device(name, number, socket, model=b'0059'):
 
 class UsbSetupTests(unittest.TestCase):
     def setUp(self):
-        serial = self.enterContext(patch('probe.SerialInterface', side_effect=AssertionError('unexpected serial open')))
+        serial = self.enterContext(patch('probe.StationPort', side_effect=AssertionError('unexpected serial open')))
         self.addCleanup(serial.assert_not_called)
 
     def test_status_offline_does_not_enumerate_or_stat_ports(self):
@@ -42,7 +42,7 @@ class UsbSetupTests(unittest.TestCase):
             ports.assert_not_called()
 
     def test_discovery_ignores_unrelated_hardware_and_private_properties(self):
-        with patch('usb_setup.pyudev.Context') as context:
+        with patch('usb_setup.pyudev.Context') as context, patch('usb_setup.os.stat', side_effect=FileNotFoundError):
             context.return_value.list_devices.return_value = [
                 device('ttyACM5', 50, TX), device('ttyACM3', 51, RX, b'1234'),
                 device('ttyUSB2', 52, TX), device('ttyACM2', 53, RX),
@@ -83,7 +83,7 @@ class UsbSetupTests(unittest.TestCase):
         with patch('usb_setup.os.stat', side_effect=lookup), patch('usb_setup.os.access', return_value=True) as access, \
                 patch('usb_setup.pyudev.Context'), patch('usb_setup.pyudev.Devices.from_device_number', side_effect=tty):
             target = usb_setup.receiver_usb()
-            self.assertEqual(target.selector, 'vendorid=0x2886,productid=0x0059,hostbus=1,hostport=2.3')
+            self.assertEqual(target.selector, 'vendorid=0x303a,productid=0x1001,hostbus=1,hostport=2.3')
             self.assertEqual(target.address, '9')
             for values, key, wrong in ((devices, usb_setup.PORTS['tracker'], 53), (devices, '/dev/bus/usb/001/009', 103),
                                        (topology, 'devpath', '2,hostaddr=7'), (topology, 'devnum', '0'),
@@ -113,6 +113,7 @@ class UsbSetupTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(rules, usb_setup.render(TX, RX))
             self.assertEqual(run_cli('setup', 'usb', *SELECT), (0, rules, ''))
+            self.assertEqual(rules.count('ENV{ID_VENDOR_ID}=="303a", ENV{ID_MODEL_ID}=="1001"'), 2)
             self.assertEqual(rules.count('MODE:="0660"'), 2)
             self.assertEqual(rules.count('GROUP:="luna"'), 2)
             self.assertTrue(any(TX in s and 'luna-tracker' in s for s in rules.splitlines()))

@@ -1,0 +1,508 @@
+#include "node.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+namespace {
+using namespace luna;
+#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "link_test.cpp:%d: %s\n", __LINE__, #x); std::exit(1); } } while (false)
+
+constexpr auto key_hex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+Key key() {
+    Key k{};
+    for (size_t i = 0; i < k.size(); ++i) k[i] = static_cast<uint8_t>(i);
+    return k;
+}
+std::string as_hex(const auto& array) {
+    std::string out;
+    for (auto v : array) {
+        char tmp[3];
+        std::snprintf(tmp, sizeof tmp, "%02x", static_cast<unsigned>(v));
+        out += tmp;
+    }
+    return out;
+}
+
+void codec() {
+    Key radio{};
+    CHECK(mac(key(), "Luna Link v1 radio", radio));
+    Message m{Kind::Position, Profile::Walk, 1, 0, {-123456789, 12345678, 1800000000123}};
+    Frame bytes{};
+    CHECK(seal(radio, Role::Tracker, m, bytes));
+    // Independently encoded with Python hmac, struct.pack('>BiiIH', ...) and cryptography AESGCM.
+    CHECK(as_hex(bytes) == "1100000000000000016815d91e85d592188ac5032ef3c7dd1f24ad354448ef612c7b2e2ce174ca34");
+    Message out{};
+    CHECK(open(radio, Role::Tracker, bytes, out));
+    CHECK(out.counter == 1 && out.kind == m.kind && out.profile == m.profile);
+    CHECK(out.fix.lat_e7 == m.fix.lat_e7 && out.fix.lon_e7 == m.fix.lon_e7 && out.fix.unix_ms == m.fix.unix_ms);
+    CHECK(!open(radio, Role::Receiver, bytes, out));
+    CHECK(!open(key(), Role::Tracker, bytes, out));
+    for (size_t i = 0; i < bytes.size(); ++i) {
+        Frame damaged = bytes;
+        damaged[i] ^= 1;
+        CHECK(!open(radio, Role::Tracker, damaged, out));
+    }
+    CHECK(!seal(radio, Role::Receiver, m, bytes));
+    m.fix.lat_e7 = 900000001;
+    CHECK(!seal(radio, Role::Tracker, m, bytes));
+    m.fix = {0, 0, 1800000000000};
+    CHECK(!seal(radio, Role::Tracker, m, bytes));
+    CHECK(!seal(radio, Role::Receiver, {Kind::Set, Profile::None, 42, 3}, bytes));
+    CHECK(!seal(radio, Role::Receiver, {Kind::Get, Profile::None, 42, 0}, bytes));
+    CHECK(!seal(radio, Role::Tracker, {Kind::Status, Profile::Walk, 0}, bytes));
+}
+
+struct Fake : Board {
+    uint64_t time{};
+    std::vector<std::string> lines;
+    std::vector<Frame> packets;
+    bool started{}, listening{}, fail_write{}, fail_tx{};
+    int saves{}, credentials{};
+    unsigned sf{};
+    bool awake{true}, fail_tune{}, fail_settings{};
+    std::vector<unsigned> sent_sf;
+    bool save_wifi_password(std::string_view) override { ++credentials; return !fail_write; }
+    uint64_t now() override { return time; }
+    bool stage(Role, const Key& k) override { return !fail_write && k == key(); }
+    bool persist(Field f, uint64_t) override {
+        if (f == Field::Settings) {
+            if (fail_settings) return false;
+            ++saves;
+        }
+        return !fail_write;
+    }
+    bool start(Role role, unsigned factor) override {
+        started = true;
+        sf = factor;
+        listening = role == Role::Receiver;
+        return true;
+    }
+    bool tune(unsigned factor) override { sf = factor; return !fail_tune; }
+    bool gps_power(bool on) override { awake = on; return true; }
+    bool transmit(const Frame& f) override {
+        CHECK(started);
+        packets.push_back(f);
+        sent_sf.push_back(sf);
+        return !fail_tx;
+    }
+    bool listen(bool on) override { listening = on; return true; }
+    void usb(std::string_view line) override { lines.emplace_back(line); }
+};
+
+void input(Node& node, const std::string& line) {
+    for (char c : line) node.input(c);
+    node.input('\n');
+}
+
+void usb_service() {
+    const std::string nonce = "1234567890abcdef";
+    const std::string version = "LL1 VERSION " + nonce;
+    const std::string update = "LL1 UPDATE " + nonce;
+    for (bool keyed : {false, true}) {
+        Fake board;
+        State state;
+        MaintenanceButton button;
+        Node node(board, state, keyed ? &button : nullptr);
+        CHECK(node.begin());
+        const std::string build = keyed ? " 12345 1" : " 12345 0";
+        for (auto line : {"LL1 VERSION 0000000000000000", "LL1 VERSION 1123456789abcdef ",
+                          "LL1 VERSION 1234567890abcdeF", "LL1 VERSION abc", "LL1 VERSION 1234567890abcde\r"}) {
+            input(node, line);
+            CHECK(board.lines.back() == "LL1 ERROR");
+        }
+        input(node, version);
+        CHECK(board.lines.back() == version + " N NEW" + build);
+        input(node, update + " N 12345");
+        CHECK(board.lines.back() == "LL1 ERROR");
+        input(node, "LL1 STAGE " + nonce + " R " + key_hex); // VERSION did not grant setup access.
+        CHECK(board.lines.back() == "LL1 ERROR" && state.role == Role::New);
+        input(node, "LL1 INFO aaaaaaaaaaaaaaaa");
+        input(node, version);
+        input(node, std::string("LL1 STAGE aaaaaaaaaaaaaaaa R ") + key_hex);
+        CHECK(board.lines.back() == "LL1 STAGED aaaaaaaaaaaaaaaa");
+        input(node, version);
+        CHECK(board.lines.back() == version + " R STAGED" + build);
+        input(node, update + " R 12345");
+        CHECK(board.lines.back() == "LL1 ERROR");
+        input(node, "LL1 INFO aaaaaaaaaaaaaaaa");
+        input(node, "LL1 ARM aaaaaaaaaaaaaaaa");
+        input(node, "LL1 HELLO aaaaaaaaaaaaaaaa");
+        input(node, version);
+        CHECK(board.lines.back() == version + " R ARMED" + build);
+        input(node, "LL1 GET aaaaaaaaaaaaaaaa");
+        CHECK(board.lines.back() == "LL1 QUEUED aaaaaaaaaaaaaaaa");
+        input(node, version);
+        input(node, "LL1 SET aaaaaaaaaaaaaaaa 10"); // pending GET still owns this session
+        CHECK(board.lines.back() == "LL1 ERROR");
+        for (auto suffix : {" T 12345", " R 12346", " R 012345", " R 12345 ", " R", ""}) {
+            input(node, update + suffix);
+            CHECK(board.lines.back() == "LL1 ERROR");
+        }
+        input(node, update + " R 12345");
+        CHECK(board.lines.back() == (keyed ? "LL1 WAIT " + nonce : "LL1 ERROR"));
+        button.sample(false, 1);
+        button.sample(true, 1000);
+        node.input('x'); // Any pipelined input disarms the short gesture.
+        CHECK(button.sample(false, 2000) == Activation::None);
+        node.input('\n');
+        input(node, update + " R 12345");
+        button.sample(false, 2001);
+        button.sample(true, 3000);
+        CHECK(button.sample(false, 4000) == (keyed ? Activation::Usb : Activation::None));
+        if (keyed) CHECK(button.nonce() == nonce);
+        CHECK(board.saves == 0 && board.credentials == 0 && !node.fault());
+    }
+}
+
+void provision() {
+    Fake board;
+    State state;
+    Node n(board, state);
+    CHECK(n.begin());
+    n.tick({});
+    CHECK(!board.started && board.packets.empty());
+    input(n, "LL1 HELLO 0123456789abcdef");
+    CHECK(board.lines.back() == "LL1 ERROR");
+    input(n, std::string(200, 'a') + "LL1 INFO 0123456789abcdef");
+    CHECK(board.lines.back() == "LL1 ERROR");
+    input(n, "LL1 INFO 0123456789abcdef");
+    CHECK(board.lines.back() == "LL1 INFO 0123456789abcdef N NEW -");
+    input(n, std::string("LL1 STAGE 1123456789abcdef R ") + key_hex);
+    CHECK(state.role == Role::New);
+    input(n, std::string("LL1 STAGE 0123456789abcdef R ") + key_hex);
+    CHECK(board.lines.back() == "LL1 STAGED 0123456789abcdef" && !board.started);
+    input(n, "LL1 INFO 0123456789abcdef");
+    CHECK(board.lines.back() == "LL1 INFO 0123456789abcdef R STAGED 75de808a0aacf75b83f1158ec2a4d3c2d60bd190f438a9a580d2bb27c32005d7");
+    input(n, std::string("LL1 STAGE 0123456789abcdef T ") + key_hex);
+    CHECK(board.lines.back() == "LL1 ERROR" && state.role == Role::Receiver);
+    const std::string setup = "LL1 INFO 0123456789abcdef";
+    const std::string wifi = "LL1 WIFI 0123456789abcdef ";
+    const auto sample = std::string(15, 'a') + "B";
+    input(n, wifi + sample); // STAGED: no password or radio changes
+    CHECK(!board.credentials && !board.started);
+    input(n, "LL1 ARM 0123456789abcdef");
+    CHECK(board.lines.back() == "LL1 ARMED 0123456789abcdef" && board.started);
+    input(n, wifi + sample); // ARM consumed the setup nonce
+    CHECK(!board.credentials);
+    for (const auto& bad : {sample.substr(1), std::string(16, 'a'), sample + " ", sample + "!", std::string(48, 'x') + sample}) {
+        input(n, setup);
+        input(n, wifi + bad);
+        CHECK(!board.credentials && board.lines.back() == "LL1 ERROR");
+    }
+    input(n, setup);
+    input(n, wifi + sample);
+    CHECK(board.lines.back() == "LL1 SAVED 0123456789abcdef" && board.credentials == 1);
+    input(n, wifi + sample);
+    CHECK(board.credentials == 1 && board.lines.back() == "LL1 ERROR");
+    input(n, setup);
+    board.fail_write = true;
+    input(n, wifi + sample);
+    CHECK(board.credentials == 2 && board.lines.back() == "LL1 ERROR");
+    board.fail_write = false;
+    input(n, "LL1 HELLO 0123456789abcdef");
+    CHECK(board.lines[board.lines.size()-2] == "LL1 READY 0123456789abcdef");
+    CHECK(board.lines.back() == "LL1 CAPS 0123456789abcdef CFG1");
+    for (auto bad : {"200:1:7", "1000:0.2:7", "1000:1:8", "1000:3:10", "5000:2:7", "01000:1:7",
+                     "1000:1:7 ", "1000:1:7:", "1000:1:17", "1000:1:7:8", "1000:1:", "1000:1:+7",
+                     "1000:1:4294967303", "1000:200:7"}) {
+        input(n, std::string("LL1 CONFIG 0123456789abcdef ") + bad);
+        CHECK(board.lines.back() == "LL1 ERROR");
+    }
+    input(n, "LL1 SET 0123456789abcdef 60");
+    CHECK(board.lines.back() == "LL1 ERROR");
+    input(n, "LL1 GET 0123456789abcdef");
+    board.time = 930000;
+    n.tick({});
+    CHECK(board.packets.empty() && board.lines.back() == "LL1 FAILED 0123456789abcdef");
+}
+
+struct Pair {
+    Fake tx, rx;
+    State a{Role::Tracker, key(), true}, b{Role::Receiver, key(), true};
+    Node t{tx, a}, r{rx, b};
+    Gnss gps;
+    Pair() {
+        CHECK(t.begin() && r.begin());
+        input(r, "LL1 HELLO 0123456789abcdef");
+    }
+    void tick(uint64_t ms) {
+        tx.time = rx.time = ms;
+        t.tick(gps);
+        r.tick({});
+    }
+    void deliver() { CHECK(rx.sf == tx.sent_sf.back()); r.receive(tx.packets.back(), -80, 72); }
+    void command() { CHECK(tx.sf == rx.sent_sf.back()); t.receive(rx.packets.back(), -87, 30); }
+};
+
+void reports() {
+    Pair p;
+    for (char c : std::string_view("$GNRMC,123519.125,A,4807.038,N,01131.000,E,022.4,084.4,290224,003.1,W,A,V*7B\n"))
+        p.gps.feed(c, 500);
+    p.tick(599);
+    CHECK(p.tx.packets.empty());
+    p.tick(600);
+    CHECK(p.tx.packets.size() == 1 && p.tx.listening);
+    p.deliver();
+    CHECK(p.rx.lines.back() == "LL1 P 0123456789abcdef 10 1 1709210119125 481173000 115166667 -80 72");
+    p.deliver();
+    CHECK(p.rx.lines.size() == 3 && p.rx.packets.empty());
+    p.tick(1000);
+    CHECK(!p.tx.listening);
+    p.tick(10600);
+    p.deliver();
+    CHECK(p.rx.lines.back() == "LL1 S 0123456789abcdef 10 2 -80 72");
+    // Reboots retain the high-water mark. No stale coordinates or nonce reuse.
+    Node rx(p.rx, p.b), tx(p.tx, p.a);
+    CHECK(tx.begin() && rx.begin());
+    input(rx, "LL1 HELLO 0123456789abcdef");
+    rx.receive(p.tx.packets.front(), -80, 72);
+    rx.receive(p.tx.packets.back(), -80, 72);
+    CHECK(p.rx.lines.size() == 6);
+    p.tx.time += 600;
+    tx.tick({});
+    rx.receive(p.tx.packets.back(), -80, 72);
+    CHECK(p.rx.lines.back() == "LL1 S 0123456789abcdef 10 257 -80 72");
+}
+
+void active_and_query() {
+    Pair p;
+    input(p.r, "LL1 SET 0123456789abcdef 1");
+    p.tick(600);
+    p.deliver();
+    p.tick(700);
+    p.command();
+    p.tick(1200);
+    p.deliver();
+    CHECK(p.rx.lines.back() == "LL1 APPLIED 0123456789abcdef 1");
+    // The ACK also pays the holdoff, even with a one-second reporting interval.
+    p.tick(1700);
+    CHECK(p.tx.packets.size() == 2);
+    p.tick(1800);
+    p.deliver();
+    CHECK(p.rx.lines.back() == "LL1 S 0123456789abcdef 1 3 -80 72");
+    input(p.r, "LL1 GET 0123456789abcdef");
+    p.tick(2799);
+    CHECK(p.tx.packets.size() == 3 && p.rx.packets.size() == 1);
+    p.tick(2800);
+    p.deliver();
+    p.tick(2900);
+    p.command();
+    p.tick(3400);
+    p.deliver();
+    CHECK(p.tx.saves == 1 && p.rx.lines.back() == "LL1 APPLIED 0123456789abcdef 1");
+}
+
+void lost_ack() {
+    Pair p;
+    input(p.r, "LL1 SET 0123456789abcdef 300");
+    p.tick(600);
+    p.deliver();
+    p.tick(699);
+    CHECK(p.rx.packets.empty());
+    p.tick(700);
+    CHECK(p.rx.packets.size() == 1);
+    p.command();
+    CHECK(p.a.profile == Profile::Eco && p.tx.saves == 1);
+    p.tick(1199);
+    CHECK(p.tx.packets.size() == 1 && !p.t.eco_sleep_ms());
+    p.tick(1200); // ACK lost
+    CHECK(p.tx.packets.size() == 2 && p.t.eco_sleep_ms() == 279500);
+    p.tick(300700);
+    p.deliver();
+    p.tick(300800);
+    CHECK(p.rx.packets.size() == 2);
+    p.t.receive(p.rx.packets[0], -87, 30); // delayed command bound to previous window
+    CHECK(p.tx.listening);
+    p.command();
+    p.tick(301300);
+    p.deliver();
+    CHECK(p.tx.saves == 1 && p.rx.lines.back() == "LL1 APPLIED 0123456789abcdef 300");
+    p.tick(600700);
+    p.deliver();
+    p.tick(600800);
+    CHECK(p.rx.packets.size() == 2);
+}
+
+void slider_values() {
+    unsigned valid = 0;
+    for (unsigned raw = 1; raw < 256; ++raw) {
+        const auto p = static_cast<Profile>(raw);
+        if (!period(p)) continue;
+        ++valid;
+        CHECK(profile_for(settings(p)) == p);
+    }
+    CHECK(valid == 188);
+    for (unsigned gps : gps_periods) for (unsigned radio : radio_periods) for (unsigned sf = 7; sf <= 10; ++sf) {
+        const Settings s{gps, radio, sf};
+        const auto p = profile_for(s);
+        constexpr unsigned minimum[] = {1, 2, 3, 5};
+        const bool ok = radio >= minimum[sf-7] && (gps % (radio*1000) == 0 || (radio*1000) % gps == 0);
+        CHECK(bool(period(p)) == ok);
+        if (ok) CHECK(settings(p) == s);
+    }
+    CHECK(profile_for({200, 1, 7}) == Profile::None);
+}
+
+void custom_settings() {
+    Pair p;
+    input(p.r, "LL1 CONFIG 0123456789abcdef 30000:10:10");
+    CHECK(p.rx.lines.back() == "LL1 QUEUED 0123456789abcdef");
+    p.tick(600);
+    p.deliver();
+    p.tick(700);
+    CHECK(p.b.candidate == profile_for({30000, 10, 10}));
+    p.command();
+    CHECK(p.tx.sf == 7 && p.rx.sf == 7);
+    p.tick(1200);
+    CHECK(p.tx.sent_sf.back() == 7 && p.tx.sf == 10 && p.rx.sf == 7);
+    p.deliver();
+    CHECK(p.rx.sf == 10 && p.b.profile == p.a.profile && p.b.candidate == Profile::None);
+    CHECK(p.rx.lines.back() == "LL1 APPLIED 0123456789abcdef 30000:10:10");
+    CHECK(p.tx.awake);
+    p.tick(10700);
+    p.deliver();
+    CHECK(p.rx.lines.back() == "LL1 S 0123456789abcdef 30000:10:10 3 -80 72");
+    CHECK(!p.tx.awake);
+    p.tick(11499);
+    CHECK(p.tx.listening);
+    p.tick(11500);
+    CHECK(!p.tx.listening);
+    p.tick(20702);
+    CHECK(p.tx.awake);
+    const auto sample = std::string_view("$GNRMC,123519.125,A,4807.038,N,01131.000,E,022.4,084.4,290224,003.1,W,A,V*7B\n");
+    for (char c : sample) p.gps.feed(c, 30700);
+    p.tick(30704);
+    p.deliver();
+    CHECK(p.rx.lines.back().starts_with("LL1 S ")); // a valid RMC between sample times is not due
+    p.tick(40700); // accumulated timer drift: sample due, report not yet due
+    for (char c : std::string_view("$GNRMC,123519.126,A,4807.038,N,01131.000,E,022.4,084.4,290224,003.1,W,A,V*78\n"))
+        p.gps.feed(c, 40701);
+    input(p.r, "LL1 SET 0123456789abcdef 1");
+    p.tick(40706);
+    p.deliver();
+    CHECK(p.rx.lines.back().starts_with("LL1 P 0123456789abcdef 30000:10:10 "));
+    p.tick(40806);
+    p.command();
+    p.tick(44425);
+    CHECK(p.tx.sf == 10 && p.tx.awake);
+    p.tick(44426); // SF10 reply at +3720 ms; cannot switch before it
+    p.deliver();
+    CHECK(p.rx.sf == 7 && p.tx.sf == 7 && p.tx.sent_sf.back() == 10);
+    const auto sent = p.tx.packets.size();
+    p.tick(48145);
+    CHECK(p.tx.packets.size() == sent);
+    p.tick(48146);
+    CHECK(p.tx.packets.size() == sent + 1);
+}
+
+void handover() {
+    Pair p;
+    input(p.r, "LL1 CONFIG 0123456789abcdef 1000:5:9");
+    p.tick(600);
+    p.deliver();
+    p.tick(700);
+    p.command();
+    p.tick(1200); // ACK lost; both still have their persisted settings
+    CHECK(p.tx.sf == 9 && p.rx.sf == 7);
+    p.tick(2200);
+    CHECK(p.rx.sf == 9);
+    p.tick(5700);
+    p.deliver();
+    CHECK(p.rx.lines.back().starts_with("LL1 S ") && p.b.candidate == Profile::None);
+    p.tick(5800);
+    p.command();
+    p.tick(7740);
+    p.deliver();
+    CHECK(p.tx.saves == 1 && p.rx.lines.back() == "LL1 APPLIED 0123456789abcdef 1000:5:9");
+
+    Pair dropped;
+    input(dropped.r, "LL1 CONFIG 0123456789abcdef 1000:5:8");
+    dropped.tick(600);
+    dropped.deliver();
+    dropped.tick(700); // command lost before reaching the tracker
+    dropped.tick(2200);
+    CHECK(dropped.rx.sf == 8);
+    dropped.tick(10600); // missed while listening on the requested SF
+    dropped.tick(13200);
+    CHECK(dropped.rx.sf == 7);
+    dropped.tick(20600);
+    dropped.deliver();
+    CHECK(dropped.b.candidate == Profile::None);
+    dropped.tick(20700);
+    dropped.command();
+    dropped.tick(21200);
+    // Receiver reboots before ACK. It must still be able to find the new SF.
+    Node reboot(dropped.rx, dropped.b);
+    CHECK(reboot.begin());
+    CHECK(dropped.rx.sf == 7);
+    dropped.rx.time += 16000;
+    reboot.tick({});
+    CHECK(dropped.rx.sf == 8);
+    dropped.tx.time = dropped.rx.time;
+    dropped.t.tick({});
+    reboot.receive(dropped.tx.packets.back(), -80, 72);
+    CHECK(dropped.b.profile == dropped.a.profile && dropped.b.candidate == Profile::None);
+    CHECK(dropped.rx.packets.size() == 2); // reboot does not repeat the write
+
+    Pair refusal;
+    input(refusal.r, "LL1 CONFIG 0123456789abcdef 1000:5:10");
+    refusal.tick(600);
+    refusal.deliver();
+    refusal.rx.fail_settings = true;
+    refusal.tick(700);
+    CHECK(refusal.rx.packets.empty() && refusal.rx.lines.back() == "LL1 FAILED 0123456789abcdef");
+}
+
+void failures() {
+    Pair failed_tx;
+    failed_tx.tx.fail_tx = true;
+    failed_tx.tick(600);
+    CHECK(!failed_tx.tx.listening && !failed_tx.t.fault());
+    failed_tx.tx.fail_tx = false;
+    failed_tx.tick(10600);
+    failed_tx.deliver();
+    CHECK(failed_tx.rx.lines.back() == "LL1 S 0123456789abcdef 10 2 -80 72");
+    Pair p;
+    p.tx.fail_write = true;
+    p.tick(600);
+    CHECK(p.t.fault() && p.tx.packets.empty());
+    Pair q;
+    q.tick(600);
+    q.rx.fail_write = true;
+    q.deliver();
+    CHECK(q.r.fault() && q.rx.lines.size() == 2);
+    Pair exhausted;
+    exhausted.a.reserved = max_counter;
+    Node last(exhausted.tx, exhausted.a);
+    CHECK(last.begin());
+    exhausted.tx.time = 1000;
+    last.tick({});
+    CHECK(last.fault() && exhausted.tx.packets.empty());
+    Pair lost;
+    input(lost.r, "LL1 GET 0123456789abcdef");
+    for (unsigned i = 0; i < 3; ++i) {
+        lost.tick(600 + i * 10000);
+        lost.deliver();
+        lost.tick(700 + i * 10000);
+        lost.tick(1000 + i * 10000);
+        lost.command(); // Too late: the receiver window is closed.
+    }
+    lost.tick(22200);
+    CHECK(lost.tx.packets.size() == 3 && lost.rx.packets.size() == 3);
+    CHECK(lost.rx.lines.back() == "LL1 FAILED 0123456789abcdef");
+}
+}  // namespace
+
+int main() {
+    codec();
+    usb_service();
+    provision();
+    reports();
+    active_and_query();
+    lost_ack();
+    slider_values();
+    custom_settings();
+    handover();
+    failures();
+}

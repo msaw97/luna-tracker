@@ -8,12 +8,12 @@ from pathlib import Path
 from typing import NamedTuple
 
 import pyudev
-from presets import Refuse, require
+from probe import Refuse, require
 
 TEMPLATE = Path(__file__).resolve().parents[1] / 'nix' / 'usb' / 'luna.rules.in'
 SOCKET = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]*')
 GROUP = re.compile(r'[A-Za-z_][A-Za-z0-9_-]{0,30}')
-USB_MODEL = ('2886', '0059')
+USB_MODEL = ('303a', '1001')  # USB Serial/JTAG, also used by ROM and unrelated firmware.
 
 
 def port_aliases():
@@ -85,7 +85,7 @@ def receiver_usb():
                 'Invalid Receiver USB topology.')
         node = f'/dev/bus/usb/{int(bus):03d}/{int(address):03d}'
         require(os.access(node, os.R_OK | os.W_OK),
-                f'Need read/write access to the Receiver raw USB node {node}. Serial permissions are separate.')
+                'Need read/write access to the Receiver raw USB node. Serial permissions are separate.')
         raw = os.stat(node)
         require(stat.S_ISCHR(raw.st_mode) and raw.st_rdev == usb.device_number, 'Stale Receiver USB node.')
     except (OSError, KeyError, ValueError, pyudev.DeviceNotFoundError):
@@ -98,8 +98,9 @@ def receiver_usb():
 
 def print_devices(rows, file):
     if not rows:
-        print('No supported XIAO detected. Check USB data cables and CDC ACM.', file=file)
+        print('No USB Serial/JTAG candidates detected. Check data cables and CDC ACM.', file=file)
         return
+    print('Candidates only. The same USB model can be ROM or unrelated firmware.', file=file)
     print('USB DEVICE      ALIAS               SOCKET (udev ID_PATH)', file=file)
     for row in rows:
         alias = ','.join(row['aliases']) or '—'
@@ -130,7 +131,7 @@ def setup(args, rows):
     require(args.tracker and args.receiver, 'Specify both --tracker and --receiver using luna devices.')
     sockets = {row['port']: row['socket'] for row in rows}
     require(args.tracker in sockets and args.receiver in sockets,
-            'Select two currently detected XIAO devices by /dev/ttyACM number. Run luna devices.')
+            'Select two USB candidates by /dev/ttyACM number. Run luna devices.')
     text = render(sockets[args.tracker], sockets[args.receiver], args.group, args.format)
     if args.output is None:
         print(text, end='')

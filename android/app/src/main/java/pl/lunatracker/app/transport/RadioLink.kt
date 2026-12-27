@@ -16,6 +16,7 @@ import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import pl.lunatracker.app.protocol.LinkSettings
 import pl.lunatracker.app.protocol.Snapshot
 
 /** Lifecycle, grants and state publication run on main. Only the service touches the port. */
@@ -24,22 +25,17 @@ object RadioLink {
     private val updates = MutableStateFlow(LinkState())
     val state: StateFlow<LinkState> = updates.asStateFlow()
     private var current: Attempt? = null
-    private var maintenance = false
+    private var servicing = false
 
-    /** Main thread. Prevent resume/attach and late permission callbacks from reopening CDC. */
-    internal fun reserveForFirmware() {
-        check(Looper.myLooper() == main.looper && !maintenance)
-        maintenance = true
-        disconnectWith("STOPPED")
-    }
-
-    internal fun releaseFirmware() {
+    /** Resume, USB attach and notification permission callbacks must not open a board under maintenance. */
+    internal fun serviceMode(enabled: Boolean) {
         check(Looper.myLooper() == main.looper)
-        maintenance = false // A walk must be restarted explicitly after servicing either board.
+        servicing = enabled
+        if (enabled) disconnectWith("STOPPED")
     }
 
     fun connect(context: Context, automatic: Boolean = false, requestNotifications: (() -> Unit)? = null) = onMain {
-        if (maintenance || current != null || (automatic && !updates.value.autoConnectAllowed())) return@onMain
+        if (servicing || current != null || (automatic && !updates.value.autoConnectAllowed())) return@onMain
         val app = context.applicationContext
         try {
             val usb = app.getSystemService(UsbManager::class.java)
@@ -48,7 +44,7 @@ object RadioLink {
                 return@onMain
             }
             val device = usb.receiver()
-            // Avoid a permission dialog when no unambiguous Receiver is attached.
+            // Avoid a permission dialog unless there is a single candidate.
             // On return the activity calls connect again, rechecking USB before opening it.
             if (requestNotifications != null) {
                 updates.value = LinkState("CONNECTING")
@@ -64,6 +60,14 @@ object RadioLink {
         }
     }
 
+    /** One explicit request on the current session. Observe radio.change and radio.requested for its result. */
+    fun applySettings(settings: LinkSettings) {
+        val source = state.value
+        onMain {
+            if (state.value === source) current?.commands?.offer(source, settings)
+        }
+    }
+
     fun disconnect() = onMain { disconnectWith("STOPPED") }
 
     private fun onMain(block: () -> Unit) {
@@ -74,6 +78,7 @@ object RadioLink {
 
     internal fun publish(attempt: Attempt, value: LinkState) = onMain {
         if (current === attempt) {
+            attempt.commands.published(value)
             updates.value = value
             attempt.service?.updateNotification(attempt, value)
         }
@@ -88,7 +93,7 @@ object RadioLink {
         current = null
         attempt?.close()
         // A cable loss does not make the last measurement new or confirm the next board.
-        updates.value = LinkState(status, radio.copy(readyAtMs = null, reportSeconds = null))
+        updates.value = LinkState(status, radio.disconnected())
     }
 }
 
@@ -99,6 +104,7 @@ internal class Attempt(
     val device: UsbDevice,
 ) : BroadcastReceiver() {
     val token = UUID.randomUUID().toString()
+    val commands = SettingsMailbox()
     private val grantAction = "${app.packageName}.USB_PERMISSION.$token"
     private val stopAction = "${app.packageName}.USB_STOP.$token"
     private var registered = false
@@ -177,6 +183,6 @@ internal class Attempt(
 internal const val EXTRA_ATTEMPT = "attempt"
 
 private fun UsbManager.receiver(expected: String? = null): UsbDevice {
-    val matches = deviceList.filterValues { isXiao(it.vendorId, it.productId) }
+    val matches = deviceList.filterValues { isLunaLinkCandidate(it.vendorId, it.productId) }
     return matches.getValue(selectReceiver(matches.keys.toList(), expected))
 }

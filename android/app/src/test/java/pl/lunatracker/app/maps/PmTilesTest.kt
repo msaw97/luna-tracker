@@ -12,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import pl.lunatracker.app.protocol.Fix
 
 class PmTilesTest {
     @get:Rule val folder = TemporaryFolder()
@@ -59,10 +60,11 @@ class PmTilesTest {
     }
 
     @Test fun noManufacturedFixesOrOutOfRangeProjection() {
-        assertTrue(Fixes(null, null, false).points.isEmpty())
-        val point = 50.1 to 10.2
-        assertEquals(listOf(point), Fixes(point, null, true).points)
-        assertEquals(STALE_COLOR, Fixes(point, null, true).trackerColor)
+        val empty = Fixes(emptyList(), TrailSettings(), null, false)
+        assertTrue(empty.points.isEmpty())
+        val old = empty.copy(recent = listOf(Fix(50.1, 10.2, 1, 1)), stale = true)
+        assertEquals(listOf(50.1 to 10.2), old.points)
+        assertEquals(STALE_COLOR, old.trackerColor)
         assertTrue((0.0 to 0.0).validPoint())
         assertFalse((Double.NaN to 1.0).validPoint())
         assertFalse((90.0 to 1.0).validPoint())

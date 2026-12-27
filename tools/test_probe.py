@@ -1,58 +1,80 @@
-import fcntl
-import tempfile
+"""Bounded LL1 wire/transport checks with no physical device or PTY."""
+
+import io
+import secrets
+import termios
+import time
 import unittest
-from unittest.mock import Mock, patch
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from probe import SerialException, SerialInterface, connect, describe_position, snapshot
+import probe
 
 
-class ProbeTests(unittest.TestCase):
-    def test_clock_is_not_a_position(self):
-        result = describe_position({'time': 100}, False, 120)
-        self.assertFalse(result['coordinates_present'])
-        self.assertIsNone(result['reported_age_s'])
+class WireTests(unittest.TestCase):
+    def setUp(self):
+        self.nonce = probe.nonce()
 
-    def test_position_requires_internal_source_and_is_redacted(self):
-        pos = dict(latitudeI=520123456, longitudeI=191234567, locationSource='LOC_INTERNAL', time=101)
-        result = describe_position(pos, False, 120)
-        self.assertTrue(result['internal_position_candidate'])
-        self.assertEqual(result['reported_age_s'], 19)
-        self.assertNotIn(str(pos['latitudeI']), str(result))
-        self.assertNotIn(str(pos['longitudeI']), str(result))
-        self.assertFalse(describe_position(pos, True, 120)['internal_position_candidate'])
-        pos['locationSource'] = 'LOC_EXTERNAL'
-        self.assertFalse(describe_position(pos, False, 120)['internal_position_candidate'])
+    def test_linux_exclusive_serial_avoids_modem_control_and_hangup(self):
+        with patch('serial.serialposix.fcntl.ioctl') as ioctl:
+            closed = probe.StationPort()
+            closed._update_dtr_state()
+            closed._update_rts_state()
+            ioctl.assert_not_called()
+        with patch('probe.StationPort') as serial, patch('probe.os.stat', return_value=SimpleNamespace(st_rdev=7)), \
+                patch('probe.os.fstat', return_value=SimpleNamespace(st_rdev=7)), \
+                patch('probe.termios.tcgetattr', return_value=[0, 0, termios.HUPCL | termios.CLOCAL]), \
+                patch('probe.termios.tcsetattr') as configure:
+            with probe.connect('fake') as port:
+                self.assertIs(port, serial.return_value.__enter__.return_value)
+                self.assertEqual(serial.call_args.kwargs['baudrate'], 115200)
+                self.assertTrue(serial.call_args.kwargs['exclusive'])
+                self.assertGreater(serial.call_args.kwargs['write_timeout'], 0)
+                self.assertEqual(configure.call_args.args[-1][2], termios.CLOCAL)
+            serial.return_value.__exit__.assert_called_once()
+            with patch('probe.os.fstat', return_value=SimpleNamespace(st_rdev=8)), \
+                    self.assertRaises(probe.Refuse), probe.connect('fake'):
+                self.fail('accepted changed alias')
 
-    def test_disconnect_between_close_flushes_keeps_original_error(self):
-        radio = SerialInterface(devPath='unused', connectNow=False)
-        radio.stream = Mock()
-        radio.heartbeatTimer = Mock()
-        def unplug(_):
-            radio.stream = None
-        with tempfile.NamedTemporaryFile() as f, patch.object(radio, 'connect'), \
-                patch('meshtastic.serial_interface.time.sleep', side_effect=unplug):
-            with self.assertRaisesRegex(RuntimeError, 'original failure'):
-                with connect(f.name, interface=Mock(return_value=radio)):
-                    raise RuntimeError('original failure')
-        radio.heartbeatTimer.cancel.assert_called_once()
+    def test_nonce_rejects_zero_and_wire_is_lf_terminated(self):
+        with patch('probe.secrets.token_hex', side_effect=['0' * 16, self.nonce]) as random:
+            self.assertTrue(probe.nonce() == self.nonce)
+            self.assertEqual(random.call_count, 2)
+        wire = io.BytesIO()
+        probe.send(wire, 'INFO', self.nonce)
+        self.assertTrue(wire.getvalue() == f'LL1 INFO {self.nonce}\n'.encode('ascii'))
+        for nonce in ('0' * 16, 'a' * 15, 'A' * 16, 'z' * 16, 'b' * 17):
+            with self.assertRaises(probe.Refuse):
+                probe.send(wire, 'INFO', nonce)
+        for value in ('\n', 'x' * 127, ' ', 'é'):
+            with self.assertRaises(probe.Refuse):
+                probe.send(wire, 'SET', self.nonce, value)
+        with patch.object(wire, 'write', return_value=1), self.assertRaises(probe.Refuse):
+            probe.send(wire, 'INFO', self.nonce)
 
-    def test_stream_disappearing_during_startup_is_a_transport_failure(self):
-        radio = Mock(stream=None, heartbeatTimer=None)
-        radio.connect.side_effect = lambda: radio.stream.flush()
-        with tempfile.NamedTemporaryFile() as f, self.assertRaises(SerialException):
-            with connect(f.name, interface=Mock(return_value=radio)):
-                self.fail('unexpected connection')
+    def test_frame_limits_and_invalid_replies(self):
+        def read(data):
+            return probe.receive(io.BytesIO(data), self.nonce, time.monotonic() + 1)
 
-    def test_unrelated_attribute_error_is_not_swallowed(self):
-        radio = Mock()
-        radio.close.side_effect = AttributeError('unrelated')
-        with tempfile.NamedTemporaryFile() as f, self.assertRaisesRegex(AttributeError, 'unrelated'):
-            with connect(f.name, interface=Mock(return_value=radio)):
-                pass
+        start = f'LL1 INFO {self.nonce} '.encode('ascii')
+        boundary = start.ljust(126, b'x')
+        self.assertEqual(read(boundary + b'\n')[0], 'INFO')
+        for data in (boundary + b'x\n', start + b'x\r\n', start + b'x\t\n', start + b'x\x00\n',
+                     start + b'\xff\n', start + b' x\n', b'LL1 ERROR\n', b'LL1 BOOT\n', b'\n',
+                     start.replace(b'LL1', b'LL2') + b'x\n', b'LL1 INFO 0 N NEW -\n'):
+            with self.assertRaises(probe.Refuse):
+                read(data + start + b'x\n')
 
-    def test_busy_port_is_not_touched_by_client(self):
-        with tempfile.NamedTemporaryFile() as f, patch('probe.SerialInterface') as client:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with self.assertRaises(BlockingIOError):
-                snapshot(f.name)
-            client.assert_not_called()
+    def test_truncated_frame_never_completed_by_another_command(self):
+        with patch('probe.time.monotonic', side_effect=[0, 0, 1]):
+            self.assertIsNone(probe.receive(io.BytesIO(b'LL'), self.nonce, 1))
+
+    def test_info_requires_consistent_role_state_and_full_lowercase_proof(self):
+        valid = secrets.token_hex(32)
+        for fields in (('T', 'NEW', '-'), ('N', 'NEW', valid), ('N', 'STAGED', valid), ('T', 'ARMED', '-'),
+                       ('X', 'ARMED', valid), ('T', 'STAGING', valid), ('R', 'ARMED', 'A' * 64),
+                       ('T', 'STAGED', valid[:-1]), ('T', 'STAGED', valid + '0'), ('R', 'ARMED', valid, 'x')):
+            with patch('probe.request', return_value=('INFO', *fields)), self.assertRaises(probe.Refuse):
+                probe.info(None, self.nonce)
+        with patch('probe.request', return_value=('INFO', 'R', 'ARMED', valid)):
+            self.assertTrue(valid not in repr(probe.info(None, self.nonce)))

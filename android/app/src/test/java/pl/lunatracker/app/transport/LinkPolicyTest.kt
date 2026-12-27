@@ -6,13 +6,15 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import pl.lunatracker.app.protocol.ChangeState
+import pl.lunatracker.app.protocol.LinkSettings
 import pl.lunatracker.app.protocol.Snapshot
 
 class LinkPolicyTest {
     @Test fun onlyOneMatchingDeviceAndNoSubstitutionWhileAwaitingPermission() {
-        assertTrue(isXiao(0x2886, 0x0059))
-        assertFalse(isXiao(0x2886, 0x0058))
-        assertFalse(isXiao(0x1234, 0x0059))
+        assertTrue(isLunaLinkCandidate(0x303a, 0x1001))
+        assertFalse(isLunaLinkCandidate(0x303a, 0x0009))
+        assertFalse(isLunaLinkCandidate(0x1234, 0x1001))
         assertEquals("a", selectReceiver(listOf("a"), "a"))
         failure("MISSING") { selectReceiver(emptyList()) }
         failure("MULTIPLE") { selectReceiver(listOf("a", "b"), "a") }
@@ -30,18 +32,17 @@ class LinkPolicyTest {
         for (invalid in listOf(-1, 0, 8)) failure("USB_ERROR") { writeFully(7) { _, _ -> invalid } }
     }
 
-    @Test fun deadlineOnlyAppliesDuringHandshakeAndErrorsWin() {
+    @Test fun deadlineOnlyAppliesDuringHandshakeAndRebootEndsReception() {
         assertEquals("HANDSHAKE", Snapshot().linkState(29_999).status)
         assertEquals("TIMEOUT", Snapshot().linkState(30_000).status)
         val ready = Snapshot(readyAtMs = 1200)
         assertEquals("READY", ready.linkState(90_000).status)
-        val rejected = ready.copy(error = "RECEIVER").linkState(90_000)
-        assertEquals("PROTOCOL_ERROR", rejected.status)
-        assertEquals("RECEIVER", rejected.radio.error)
+        val rejected = Snapshot(rebooted = true).linkState(90_000)
+        assertEquals("REBOOTED", rejected.status)
         assertNull(rejected.timerBaseMs())
     }
 
-    @Test fun timerStartsAtValidatedCompletionThenUsesOnlyActualContact() {
+    @Test fun timerStartsAtReadyThenUsesOnlyActualContact() {
         val ready = Snapshot(readyAtMs = 1200)
         assertNull(Snapshot().linkState(1000).timerBaseMs())
         assertEquals(1200L, ready.linkState(2000).timerBaseMs())
@@ -50,9 +51,48 @@ class LinkPolicyTest {
         assertNull(heard.copy(status = "DETACHED").timerBaseMs())
     }
 
+    @Test fun oneHandoffUntilPendingIsPublishedAndResolved() {
+        val commands = SettingsMailbox()
+        val settings = LinkSettings(5000, 15, 9)
+        val radio = Snapshot(readyAtMs = 100, contactMs = 200, reportSeconds = 10,
+            settings = LinkSettings(), configSupported = true)
+        val ready = LinkState("READY", radio)
+        commands.offer(ready.copy(status = "DETACHED"), settings)
+        commands.offer(ready.copy(radio = radio.copy(configSupported = false)), settings)
+        commands.offer(ready.copy(radio = radio.copy(settings = null)), settings)
+        commands.offer(ready, LinkSettings(gpsMs = 200))
+        assertNull(commands.take())
+        commands.offer(ready, settings)
+        commands.offer(ready, LinkSettings())
+        assertEquals(settings, commands.take())
+        commands.published(ready)
+        commands.offer(ready, settings)
+        assertNull(commands.take())
+        val pending = ready.copy(radio = radio.copy(change = ChangeState.PENDING, requested = settings))
+        commands.published(pending)
+        commands.offer(pending, settings)
+        assertNull(commands.take())
+        val done = ready.copy(radio = pending.radio.copy(change = ChangeState.APPLIED, settings = settings,
+            reportSeconds = 15))
+        commands.published(done)
+        assertNull(commands.take())
+        commands.offer(done, LinkSettings())
+        assertEquals(LinkSettings(), commands.take())
+    }
+
+    @Test fun disconnectRetainsContactButNoControlStateOrCustomPeriod() {
+        val radio = Snapshot(readyAtMs = 100, reportSeconds = 15, contactMs = 500, packets = 3,
+            settings = LinkSettings(5000, 15, 9), configSupported = true,
+            change = ChangeState.PENDING, requested = LinkSettings())
+        assertEquals(500L, radio.linkState(90_000).timerBaseMs())
+        val disconnected = radio.disconnected()
+        assertEquals(Snapshot(contactMs = 500, packets = 3), disconnected)
+        assertNull(LinkState("DETACHED", disconnected).timerBaseMs())
+    }
+
     @Test fun automaticStartRespectsDisconnectAndDenial() {
         for (status in listOf("IDLE", "MISSING", "DETACHED")) assertTrue(LinkState(status).autoConnectAllowed())
-        for (status in listOf("STOPPED", "DENIED", "CONNECTING", "READY", "PERMISSION", "PROTOCOL_ERROR", "MULTIPLE")) {
+        for (status in listOf("STOPPED", "DENIED", "CONNECTING", "READY", "PERMISSION", "REBOOTED", "MULTIPLE", "TIMEOUT")) {
             assertFalse(LinkState(status).autoConnectAllowed())
         }
     }

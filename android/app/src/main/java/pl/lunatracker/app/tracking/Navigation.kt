@@ -8,13 +8,14 @@ internal enum class Reception { OFFLINE, WAITING, NO_FIX, SILENT, STALE, CURRENT
 
 internal fun LinkState.reception(now: Long): Reception {
     if (!radio.ready || status != "READY") return Reception.OFFLINE
-    val periodSeconds = radio.warningPeriodSeconds
-    val last = radio.contactMs ?: radio.readyAtMs
+    val periodSeconds = radio.reportSeconds ?: return Reception.WAITING
+    val last = radio.contactMs ?: return Reception.WAITING
+    // Status-only reports keep contact alive even when the next GPS sample is not due yet.
+    val fixInterval = maxOf(periodSeconds * 1000L, radio.settings?.gpsMs?.toLong() ?: 0L)
     return when {
-        last != null && now - last >= periodSeconds * 3000L -> Reception.SILENT
-        radio.contactMs == null -> Reception.WAITING
+        now - last >= periodSeconds * 3000L -> Reception.SILENT
         radio.fix == null -> Reception.NO_FIX
-        radio.fix.ageMs(now) >= periodSeconds * 2000L -> Reception.STALE
+        radio.fix.ageMs(now) >= fixInterval * 2 -> Reception.STALE
         else -> Reception.CURRENT
     }
 }
@@ -34,7 +35,7 @@ internal fun direction(owner: Walker?, fix: Fix?, heading: Double?): Direction? 
     val distance = 12_742_000 * asin(sqrt(a.coerceIn(0.0, 1.0)))
     val bearing = Math.toDegrees(atan2(sin(delta) * cos(to),
         cos(from) * sin(to) - sin(from) * cos(to) * cos(delta))).compass()
-    // The GNSS accuracy of the collar is unknown. Don't use dilution as a distance in metres.
+    // The GNSS accuracy of the collar is unknown.
     val near = distance <= max(10.0, owner.accuracyM.toDouble())
     val turn = heading?.takeUnless { near }?.let { (bearing - it + 180).compass() - 180 }
     return Direction(distance, bearing, turn, near)
