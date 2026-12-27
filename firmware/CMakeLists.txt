@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 set(IDF_TARGET esp32s3)
 set(LUNA_BUILD "1" CACHE STRING "Monotonic Luna Link image revision")
-set(LUNA_OTA_PUBLIC_KEY "" CACHE FILEPATH "Owner's uncompressed P-256 public key; empty disables Wi-Fi updates")
+set(LUNA_OTA_PUBLIC_KEY "" CACHE FILEPATH "Owner's uncompressed P-256 public key; empty disables USB and Wi-Fi updates")
 if(NOT LUNA_BUILD MATCHES "^[1-9][0-9]*$" OR LUNA_BUILD GREATER 2147483647)
     message(FATAL_ERROR "LUNA_BUILD must be a positive decimal integer up to 2147483647")
 endif()

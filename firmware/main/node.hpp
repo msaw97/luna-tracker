@@ -1,6 +1,7 @@
 #pragma once
 
 #include "link.hpp"
+#include "maintenance.hpp"
 
 namespace luna {
 struct State {
@@ -29,7 +30,8 @@ struct Board {
 
 class Node {
 public:
-    Node(Board& board, State& state) : board_(board), state_(state), sent_(state.reserved) {}
+    Node(Board& board, State& state, MaintenanceButton* maintenance = nullptr)
+        : board_(board), state_(state), maintenance_(maintenance), sent_(state.reserved) {}
     bool begin(uint64_t warmup_ms = 0);
     void input(char byte);
     void tick(const Gnss& gps);
@@ -40,6 +42,7 @@ public:
 private:
     Board& board_;
     State& state_;
+    MaintenanceButton* maintenance_; // Only supplied by builds with the owner public key.
     Key radio_key_{};
     bool fault_{};
     uint64_t sent_, allowed_at_{}, next_report_{}, last_fix_{};

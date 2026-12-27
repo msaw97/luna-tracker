@@ -1,8 +1,10 @@
 #include "node.hpp"
 #include "ota.hpp"
-#include "maintenance.hpp"
 #ifdef LUNA_HAS_OTA
+#include "usb_update.hpp"
 #include "wireless.hpp"
+#include <esp_system.h>
+extern "C" const uint8_t luna_owner_pub[65];
 #endif
 #include <RadioLib.h>
 #include <driver/gpio.h>
@@ -24,6 +26,23 @@ constexpr gpio_num_t gnss_enable = GPIO_NUM_1;
 constexpr gpio_num_t dio1 = GPIO_NUM_39;
 constexpr uart_port_t gnss_port = UART_NUM_1;
 constexpr const char* fields[] = {"armed", "profile", "reserved", "received", "settings1"};
+
+#ifdef LUNA_HAS_OTA
+class SerialPort final : public UpdatePort {
+public:
+    uint64_t now() override { return esp_timer_get_time() / 1000; }
+    bool write(std::string_view bytes) override {
+        return usb_serial_jtag_write_bytes(bytes.data(), bytes.size(), pdMS_TO_TICKS(500)) ==
+               static_cast<int>(bytes.size());
+    }
+    bool wait_tx_done(uint32_t timeout_ms) override {
+        return usb_serial_jtag_wait_tx_done(pdMS_TO_TICKS(timeout_ms)) == ESP_OK;
+    }
+    int read(void* buffer, size_t capacity, uint32_t timeout_ms) override {
+        return usb_serial_jtag_read_bytes(buffer, capacity, pdMS_TO_TICKS(timeout_ms));
+    }
+};
+#endif
 
 class Xiao final : public Board {
     nvs_handle_t nvs_{};
@@ -73,6 +92,14 @@ class Xiao final : public Board {
 
 public:
     uint64_t now() override { return esp_timer_get_time() / 1000; }
+
+    MaintenanceButton* maintenance_button() {
+#ifdef LUNA_HAS_OTA
+        return &button_;
+#else
+        return nullptr;
+#endif
+    }
 
     bool load(State& s) {
         // Never erase or reset counters on an NVS error. A new pair requires a fresh key.
@@ -201,7 +228,19 @@ public:
         mbedtls_platform_zeroize(buf, sizeof(buf));
         if (node.fault()) return false;
 #ifdef LUNA_HAS_OTA
-        if (button_ready_ && button_.sample(gpio_get_level(GPIO_NUM_0) == 0, now()) && !maintenance()) return false;
+        if (button_ready_) {
+            if (!usb_serial_jtag_is_connected()) button_.cancel_usb();
+            const auto activation = button_.sample(gpio_get_level(GPIO_NUM_0) == 0, now());
+            if (activation == Activation::Wifi && !maintenance()) return false;
+            if (activation == Activation::Usb) {
+                if (listening_ && !listen(false)) return false;
+                SerialPort port;
+                usb_update(port, button_.nonce(), role_, LUNA_BUILD, luna_owner_pub);
+                // Restart even on status loss: a slot may already be selected,
+                // and unread upload bytes must never reach Node.
+                esp_restart();
+            }
+        }
 #endif
         if (tracker_) {
             n = uart_read_bytes(gnss_port, buf, sizeof(buf), 0);
@@ -236,13 +275,16 @@ extern "C" void app_main() {
     using namespace luna;
     const auto image = boot_image();
     usb_serial_jtag_driver_config_t usb = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+#ifdef LUNA_HAS_OTA
+    usb.rx_buffer_size = 4096; // more than twice the largest granted DATA frame (< 1.5 KiB)
+#endif
     const bool usb_ready = usb_serial_jtag_driver_install(&usb) == ESP_OK;
     static Xiao board;
     static State state;
     static Gnss gps;
     if (usb_ready) board.usb("LL1 BOOT");
     const bool loaded = usb_ready && image != BootImage::Unknown && board.load(state);
-    Node node(board, state); // Snapshot the counter reservation only after loading NVS.
+    Node node(board, state, board.maintenance_button()); // Snapshot the reservation only after loading NVS.
     const bool waking = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
     // Run role-specific initialization, but don't process commands, transmit, or
     // enter Eco sleep until the bootloader knows this image is healthy.

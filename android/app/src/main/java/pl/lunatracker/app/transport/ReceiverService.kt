@@ -121,7 +121,7 @@ class ReceiverService : Service() {
         private const val NOTIFICATION_ID = 1
 
         // Serialize close/reopen even across service instances.
-        private val serial = Executors.newSingleThreadExecutor()
+        internal val serial = Executors.newSingleThreadExecutor()
 
         private fun receive(attempt: Attempt) {
             if (attempt.cancelled) return
@@ -145,7 +145,7 @@ class ReceiverService : Service() {
                             session.tick(now)
                         }
                         attempt.commands.take()?.let { settings ->
-                            session.configure(settings, now)?.let(port::write)
+                            session.configure(settings, now)?.let(port::sendAndClear)
                         }
                         val next = session.snapshot.linkState(now - start)
                         if (next.status == "REBOOTED" || next.status == "TIMEOUT") {

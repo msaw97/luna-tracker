@@ -8,7 +8,7 @@
     <string name="ota_receiver">Odbiornik (R)</string>
     <string name="ota_safety">Na czas aktualizacji śledzenie zostanie wstrzymane. Zdejmij urządzenie ze zwierzęcia. Podłącz anteny LoRa i Wi-Fi. Zapewnij stabilne zasilanie do końca restartu.</string>
     <string name="ota_activate">Włącz OTA tylko na jednym urządzeniu. Gdy jest wybudzone i w stanie ARMED, przytrzymaj BOOT przez około 4 sekundy i puść. Masz 3 minuty na połączenie z Wi-Fi i przesłanie pliku.</string>
-    <string name="ota_join">W ustawieniach telefonu połącz się z własną siecią Luna-Link-%1$s, używając hasła WPA2 ustawionego w Setup Station. Pozostań w sieci bez Internetu i wróć tutaj.</string>
+    <string name="ota_join">W ustawieniach telefonu połącz się z własną siecią Luna-Link-%1$s, używając hasła WPA2 ustawionego przez USB. Pozostań w sieci bez Internetu i wróć tutaj.</string>
     <string name="ota_settings">Otwórz ustawienia Wi-Fi</string>
     <string name="ota_check">Sprawdź wersję (tylko odczyt)</string>
     <string name="ota_review">Przejrzyj aktualizację radia</string>

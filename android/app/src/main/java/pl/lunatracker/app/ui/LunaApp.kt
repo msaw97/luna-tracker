@@ -21,9 +21,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.lunatracker.app.R
 import pl.lunatracker.app.firmware.FirmwareCard
 import pl.lunatracker.app.firmware.FirmwareController
+import pl.lunatracker.app.firmware.PhoneSetup
+import pl.lunatracker.app.firmware.SetupPage
 import pl.lunatracker.app.updates.UpdateController
 import pl.lunatracker.app.updates.UpdatesCard
 import pl.lunatracker.app.maps.OfflineMap
@@ -43,6 +46,11 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
     var edits by rememberSaveable { mutableStateOf<SettingsDraft?>(null) }
     var recenter by rememberSaveable { mutableIntStateOf(0) }
     val appSettings = remember(activity) { AppSettings(activity.applicationContext) }
+    val setup by PhoneSetup.state.collectAsStateWithLifecycle()
+    setup?.let {
+        SetupPage(it)
+        return
+    }
     val phone = phoneSensors(activity, now, page == Page.FIND)
     val reception = link.reception(now)
     val fix = link.radio.fix
@@ -108,10 +116,18 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                                 Text(stringResource(R.string.hardware_hint), style = MaterialTheme.typography.bodyMedium)
                             }
                             if (link.receiverReady) ReceptionDetails(link.radio)
+                            val firmware = remember(activity) { ViewModelProvider(activity)[FirmwareController::class.java] }
+                            val ota by firmware.state.collectAsStateWithLifecycle()
+                            CardBlock(R.string.setup_title) {
+                                Text(stringResource(R.string.setup_intro), style = MaterialTheme.typography.bodyMedium)
+                                Button(onClick = { if (!firmware.state.value.busy) PhoneSetup.enter(activity.application) },
+                                    enabled = !ota.busy, modifier = Modifier.fillMaxWidth()) {
+                                    Text(stringResource(R.string.setup_open))
+                                }
+                            }
+                            FirmwareCard(firmware)
                             val updates = remember(activity) { ViewModelProvider(activity)[UpdateController::class.java] }
                             UpdatesCard(updates)
-                            val firmware = remember(activity) { ViewModelProvider(activity)[FirmwareController::class.java] }
-                            FirmwareCard(firmware)
                         }
                     }
                 }

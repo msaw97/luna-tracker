@@ -8,7 +8,7 @@
     <string name="ota_receiver">Receiver (R)</string>
     <string name="ota_safety">OTA stops tracking. Remove the unit from your pet first. Keep the LoRa and Wi-Fi antennas attached and power stable until the radio restarts.</string>
     <string name="ota_activate">Activate only one radio at a time. While it is awake and ARMED, hold BOOT for about 4 seconds, then release. You have 3 minutes to join Wi-Fi and upload the file.</string>
-    <string name="ota_join">In phone settings, join your Luna-Link-%1$s network with the WPA2 password configured in Setup Station. Stay connected without Internet and return here.</string>
+    <string name="ota_join">In phone settings, join your Luna-Link-%1$s network with the WPA2 password configured over USB. Stay connected without Internet and return here.</string>
     <string name="ota_settings">Open Wi-Fi settings</string>
     <string name="ota_check">Check current build (read only)</string>
     <string name="ota_review">Review radio update</string>

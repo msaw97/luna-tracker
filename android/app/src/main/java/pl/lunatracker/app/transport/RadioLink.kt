@@ -25,9 +25,17 @@ object RadioLink {
     private val updates = MutableStateFlow(LinkState())
     val state: StateFlow<LinkState> = updates.asStateFlow()
     private var current: Attempt? = null
+    private var servicing = false
+
+    /** Resume, USB attach and notification permission callbacks must not open a board under maintenance. */
+    internal fun serviceMode(enabled: Boolean) {
+        check(Looper.myLooper() == main.looper)
+        servicing = enabled
+        if (enabled) disconnectWith("STOPPED")
+    }
 
     fun connect(context: Context, automatic: Boolean = false, requestNotifications: (() -> Unit)? = null) = onMain {
-        if (current != null || (automatic && !updates.value.autoConnectAllowed())) return@onMain
+        if (servicing || current != null || (automatic && !updates.value.autoConnectAllowed())) return@onMain
         val app = context.applicationContext
         try {
             val usb = app.getSystemService(UsbManager::class.java)

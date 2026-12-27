@@ -95,6 +95,66 @@ void input(Node& node, const std::string& line) {
     node.input('\n');
 }
 
+void usb_service() {
+    const std::string nonce = "1234567890abcdef";
+    const std::string version = "LL1 VERSION " + nonce;
+    const std::string update = "LL1 UPDATE " + nonce;
+    for (bool keyed : {false, true}) {
+        Fake board;
+        State state;
+        MaintenanceButton button;
+        Node node(board, state, keyed ? &button : nullptr);
+        CHECK(node.begin());
+        const std::string build = keyed ? " 12345 1" : " 12345 0";
+        for (auto line : {"LL1 VERSION 0000000000000000", "LL1 VERSION 1123456789abcdef ",
+                          "LL1 VERSION 1234567890abcdeF", "LL1 VERSION abc", "LL1 VERSION 1234567890abcde\r"}) {
+            input(node, line);
+            CHECK(board.lines.back() == "LL1 ERROR");
+        }
+        input(node, version);
+        CHECK(board.lines.back() == version + " N NEW" + build);
+        input(node, update + " N 12345");
+        CHECK(board.lines.back() == "LL1 ERROR");
+        input(node, "LL1 STAGE " + nonce + " R " + key_hex); // VERSION did not grant setup access.
+        CHECK(board.lines.back() == "LL1 ERROR" && state.role == Role::New);
+        input(node, "LL1 INFO aaaaaaaaaaaaaaaa");
+        input(node, version);
+        input(node, std::string("LL1 STAGE aaaaaaaaaaaaaaaa R ") + key_hex);
+        CHECK(board.lines.back() == "LL1 STAGED aaaaaaaaaaaaaaaa");
+        input(node, version);
+        CHECK(board.lines.back() == version + " R STAGED" + build);
+        input(node, update + " R 12345");
+        CHECK(board.lines.back() == "LL1 ERROR");
+        input(node, "LL1 INFO aaaaaaaaaaaaaaaa");
+        input(node, "LL1 ARM aaaaaaaaaaaaaaaa");
+        input(node, "LL1 HELLO aaaaaaaaaaaaaaaa");
+        input(node, version);
+        CHECK(board.lines.back() == version + " R ARMED" + build);
+        input(node, "LL1 GET aaaaaaaaaaaaaaaa");
+        CHECK(board.lines.back() == "LL1 QUEUED aaaaaaaaaaaaaaaa");
+        input(node, version);
+        input(node, "LL1 SET aaaaaaaaaaaaaaaa 10"); // pending GET still owns this session
+        CHECK(board.lines.back() == "LL1 ERROR");
+        for (auto suffix : {" T 12345", " R 12346", " R 012345", " R 12345 ", " R", ""}) {
+            input(node, update + suffix);
+            CHECK(board.lines.back() == "LL1 ERROR");
+        }
+        input(node, update + " R 12345");
+        CHECK(board.lines.back() == (keyed ? "LL1 WAIT " + nonce : "LL1 ERROR"));
+        button.sample(false, 1);
+        button.sample(true, 1000);
+        node.input('x'); // Any pipelined input disarms the short gesture.
+        CHECK(button.sample(false, 2000) == Activation::None);
+        node.input('\n');
+        input(node, update + " R 12345");
+        button.sample(false, 2001);
+        button.sample(true, 3000);
+        CHECK(button.sample(false, 4000) == (keyed ? Activation::Usb : Activation::None));
+        if (keyed) CHECK(button.nonce() == nonce);
+        CHECK(board.saves == 0 && board.credentials == 0 && !node.fault());
+    }
+}
+
 void provision() {
     Fake board;
     State state;
@@ -436,6 +496,7 @@ void failures() {
 
 int main() {
     codec();
+    usb_service();
     provision();
     reports();
     active_and_query();

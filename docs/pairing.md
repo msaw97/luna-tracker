@@ -1,5 +1,7 @@
 # Luna Link Setup Station
 
+**Using Android instead?** Follow [USB setup on the phone](phone-setup.md) for sequential provisioning and maintenance. Never mix tools or sessions mid-pairing.
+
 Use the Linux CLI to provision **two new boards running the same [Luna Link firmware](luna-link.md)**. The `tracker` socket is for the Transmitter (`T`); `receiver` is for the Receiver (`R`). The station does not flash, erase, back up or rekey boards.
 
 **Test scope:** the CLI sequence below was exercised offline with fake serial ports, including failures and refusals. USB rules were checked with synthetic sockets. No physical provisioning, RF or guest passthrough test is implied.

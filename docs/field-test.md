@@ -2,6 +2,11 @@
 
 **Not yet tested on hardware or released.** This is a checklist, not a test record. The current NVS settings and OTA paths still need bench and field validation. A USB handshake, a radio report and a fresh GNSS measurement are three different results. Record each separately.
 
+## Android commissioning
+
+- [ ] Follow the [phone checklist](phone-setup.md#bench-validation) on a dedicated test pair, first without any flash writes. Confirm USB grant denial, cancellation, target change rejection, reset and recovery before supervised commissioning.
+- [ ] Verify a new pair after both restarts, then check separate Wi-Fi passwords. Exercise [signed USB maintenance](usb-update.md) independently of Wi-Fi.
+
 ## A/B bench checks
 
 Use a dedicated test pair, a recovery plan, antennas and stable power. These checks require separate authorization. Use the [A/B layout](luna-link.md#ab-firmware-layout), [signed updates](ota.md) with a test identity and this branch's Android APK.

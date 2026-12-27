@@ -1,5 +1,4 @@
 #include "node.hpp"
-#include "maintenance.hpp"
 #include <mbedtls/platform_util.h>
 #include <algorithm>
 #include <charconv>
@@ -55,6 +54,8 @@ void Node::output(const char* fmt, ...) {
 }
 
 void Node::input(char byte) {
+    // Never switch parsers with a pipelined line or partial command in flight.
+    if (maintenance_) maintenance_->cancel_usb();
     if (byte == '\n') {
         if (used_ && (used_ >= sizeof(line_) || !command({line_, used_}))) board_.usb("LL1 ERROR");
         mbedtls_platform_zeroize(line_, sizeof(line_));
@@ -76,6 +77,20 @@ bool Node::command(std::string_view line) {
     auto nonce = line.substr(0, 16);
     if (!valid_hex(nonce, 16)) return false;
     const auto args = line.substr(16);
+    const char* status = state_.armed ? "ARMED" : state_.role == Role::New ? "NEW" : "STAGED";
+    if (verb == "VERSION" && args.empty()) {
+        output("LL1 VERSION %.16s %c %s %u %d", nonce.data(), static_cast<char>(state_.role), status,
+               static_cast<unsigned>(LUNA_BUILD), maintenance_ ? 1 : 0);
+        return true;
+    }
+    if (verb == "UPDATE" && maintenance_ && state_.armed &&
+        (state_.role == Role::Tracker || state_.role == Role::Receiver)) {
+        char expected[16];
+        std::snprintf(expected, sizeof(expected), " %c %u", static_cast<char>(state_.role), static_cast<unsigned>(LUNA_BUILD));
+        if (args != expected || !maintenance_->request_usb(nonce, board_.now())) return false;
+        output("LL1 WAIT %s", maintenance_->nonce());
+        return true;
+    }
     if (verb == "INFO" && args.empty()) {
         session_[0] = 0;
         request_ = {};
@@ -89,7 +104,6 @@ bool Node::command(std::string_view line) {
                 proof[i*2 + 1] = hex[hmac[i] & 15];
             }
         }
-        const char* status = state_.armed ? "ARMED" : state_.role == Role::New ? "NEW" : "STAGED";
         output("LL1 INFO %s %c %s %s", setup_, static_cast<char>(state_.role), status, proof);
         return true;
     }

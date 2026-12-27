@@ -8,17 +8,17 @@
 L76K ── RMC, 9600 baud ──► Transmitter ── LoRa reports ──► Receiver ── LL1 over USB ──► Android
 ```
 
-Both ends use a Seeed XIAO ESP32S3 with a Wio-SX1262 and **the same firmware image**: native C++20 on ESP-IDF 5.5.x with RadioLib 8.0.0. The Setup Station assigns the roles, not the build.
+Both ends use a Seeed XIAO ESP32S3 with a Wio-SX1262 and **the same firmware image**: native C++20 on ESP-IDF 5.5.x with RadioLib 8.0.0. [Android USB setup](phone-setup.md) or the Setup Station assigns the roles, not the build.
 
 - The **Transmitter** reads the L76K over UART. When a sample and report are due together, it sends the latest fix if fresh and new. Otherwise it sends status at report time, including between slow GPS samples.
 - The **Receiver** checks the authenticity and counter of incoming datagrams before forwarding reports to the USB host. The radio link is direct, with no mesh or relays. See [radio settings and airtime](radio-evidence.md).
 - The **Android phone** powers the Receiver in USB host mode. Its own location and heading help the walker find the last reported point. They never substitute for the Transmitter’s position.
 
-## Setup Station
+## Provisioning
 
-With antennas attached, install the [firmware](luna-link.md) on both boards. Use the [Setup Station](pairing.md) over two separate USB connections to provision two fresh boards with their roles and a new shared key. Verify the staged pair before arming it. Arming enables radio operation; a successful USB check alone does not establish radio contact.
+With antennas attached, install the [firmware](luna-link.md) on both boards. Use [Android](phone-setup.md) with one USB OTG cable in sequence or the [Setup Station](pairing.md) over two separate USB connections to provision two fresh boards with their roles and a new shared key. Verify the staged pair before arming it. Arming enables radio operation; a successful USB check alone does not establish radio contact.
 
-The station can query settings and select [three presets](pairing.md#setup-station-profiles). Only Android offers custom changes. Separately, the phone can send a signed [firmware update](ota.md) to one radio over its temporary Wi-Fi access point. Tracking on that radio is suspended during the update.
+The station can query settings and select [three presets](pairing.md#setup-station-profiles). Only Android offers custom changes. Separately, the phone can send a signed firmware update to one radio over [USB](usb-update.md) or its temporary [Wi-Fi access point](ota.md). Tracking on that radio is suspended during the update.
 
 ## Tracker settings
 
@@ -49,4 +49,4 @@ A USB disconnect takes precedence over radio silence, and radio silence over a s
 
 ## Offline use
 
-Tracking needs no Setup Station, SIM, internet service or account. The app shows live session data, not sample points or saved walks. MapLibre renders [local PMTiles](offline-maps.md); without a pack, positions still appear on a blank background. Only explicit map downloads and [APK updates](installation.md#in-app-updates) need internet. Radio firmware updates use local Wi-Fi.
+Tracking needs no Setup Station, SIM, internet service or account. The app shows live session data, not sample points or saved walks. MapLibre renders [local PMTiles](offline-maps.md); without a pack, positions still appear on a blank background. Only explicit map downloads and [APK updates](installation.md#in-app-updates) need internet. Radio firmware updates support USB and local Wi-Fi.

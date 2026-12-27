@@ -1,7 +1,9 @@
 #include "maintenance.hpp"
 #include "ota.hpp"
 #include "transfer.hpp"
+#include "usb_update.hpp"
 #include <esp_ota_ops.h>
+#include <mbedtls/base64.h>
 #include <mbedtls/ecdsa.h>
 #include <mbedtls/sha256.h>
 #include <algorithm>
@@ -11,6 +13,7 @@
 #include <fstream>
 #include <iterator>
 #include <random>
+#include <string>
 #include <vector>
 
 namespace {
@@ -84,13 +87,128 @@ UpdateResult upload(const Bytes& package, Role role = Role::Tracker, uint32_t cu
     input.wire.insert(input.wire.end(), package.begin(), package.end());
     return receive_update(input, role, current, owner);
 }
+const std::string nonce = "0123456789abcdef";
 void button() {
+    using enum Activation;
     MaintenanceButton b;
-    CHECK(!b.sample(true, 0) && !b.sample(false, 5000));
-    CHECK(!b.sample(true, 6000) && b.held() && !b.sample(false, 8999));
-    CHECK(!b.sample(true, 9000) && b.sample(false, 12000) && !b.held());
-    CHECK(!b.sample(true, 13000) && !b.sample(true, 23001) && !b.held());
-    CHECK(!b.sample(false, 23002));
+    CHECK(b.sample(true, 0) == None && b.sample(false, 5000) == None);
+    CHECK(b.sample(true, 6000) == None && b.held() && b.sample(false, 8999) == None);
+    CHECK(b.sample(true, 9000) == None && b.sample(false, 12000) == Wifi && !b.held());
+    CHECK(b.sample(true, 13000) == None && b.sample(true, 23001) == None && !b.held());
+    CHECK(b.sample(false, 23002) == None);
+    CHECK(b.request_usb(nonce, 24000));
+    CHECK(b.sample(true, 24001) == None && b.sample(false, 25001) == None); // not released first
+    CHECK(b.sample(true, 26000) == None && !b.request_usb(nonce, 26100));
+    CHECK(b.sample(false, 27000) == Usb);
+    CHECK(b.sample(true, 28000) == None && b.sample(false, 29000) == None); // consumed
+    CHECK(b.request_usb(nonce, 30000) && b.sample(false, 30001) == None);
+    CHECK(b.sample(true, 59000) == None && b.sample(false, 60000) == None); // expired
+    CHECK(b.request_usb(nonce, 61000) && b.sample(false, 61001) == None);
+    CHECK(b.sample(true, 62000) == None && b.sample(false, 66000) == Wifi);
+}
+
+enum class Wire { Normal, Stale, Repeat, BadData, Noise, Truncated, Slow, Deadline, WriteError,
+                  StatusWriteError, DrainTimeout };
+struct Usb final : UpdatePort {
+    const Bytes& package;
+    const Wire mode;
+    uint64_t time{};
+    size_t offset{}, used{};
+    bool waited{};
+    std::string frame, status;
+    Usb(const Bytes& data, Wire mode) : package(data), mode(mode) {}
+    uint64_t now() override {
+        // Expire the whole window between frames (e.g. during flash erase),
+        // even though no individual frame took longer than its own deadline.
+        if (mode == Wire::Deadline && flash.started) return 600000;
+        return time;
+    }
+    bool write(std::string_view bytes) override {
+        CHECK(status.empty());
+        if (!bytes.starts_with("LL1 NEXT ")) {
+            status = bytes;
+            return mode != Wire::StatusWriteError;
+        }
+        CHECK(used == frame.size() && offset < package.size()); // no pipelining
+        CHECK(flash.started == (offset >= 400));
+        const size_t count = offset == 0 ? 112 : offset == 112 ? 288 : std::min<size_t>(1024, package.size() - offset);
+        CHECK(bytes == "LL1 NEXT " + nonce + " " + std::to_string(offset) + " " + std::to_string(count) + "\n");
+        if (mode == Wire::WriteError) return false;
+        uint8_t encoded[1400];
+        size_t length{};
+        CHECK(!mbedtls_base64_encode(encoded, sizeof(encoded), &length, package.data() + offset, count));
+        frame = "LL1 DATA " + nonce + " " + std::to_string(offset) + " " + reinterpret_cast<char*>(encoded) + "\n";
+        CHECK(frame.size() < 1500);
+        used = 0;
+        if (mode == Wire::Stale) frame[9] = 'f';
+        if (mode == Wire::BadData) frame[frame.size() - 3] = '!';
+        if (mode == Wire::Noise) frame.replace(0, 5, "LL1 S");
+        if (mode == Wire::Repeat && offset == 1424) frame.replace(26, 4, "0400");
+        if (mode == Wire::Truncated && offset >= 400) frame.pop_back();
+        offset += count;
+        return true;
+    }
+    bool wait_tx_done(uint32_t timeout) override {
+        CHECK(!status.empty() && !waited && mode != Wire::StatusWriteError);
+        CHECK(timeout && timeout <= 500);
+        waited = true;
+        return mode != Wire::DrainTimeout;
+    }
+    int read(void* buffer, size_t capacity, uint32_t timeout) override {
+        CHECK(timeout && timeout <= 10000);
+        if (mode == Wire::Slow) time += 3500;
+        const auto count = std::min({capacity, frame.size() - used, size_t(61)});
+        std::memcpy(buffer, frame.data() + used, count);
+        used += count;
+        return count;
+    }
+};
+
+void usb_transfers(const Bytes& package) {
+    for (auto role : {Role::Receiver, Role::Tracker}) {
+        flash = {};
+        Usb port(package, Wire::Normal);
+        const auto outcome = usb_update(port, nonce, role, 1, owner);
+        CHECK(outcome.result == UpdateResult::Selected && outcome.status_sent && port.waited);
+        CHECK(port.status == "LL1 REBOOT " + nonce + "\n" && port.offset == package.size());
+        CHECK(flash.selected && flash.data == Bytes(package.begin() + 112, package.end()));
+    }
+    for (auto mode : {Wire::Stale, Wire::Repeat, Wire::BadData, Wire::Noise, Wire::Truncated,
+                      Wire::Slow, Wire::Deadline, Wire::WriteError}) {
+        flash = {};
+        Usb port(package, mode);
+        const auto outcome = usb_update(port, nonce, Role::Tracker, 1, owner);
+        CHECK(outcome.result == UpdateResult::Rejected && outcome.status_sent && port.waited);
+        CHECK(port.status == "LL1 ERROR " + nonce + "\n" && !flash.selected && !flash.prefix);
+        if (mode == Wire::Truncated || mode == Wire::Repeat || mode == Wire::Deadline) CHECK(flash.aborted);
+        else CHECK(!flash.started);
+    }
+    for (size_t pos : {48, 144, 3000}) {
+        flash = {};
+        Bytes damaged = package;
+        damaged[pos] ^= 1;
+        Usb port(damaged, Wire::Normal);
+        const auto outcome = usb_update(port, nonce, Role::Tracker, 1, owner);
+        CHECK(outcome.result == UpdateResult::Rejected && outcome.status_sent && port.waited);
+        CHECK(port.status == "LL1 ERROR " + nonce + "\n" && !flash.selected && !flash.prefix);
+        if (pos == 3000) CHECK(flash.aborted);
+        else CHECK(!flash.started);
+    }
+    // A lost REBOOT or ERROR must not change the actual slot selection.
+    for (auto fail : {Fail::None, Fail::Select}) {
+        for (auto mode : {Wire::Normal, Wire::StatusWriteError, Wire::DrainTimeout}) {
+            flash = {};
+            flash.fail = fail;
+            Usb port(package, mode);
+            const auto outcome = usb_update(port, nonce, Role::Receiver, 1, owner);
+            CHECK(flash.selected == (fail == Fail::None));
+            CHECK(outcome.result == (flash.selected ? UpdateResult::Selected : UpdateResult::Rejected));
+            CHECK(port.status == (flash.selected ? "LL1 REBOOT " : "LL1 ERROR ") + nonce + "\n");
+            CHECK(port.waited == (mode != Wire::StatusWriteError));
+            CHECK(outcome.status_sent == (mode == Wire::Normal));
+        }
+    }
+    flash = {};
 }
 }  // namespace
 
@@ -147,6 +265,7 @@ int main(int argc, char** argv) {
         package.assign(std::istreambuf_iterator<char>(input), {});
         CHECK(package.size() > 4096);
     } else package = fixture();
+    usb_transfers(package);
     Input probe;
     CHECK(receive_update(probe, Role::Receiver, 1, owner) == UpdateResult::Probe);
     CHECK(upload(package, Role::Receiver) == UpdateResult::Rejected);

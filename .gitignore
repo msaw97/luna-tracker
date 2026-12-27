@@ -17,4 +17,5 @@ local.properties
 *.gpx
 private/
 *.luna
+*.lunafactory
 *.pem
