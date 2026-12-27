@@ -141,6 +141,11 @@ class ReceiverService : Service() {
                             } finally {
                                 bytes.fill(0)
                             }
+                        } else {
+                            session.tick(now)
+                        }
+                        attempt.commands.take()?.let { settings ->
+                            session.configure(settings, now)?.let(port::write)
                         }
                         val next = session.snapshot.linkState(now - start)
                         if (next.status == "REBOOTED" || next.status == "TIMEOUT") {

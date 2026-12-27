@@ -19,7 +19,7 @@ namespace {
 constexpr gpio_num_t gnss_enable = GPIO_NUM_1;
 constexpr gpio_num_t dio1 = GPIO_NUM_39;
 constexpr uart_port_t gnss_port = UART_NUM_1;
-constexpr const char* fields[] = {"armed", "profile", "reserved", "received"};
+constexpr const char* fields[] = {"armed", "profile", "reserved", "received", "settings1"};
 
 class Xiao final : public Board {
     nvs_handle_t nvs_{};
@@ -68,8 +68,15 @@ public:
             !read(Field::Armed, armed) || armed > 1 || !read(Field::Profile, profile) || profile > 3 || !profile ||
             !read(Field::Reserved, s.reserved) || !read(Field::Received, s.received)) return false;
         s.armed = armed;
-        s.profile = static_cast<Profile>(profile);
-        return true;
+        // Leave the original 1..3 profile key readable by an older A/B slot.
+        uint64_t saved{};
+        const auto result = nvs_get_u64(nvs_, "settings1", &saved);
+        if (result == ESP_ERR_NVS_NOT_FOUND) saved = profile;
+        else if (result != ESP_OK || saved > 0xffff) return false;
+        s.profile = static_cast<Profile>(saved & 0xff);
+        s.candidate = static_cast<Profile>(saved >> 8);
+        return period(s.profile) && (s.candidate == Profile::None ||
+            (s.role == Role::Receiver && period(s.candidate) && settings(s.candidate).sf != settings(s.profile).sf));
     }
 
     bool persist(Field field, uint64_t value) override {
@@ -91,14 +98,28 @@ public:
         return ok;
     }
 
-    bool start(Role role) override {
+    bool gps_power(bool awake) override {
+        return tracker_ && gpio_set_level(gnss_enable, awake) == ESP_OK &&
+               (!awake || uart_flush_input(gnss_port) == ESP_OK);
+    }
+
+    bool tune(unsigned sf) override {
+        if (sf < 7 || sf > 10 || radio_.standby() != RADIOLIB_ERR_NONE ||
+            radio_.setSpreadingFactor(sf) != RADIOLIB_ERR_NONE) return false;
+        listening_ = false;
+        const auto airtime = radio_.getTimeOnAir(Frame{}.size());
+        const auto spec = timing[sf - 7];
+        return airtime >= spec.airtime_us - 1000 && airtime <= spec.max_ms * 1000;
+    }
+
+    bool start(Role role, unsigned sf) override {
         tracker_ = role == Role::Tracker;
         if (tracker_ && !gps_init()) return false;
         // RadioLib 8 uses integer Hz (not MHz/kHz as in earlier releases).
         ConfigLoRa_t cfg{};
         cfg.frequency = 869525000;
         cfg.bandwidth = 250000;
-        cfg.spreadingFactor = 7;
+        cfg.spreadingFactor = sf;
         cfg.codingRate = 5;
         cfg.syncWord = RADIOLIB_LORA_SYNC_WORD_PRIVATE;
         cfg.power = 5;
@@ -107,8 +128,7 @@ public:
         if (radio_.begin(cfg) != RADIOLIB_ERR_NONE || radio_.setDio2AsRfSwitch(true) != RADIOLIB_ERR_NONE ||
             radio_.setCRC(2) != RADIOLIB_ERR_NONE) return false;
         radio_.setRfSwitchPins(38, RADIOLIB_NC);
-        auto airtime = radio_.getTimeOnAir(Frame{}.size());
-        return airtime >= 45000 && airtime <= 50000 && (tracker_ || listen(true));
+        return tune(sf) && (tracker_ || listen(true));
     }
 
     bool listen(bool enabled) override {

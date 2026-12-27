@@ -1,11 +1,38 @@
 package pl.lunatracker.app.transport
 
+import java.util.concurrent.atomic.AtomicReference
+import pl.lunatracker.app.protocol.ChangeState
+import pl.lunatracker.app.protocol.LinkSettings
 import pl.lunatracker.app.protocol.Snapshot
 
 data class LinkState(
     val status: String = "IDLE",
     val radio: Snapshot = Snapshot(),
 )
+
+internal fun Snapshot.disconnected(): Snapshot = copy(
+    readyAtMs = null, reportSeconds = null, settings = null, configSupported = false,
+    change = ChangeState.IDLE, requested = null,
+)
+
+/** A single handoff per attempt. Only take() runs on the USB worker. */
+internal class SettingsMailbox {
+    private val outgoing = AtomicReference<LinkSettings?>()
+    private var submitting = false
+
+    fun offer(state: LinkState, settings: LinkSettings) {
+        if (submitting || state.status != "READY" || !state.radio.canRequest(settings)) return
+        submitting = true
+        outgoing.set(settings)
+    }
+
+    fun take(): LinkSettings? = outgoing.getAndSet(null)
+
+    fun published(state: LinkState) {
+        // Block double taps even between take() and the main thread seeing PENDING.
+        if (state.radio.change == ChangeState.PENDING) submitting = false
+    }
+}
 
 internal class LinkFailure(val status: String) : Exception()
 

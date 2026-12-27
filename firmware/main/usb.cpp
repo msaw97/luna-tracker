@@ -1,6 +1,7 @@
 #include "node.hpp"
 #include <mbedtls/platform_util.h>
 #include <algorithm>
+#include <charconv>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -18,6 +19,20 @@ bool parse_key(std::string_view text, Key& key) {
     for (size_t i = 0; i < key.size(); ++i)
         key[i] = static_cast<uint8_t>(hex.find(text[2*i]) * 16 + hex.find(text[2*i+1]));
     return std::any_of(key.begin(), key.end(), [&](auto v) { return v != key[0]; });
+}
+
+Profile parse_settings(std::string_view value) {
+    Settings s{};
+    for (auto part : {&s.gps_ms, &s.seconds, &s.sf}) {
+        if (value.empty() || value.front() == '0') return Profile::None;
+        auto end = value.data() + value.size();
+        const auto [stop, error] = std::from_chars(value.data(), end, *part);
+        if (error != std::errc{}) return Profile::None;
+        if (part == &s.sf) return stop == end ? profile_for(s) : Profile::None;
+        if (stop == end || *stop != ':') return Profile::None;
+        value.remove_prefix(stop - value.data() + 1);
+    }
+    return Profile::None;
 }
 
 Profile parse_period(std::string_view value) {
@@ -106,14 +121,17 @@ bool Node::command(std::string_view line) {
         request_ = {};
         std::memcpy(session_, nonce.data(), 16);
         output("LL1 READY %s", session_);
+        output("LL1 CAPS %s CFG1", session_);
         return true;
     }
     if (nonce != session_ || request_.kind != Kind{}) return false;
     if (verb == "GET" && args.empty()) {
         request_.kind = Kind::Get;
-    } else if (verb == "SET" && args.starts_with(' ') && period(parse_period(args.substr(1)))) {
+    } else if ((verb == "SET" || verb == "CONFIG") && args.starts_with(' ')) {
+        const auto desired = verb == "SET" ? parse_period(args.substr(1)) : parse_settings(args.substr(1));
+        if (desired == Profile::None) return false;
         request_.kind = Kind::Set;
-        request_.desired = parse_period(args.substr(1));
+        request_.desired = desired;
     } else {
         return false;
     }

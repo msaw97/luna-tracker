@@ -163,6 +163,12 @@ def print_status(rows):
             print(f"  Luna Link  ·  {row['role']}  ·  {row['provisioning']}")
 
 
+def format_period(fields):
+    if 'gps_ms' not in fields:
+        return f"{fields['period_s']} s"
+    return f"GPS {fields['gps_ms']} ms  ·  radio {fields['period_s']} s  ·  SF{fields['sf']}"
+
+
 def receiver_session(args, port):
     probe.require_receiver(port)
     if args.command == 'profile':
@@ -170,16 +176,15 @@ def receiver_session(args, port):
             pair.confirm('GET', 'Ask the tracker for its current profile over RF.')
         else:
             pair.confirm('TRACK', f'Change the tracker profile to {args.profile} over RF.')
-        seconds = monitor.Receiver(port).profile(args.profile)
-        name = next(name for name, value in monitor.PROFILES.items() if seconds == value)
-        print(f'APPLIED  {name}  ·  {seconds} s')
+        config = monitor.Receiver(port).profile(args.profile)
+        print(f'APPLIED  {config.name}  ·  {format_period(config.report_fields())}')
         return 0
 
     def emit(event):
         if args.json:
             print(json.dumps(event), flush=True)
         else:
-            print(f"{event['event']:8}  ·  {event['period_s']} s  ·  RSSI {event['rssi_dbm']} dBm  ·  "
+            print(f"{event['event']:8}  ·  {format_period(event)}  ·  RSSI {event['rssi_dbm']} dBm  ·  "
                   f"SNR {event['snr_db']} dB", flush=True)
 
     if not monitor.Receiver(port).watch(args.seconds, emit):

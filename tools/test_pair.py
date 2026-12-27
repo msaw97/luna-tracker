@@ -246,6 +246,30 @@ class PairTests(unittest.TestCase):
         self.rx.stream = ''
         self.cli('watch', 'receiver', '--seconds', '1', expected=3)
 
+    def test_watch_custom_config_displays_only_validated_settings_and_signal(self):
+        self.paired()
+        self.private.update(('1789000000100', '150000123', '-123000123', '9001', '9002'))
+        self.rx.stream = ('CAPS @ CFG1\nP @ 30000:10:8 9001 1789000000100 150000123 -123000123 -105 -28\n'
+                          'S @ 5000:15:10 9002 -72 20\n')
+        out = self.cli('watch', 'receiver', '--seconds', '1', '--json')
+        self.assertEqual(self.calls, [('R', 'INFO'), ('R', 'HELLO')])
+        self.assertEqual([json.loads(line) for line in out.splitlines()], [
+            {'event': 'position', 'gps_ms': 30000, 'period_s': 10, 'sf': 8, 'rssi_dbm': -105, 'snr_db': -2.8},
+            {'event': 'status', 'gps_ms': 5000, 'period_s': 15, 'sf': 10, 'rssi_dbm': -72, 'snr_db': 2.0},
+        ])
+        out = self.cli('watch', 'receiver', '--seconds', '1')
+        self.assertIn('GPS 30000 ms  ·  radio 10 s  ·  SF8', out)
+        self.assertIn('GPS 5000 ms  ·  radio 15 s  ·  SF10', out)
+
+    def test_caps_is_optional_once_after_ready_and_not_a_report(self):
+        self.paired()
+        self.rx.stream = 'CAPS @ CFG1\n'
+        self.cli('watch', 'receiver', '--seconds', '1', expected=3)
+        for bad in ('CAPS stale CFG1', 'CAPS @', 'CAPS @ CFG2', 'CAPS @ CFG1 extra',
+                    'CAPS @ CFG1\nCAPS @ CFG1', 'S @ 10 1 -70 30\nCAPS @ CFG1'):
+            self.rx.stream = bad + '\n'
+            self.cli('watch', 'receiver', '--seconds', '1', expected=2)
+
     def test_watch_rejects_replay_foreign_session_and_malformed_measurements(self):
         self.paired()
         for bad in ('S @ 1 0 -70 30', 'S @ 1 2 -70 30', 'S @ 1 1 -70 30', 'S @ 5 3 -70 30', 'S @ 1 3 -70',
@@ -253,6 +277,39 @@ class PairTests(unittest.TestCase):
                     'P @ 1 3 100 900000001 2 -65 10', 'P @ 1 3 100 3 -1800000001 -65 10', 'BOOT'):
             self.rx.stream = 'S @ 1 2 -70 20\n' + bad + '\n'
             self.cli('watch', 'receiver', '--seconds', '1', expected=2)
+
+    def test_custom_profile_readback_and_preset_ack_compare_all_settings(self):
+        self.paired()
+        self.rx.stream = 'CAPS @ CFG1\nS @ 30000:3:9 1 -70 30\n'
+        self.rx.result = 'QUEUED @\nS @ 60000:120:10 2 -70 30\nAPPLIED @ 30000:10:8\n'
+        out = self.cli('profile', 'get', answer='GET')
+        self.assertIn('APPLIED  custom  ·  GPS 30000 ms  ·  radio 10 s  ·  SF8', out)
+        self.assertEqual(self.calls, [('R', 'INFO'), ('R', 'HELLO'), ('R', 'GET')])
+        for other in ('30000:10:7', '1000:10:8'):
+            self.rx.result = f'QUEUED @\nAPPLIED @ {other}\n'
+            self.cli('profile', 'set', 'walk', answer='TRACK', expected=2)
+            self.assertEqual(self.calls, [('R', 'INFO'), ('R', 'HELLO'), ('R', 'SET')])
+        self.rx.result = 'QUEUED @\nAPPLIED @ 10\n'
+        self.assertIn('APPLIED  walk  ·  10 s', self.cli('profile', 'set', 'walk', answer='TRACK'))
+
+    def test_period_presets_and_custom_boundaries(self):
+        self.assertEqual(monitor.period('1'), (1000, 1, 7))
+        self.assertEqual(monitor.period('10'), (1000, 10, 7))
+        self.assertEqual(monitor.period('300'), (300000, 300, 7))
+        for gps, seconds, sf in ((5000, 1, 7), (10000, 2, 8), (30000, 3, 9), (5000, 5, 10), (300000, 300, 10)):
+            self.assertEqual(monitor.period(f'{gps}:{seconds}:{sf}'), (gps, seconds, sf))
+
+    def test_malformed_custom_periods_fail_closed_on_reports_and_readback(self):
+        self.paired()
+        for bad in ('01', '1000:1', '1000::7', '1000:1:7:8', '+1000:1:7', '01000:1:7', '1000:01:7', '1000:1:07',
+                    '1000:1:7x', '2000:2:8', '1000:4:7', '1000:1:6', '1000:10:11', '1000:1:8', '1000:2:9',
+                    '1000:3:10', '5000:3:9', '10000:15:7'):
+            with self.subTest(token=bad):
+                self.rx.stream = f'CAPS @ CFG1\nS @ {bad} 1 -70 30\n'
+                self.cli('watch', 'receiver', '--seconds', '1', expected=2)
+                self.rx.stream = 'CAPS @ CFG1\n'
+                self.rx.result = f'QUEUED @\nAPPLIED @ {bad}\n'
+                self.assertNotIn('APPLIED', self.cli('profile', 'get', answer='GET', expected=2))
 
     def test_async_profile_confirmation_interleaves_reports_and_never_resends(self):
         self.paired()

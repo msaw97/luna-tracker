@@ -7,9 +7,20 @@
 Use a dedicated test pair, a recovery plan, antennas and stable power. These checks require separate authorization and an update tool or test harness. The [firmware layout](luna-link.md#ab-firmware-layout) alone does not deliver updates.
 
 - [ ] Verify first boot from A with blank OTA metadata and no dependency on a second image. Check that unarmed boards stay silent.
-- [ ] Exercise A → B and B → A using compatible test images. Check confirmation after startup and persistence across reset and Eco wake. Verify pairing, profile and increasing counters without exporting secrets or positions.
+- [ ] Exercise A → B and B → A using compatible test images. Check confirmation after startup and persistence across reset and deep-sleep wake. Verify pairing, settings and increasing counters without exporting secrets or positions.
 - [ ] With a known-good previous slot, test a failed startup and a reset before confirmation. Confirm the previous slot boots and no unconfirmed image transmits. Test interrupted writing to the inactive slot separately.
 - [ ] Check that an incompatible layout or unusable state stops normal operation without reinitializing the pair.
+
+## Settings bench checks
+
+Use an authorized [test pair](#1-prepare-the-pair) with **both boards updated**. Never downgrade to pre-CFG1 after custom changes. Stop on an unknown result; reconnect and check reports before another change.
+
+- [ ] In **Map → Settings** (**Ustawienia**), preview offline. Try 0.2 s on each slider, mismatched intervals and an over-budget SF. Check warnings and disabled **Apply**. **Adjust LoRa packets** should suggest an aligned interval, not send it.
+- [ ] Check that missing `CFG1`, no report, unchanged values and a pending request block changes. Cancel the confirmation and verify nothing changed.
+- [ ] From `walk`, try GPS 30 s, LoRa 10 s, SF10. Confirm **Apply** and wait for `APPLIED`, not just `QUEUED`. Verify status between samples, a stale fix at 60 s of age with status continuing, and silence after 30 s without reports.
+- [ ] Check [timing](radio-evidence.md#airtime-budget) at each SF and the ACK on the old SF. Test a lost command, lost ACK and Receiver reset during handover. Verify recovery on the actual SF after USB loss, no false confirmation from a report, and no scanning on ordinary signal loss.
+- [ ] Verify startup from the legacy `profile` when `settings1` is absent, then persistence of custom settings across reset. With the phone disconnected, check `luna watch receiver` and `luna profile get` show custom values. Confirm a preset `SET` restores all three values.
+- [ ] Check GNSS standby with G = 60 s, T = 10 s. At G = T = 300 s, test deep sleep without USB, wake about 20 s early and operation with USB attached. Restore `walk` before the field trial.
 
 ## Field checklist
 
@@ -47,4 +58,4 @@ Agree on acceptable fix age, outage duration, coverage and runtime **before** th
 
 ## Test record
 
-Keep one aggregate record per run. Include date, build revisions, phone and Android version, profile, mounting, terrain, distances and duration. Record gaps between reports and between fixes, fix ages, position errors, locked-screen behavior, power use and recovery. Mark each check **pass**, **fail** or **not tested**; leave missing measurements unknown. Keep coordinates, routes, device identifiers, keys and raw traffic out of Git and public logs.
+Keep one aggregate record per run. Include date, build revisions, phone and Android version, GPS and report intervals, SF, mounting, terrain, distances and duration. Record gaps between reports and between fixes, fix ages, position errors, locked-screen behavior, power use and recovery. Mark each check **pass**, **fail** or **not tested**; leave missing measurements unknown. Keep coordinates, routes, device identifiers, keys and raw traffic out of Git and public logs.

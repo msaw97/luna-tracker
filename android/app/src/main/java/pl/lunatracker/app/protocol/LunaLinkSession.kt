@@ -13,6 +13,8 @@ data class Fix(
     fun ageMs(elapsedMs: Long): Long = ageAtReceiptMs + (elapsedMs - receivedMs).coerceAtLeast(0)
 }
 
+enum class ChangeState { IDLE, PENDING, APPLIED, UNKNOWN }
+
 data class Snapshot(
     val readyAtMs: Long? = null,
     val reportSeconds: Int? = null,
@@ -24,10 +26,19 @@ data class Snapshot(
     val measurements: Int = 0,
     val fixGapMs: Long? = null,
     val rebooted: Boolean = false,
+    val settings: LinkSettings? = null,
+    val configSupported: Boolean = false,
+    val change: ChangeState = ChangeState.IDLE,
+    val requested: LinkSettings? = null,
 ) {
     val ready: Boolean get() = readyAtMs != null && !rebooted
+
+    internal fun canRequest(value: LinkSettings): Boolean =
+        ready && configSupported && settings != null && change != ChangeState.PENDING && value.canApply
 }
 
+private const val QUEUE_TIMEOUT_MS = 5_000L
+private const val RESULT_TIMEOUT_MS = 930_000L
 private val random = SecureRandom()
 
 private fun newNonce(): String {
@@ -45,24 +56,73 @@ internal class LunaLinkSession {
     private var length = 0
     private var startedUnixMs = 0L
     private var counter = 0L
+    private var sentAtMs = 0L
+    private var queued = false
+    private var linePredatesCommand = false
 
     var snapshot = Snapshot()
         private set
 
     fun hello(): ByteArray = "LL1 HELLO $nonce\n".toByteArray(Charsets.US_ASCII)
 
+    fun configure(settings: LinkSettings, elapsedMs: Long): ByteArray? {
+        if (!snapshot.canRequest(settings)) return null
+        sentAtMs = elapsedMs
+        queued = false
+        linePredatesCommand = length != 0
+        snapshot = snapshot.copy(change = ChangeState.PENDING, requested = settings)
+        return "LL1 CONFIG $nonce ${settings.wire}\n".toByteArray(Charsets.US_ASCII)
+    }
+
+    fun tick(elapsedMs: Long) {
+        if (snapshot.change != ChangeState.PENDING) return
+        val timeout = if (queued) RESULT_TIMEOUT_MS else QUEUE_TIMEOUT_MS
+        if (elapsedMs - sentAtMs >= timeout) {
+            // LL1 has no command ID. Only a fresh HELLO can distinguish a late reply from a retry.
+            snapshot = snapshot.copy(change = ChangeState.UNKNOWN, configSupported = false)
+        }
+    }
+
     fun feed(bytes: ByteArray, elapsedMs: Long, unixMs: Long) {
         if (snapshot.rebooted) return
+        tick(elapsedMs) // Check even if the first read after a long pause contains the ACK.
         for (byte in bytes) {
             when {
                 byte == '\n'.code.toByte() -> {
                     if (length > 0) accept(String(line, 0, length, Charsets.US_ASCII), elapsedMs, unixMs)
                     line.fill(0)
                     length = 0
+                    linePredatesCommand = false
                     if (snapshot.rebooted) return
                 }
                 length in line.indices && byte.toInt() in 32..126 -> line[length++] = byte
                 else -> length = -1 // Discard the whole malformed line, including any valid-looking tail.
+            }
+        }
+    }
+
+    private fun acceptControl(fields: List<String>, elapsedMs: Long) {
+        val state = snapshot
+        val sessionMatches = fields.getOrNull(2) == nonce
+        if (fields.size == 4 && fields[1] == "CAPS" && sessionMatches && fields[3] == "CFG1" &&
+            state.change == ChangeState.IDLE
+        ) {
+            snapshot = state.copy(configSupported = true)
+            return
+        }
+        if (state.change != ChangeState.PENDING || linePredatesCommand || elapsedMs < sentAtMs) return
+        when {
+            fields.size == 2 && fields[1] == "ERROR" -> snapshot = state.copy(change = ChangeState.UNKNOWN)
+            !sessionMatches -> return
+            fields.size == 3 && fields[1] == "QUEUED" -> queued = true
+            !queued -> return
+            fields.size == 3 && fields[1] == "FAILED" -> snapshot = state.copy(change = ChangeState.UNKNOWN)
+            fields.size == 4 && fields[1] == "APPLIED" -> {
+                val applied = LinkSettings.parse(fields[3]) ?: return
+                if (applied != state.requested) return
+                snapshot = state.copy(
+                    settings = applied, reportSeconds = applied.radioSeconds, change = ChangeState.APPLIED,
+                )
             }
         }
     }
@@ -86,15 +146,10 @@ internal class LunaLinkSession {
         val position = when {
             fields.size == 7 && fields[1] == "S" -> false
             fields.size == 10 && fields[1] == "P" -> true
-            else -> return
+            else -> return acceptControl(fields, elapsedMs)
         }
         if (fields[2] != nonce) return
-        val period = when (fields[3]) {
-            "1" -> 1
-            "10" -> 10
-            "300" -> 300
-            else -> return
-        }
+        val settings = LinkSettings.parse(fields[3]) ?: return
         val next = fields[4].toLongOrNull() ?: return
         if (next <= counter) return
         val rssi = fields[fields.lastIndex - 1].toIntOrNull() ?: return
@@ -116,7 +171,8 @@ internal class LunaLinkSession {
         }
         counter = next
         snapshot = state.copy(
-            reportSeconds = period,
+            settings = settings,
+            reportSeconds = settings.radioSeconds,
             contactMs = elapsedMs,
             rssi = rssi,
             snr = snr10 / 10f,

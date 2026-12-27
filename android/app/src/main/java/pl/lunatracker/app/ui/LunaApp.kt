@@ -30,13 +30,15 @@ import pl.lunatracker.app.transport.LinkState
 import pl.lunatracker.app.transport.RadioLink
 
 private enum class Page(val label: Int) { MAP(R.string.tab_map), FIND(R.string.tab_find), KIT(R.string.tab_kit) }
-private enum class Panel { CONNECTION, MODES }
+private enum class Panel { CONNECTION, SETTINGS }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, connect: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(Page.MAP) }
     var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
+    // Keep comparisons when switching to Connection or rotating, never a write confirmation.
+    var edits by rememberSaveable { mutableStateOf<SettingsDraft?>(null) }
     var recenter by rememberSaveable { mutableIntStateOf(0) }
     val phone = phoneSensors(activity, now, page == Page.FIND)
     val reception = link.reception(now)
@@ -60,13 +62,20 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
             key(page) {
                 Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Image(painterResource(R.drawable.ic_luna), null, Modifier.size(36.dp).clip(CircleShape))
-                        Text("Luna", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                        if (page == Page.MAP) {
-                            OutlinedButton(onClick = { panel = Panel.MODES }) { Text(stringResource(R.string.modes)) }
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        itemVerticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Image(painterResource(R.drawable.ic_luna), null, Modifier.size(36.dp).clip(CircleShape))
+                            Text("Luna", style = MaterialTheme.typography.titleLarge)
                         }
-                        TextButton(onClick = { panel = Panel.CONNECTION }) { Text(stringResource(R.string.link)) }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (page == Page.MAP) {
+                                OutlinedButton(onClick = { panel = Panel.SETTINGS }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                                    Text(stringResource(R.string.settings))
+                                }
+                            }
+                            TextButton(onClick = { panel = Panel.CONNECTION }) { Text(stringResource(R.string.link)) }
+                        }
                     }
                     when (page) {
                         Page.MAP -> {
@@ -91,10 +100,10 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                         }
                         Page.KIT -> {
                             CardBlock(R.string.hardware_live) {
-                                Text(stringResource(if (link.radio.ready) R.string.hardware_ready else R.string.hardware_unknown))
+                                Text(stringResource(if (link.receiverReady) R.string.hardware_ready else R.string.hardware_unknown))
                                 Text(stringResource(R.string.hardware_hint), style = MaterialTheme.typography.bodyMedium)
                             }
-                            if (link.radio.ready) ReceptionDetails(link.radio)
+                            if (link.receiverReady) ReceptionDetails(link.radio)
                             val updates = remember(activity) { ViewModelProvider(activity)[UpdateController::class.java] }
                             UpdatesCard(updates)
                         }
@@ -104,40 +113,24 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
         }
     }
     panel?.let { selected ->
-        ModalBottomSheet(onDismissRequest = { panel = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        ModalBottomSheet(
+            onDismissRequest = { panel = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.background,
+        ) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (selected) {
                     Panel.CONNECTION -> {
                         statusCard()
-                        if (link.radio.ready) ReceptionDetails(link.radio)
+                        if (link.receiverReady) ReceptionDetails(link.radio)
                         PhoneCard(phone)
                     }
-                    Panel.MODES -> ModeCard(link.radio.reportSeconds.takeIf { link.radio.ready })
+                    Panel.SETTINGS -> SettingsPanel(link, edits) { edits = it }
                 }
                 OutlinedButton(onClick = { panel = null }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.close_panel)) }
             }
         }
-    }
-}
-
-@Composable
-private fun ModeCard(lastPeriod: Int?) {
-    CardBlock(R.string.modes) {
-        if (lastPeriod == null) Text(stringResource(R.string.wait_period))
-        for ((period, name) in listOf(1 to R.string.mode_active, 10 to R.string.mode_walk, 300 to R.string.mode_eco)) {
-            val reported = period == lastPeriod
-            Surface(
-                modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
-                color = if (reported) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-            ) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(stringResource(name), style = MaterialTheme.typography.titleMedium)
-                    if (reported) Text(stringResource(R.string.mode_reported), style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-        Text(stringResource(R.string.mode_hint), style = MaterialTheme.typography.bodyMedium)
     }
 }
 

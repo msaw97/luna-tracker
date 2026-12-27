@@ -4,12 +4,6 @@
     <string name="tab_find">Find</string>
     <string name="tab_kit">Equipment</string>
     <string name="link">Connection</string>
-    <string name="modes">Mode</string>
-    <string name="mode_active">Active · every 1 s</string>
-    <string name="mode_walk">Walk · every 10 s (default)</string>
-    <string name="mode_eco">Eco · every 300 s</string>
-    <string name="mode_reported">Mode in the last packet</string>
-    <string name="mode_hint">These are transmitter report intervals. A report may not contain a new GPS fix. Change the mode using Setup Station only.</string>
     <string name="center">Recenter</string>
     <string name="close_panel">Close</string>
     <string name="connect">Connect via USB</string>
@@ -54,8 +48,8 @@
     <string name="arrival_age">Fix age at arrival</string>
     <string name="arrival_gap">Gap between received fixes</string>
     <string name="radio_info">Last packet · RSSI %1$s dBm · SNR %2$s dB</string>
-    <string name="alerts_info">Reporting interval: %1$d s. Warn after %2$d s without a fresh fix or %3$d s without a packet.</string>
-    <string name="wait_period">The first packet will provide the reporting interval.</string>
+    <string name="alerts_info">The app warns after %1$s without a fresh fix or %2$s without a packet. Status packets do not refresh the position.</string>
+    <string name="wait_period">Waiting for the first LoRa packet with the tracker settings.</string>
     <string name="phone">Phone location</string>
     <string name="phone_off">Phone GPS is off in this app. It is not required to receive the position of Luna.</string>
     <string name="phone_waiting">Waiting for an accurate phone GPS fix…</string>
@@ -76,6 +70,6 @@
     <string name="hardware_live">Luna Link · experimental</string>
     <string name="hardware_ready">The receiver confirmed the USB connection.</string>
     <string name="hardware_unknown">Connection not confirmed. To retry, select Connection → Connect via USB.</string>
-    <string name="hardware_hint">The app detects the receiver when connected by USB. Only grant access to your own receiver. The app does not change radio settings.</string>
+    <string name="hardware_hint">Only grant USB access to your own receiver. To compare GPS and LoRa settings, go to Map → Settings. The app sends changes only after you confirm.</string>
     <string name="build">Luna Tracker · %1$s (%2$d)</string>
 </resources>

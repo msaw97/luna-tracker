@@ -1,0 +1,46 @@
+<resources>
+    <string name="settings">Settings</string>
+    <string name="settings_defaults">Defaults</string>
+    <string name="settings_preview">Preview with the sliders. To send changes, choose Apply and confirm.</string>
+    <string name="settings_gps">GPS location</string>
+    <string name="settings_radio">LoRa transmission</string>
+    <string name="settings_range">LoRa: speed ↔ range</string>
+    <string name="settings_short_packet">Short packet</string>
+    <string name="settings_long_range">Prioritize range</string>
+    <string name="settings_fast_interval">0.2 s</string>
+    <string name="settings_minutes">%1$d min</string>
+    <string name="settings_every">every %1$s</string>
+    <string name="settings_five_hz">every %1$s · 5 Hz</string>
+    <string name="settings_sf">SF%1$d</string>
+    <string name="settings_listen">Every %1$s the tracker sends a LoRa packet, then briefly listens for a command from the receiver.</string>
+    <string name="settings_gps_preview">GPS every 0.2 s is for comparison only. The tracker firmware does not yet support 5 Hz.</string>
+    <string name="settings_radio_preview">Preview only. At SF%1$d, sending every 0.2 s would use %2$.2f%% of the airtime. The design limit for reports is 8%%.</string>
+    <string name="settings_packet_too_long">Preview only. At SF%1$d a single packet takes longer than 0.2 s to transmit.</string>
+    <string name="settings_too_fast">For SF%1$d, allow at least %2$s between LoRa packets to leave time for other transmissions.</string>
+    <string name="settings_alignment">Choose GPS and LoRa intervals so the longer one is a multiple of the shorter one.</string>
+    <string name="settings_adjust">Adjust LoRa packets: every %1$s</string>
+
+    <string name="settings_offline">Offline comparison. To send changes, connect the receiver via USB in Connection.</string>
+    <string name="settings_detached">Receiver unplugged. Any unconfirmed change has an unknown outcome. Reconnect to check the settings.</string>
+    <string name="settings_unsupported">This receiver has not reported support for changing settings. You can still compare values here.</string>
+    <string name="settings_observed">Last reported by the tracker</string>
+    <string name="settings_summary">GPS every %1$s · LoRa every %2$s · SF%3$d</string>
+    <string name="settings_use_observed">Use reported values</string>
+    <string name="settings_unchanged">The preview matches the reported values.</string>
+    <string name="settings_request">Requested: %1$s</string>
+    <string name="settings_pending">Waiting for the tracker to confirm. Keep the receiver connected.</string>
+    <string name="settings_confirmed">The tracker confirmed the values shown above.</string>
+    <string name="settings_unknown">Outcome unknown. No confirmation received. Check the next report before trying again.</string>
+    <string name="settings_unknown_reconnect">Outcome unknown. Reconnect the receiver and check the next report before trying again.</string>
+    <string name="settings_apply">Apply</string>
+    <string name="settings_confirm_title">Apply settings to the tracker?</string>
+    <string name="settings_new">Send these settings</string>
+    <string name="settings_confirm_hint">The receiver sends the command after a LoRa packet. Wait for confirmation from the tracker.</string>
+
+    <string name="settings_help">How do these settings work?</string>
+    <string name="settings_hide_help">Hide explanation</string>
+    <string name="settings_help_gps">GPS measures the position every second by default. If there are several measurements between reports, the tracker sends only the latest one. If there is no new fix, it sends a status packet without updating the position.</string>
+    <string name="settings_help_radio">LoRa sends a packet every 10 s by default. At SF7 the shortest supported interval is 1 s. If the receiver misses a packet, it must wait for another one to send a command.</string>
+    <string name="settings_help_range">SF is the spreading factor. A higher SF helps pick up weaker signals, but takes more time per packet. It does not guarantee a particular range.</string>
+    <string name="settings_help_airtime" formatted="false">The estimate assumes regular 40-byte reports. The 8% airtime budget leaves room for other transmissions. It excludes replies and retries and is not a compliance check.</string>
+</resources>

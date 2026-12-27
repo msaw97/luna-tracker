@@ -16,6 +16,7 @@ import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import pl.lunatracker.app.protocol.LinkSettings
 import pl.lunatracker.app.protocol.Snapshot
 
 /** Lifecycle, grants and state publication run on main. Only the service touches the port. */
@@ -51,6 +52,14 @@ object RadioLink {
         }
     }
 
+    /** One explicit request on the current session. Observe radio.change and radio.requested for its result. */
+    fun applySettings(settings: LinkSettings) {
+        val source = state.value
+        onMain {
+            if (state.value === source) current?.commands?.offer(source, settings)
+        }
+    }
+
     fun disconnect() = onMain { disconnectWith("STOPPED") }
 
     private fun onMain(block: () -> Unit) {
@@ -61,6 +70,7 @@ object RadioLink {
 
     internal fun publish(attempt: Attempt, value: LinkState) = onMain {
         if (current === attempt) {
+            attempt.commands.published(value)
             updates.value = value
             attempt.service?.updateNotification(attempt, value)
         }
@@ -75,7 +85,7 @@ object RadioLink {
         current = null
         attempt?.close()
         // A cable loss does not make the last measurement new or confirm the next board.
-        updates.value = LinkState(status, radio.copy(readyAtMs = null, reportSeconds = null))
+        updates.value = LinkState(status, radio.disconnected())
     }
 }
 
@@ -86,6 +96,7 @@ internal class Attempt(
     val device: UsbDevice,
 ) : BroadcastReceiver() {
     val token = UUID.randomUUID().toString()
+    val commands = SettingsMailbox()
     private val grantAction = "${app.packageName}.USB_PERMISSION.$token"
     private val stopAction = "${app.packageName}.USB_STOP.$token"
     private var registered = false

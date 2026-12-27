@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gnss.hpp"
+#include "settings.hpp"
 #include <array>
 #include <cstdint>
 #include <string_view>
@@ -12,15 +13,6 @@ constexpr uint64_t max_counter = INT64_MAX;
 
 enum class Role : uint8_t { New = 'N', Tracker = 'T', Receiver = 'R' };
 enum class Kind : uint8_t { Position = 0x11, Status, Get, Set, Applied, Error };
-enum class Profile : uint8_t { None, Active, Walk, Eco };
-constexpr unsigned period(Profile p) {
-    switch (p) {
-        case Profile::Active: return 1;
-        case Profile::Walk: return 10;
-        case Profile::Eco: return 300;
-        default: return 0;
-    }
-}
 struct Message {
     Kind kind{};
     Profile profile{};

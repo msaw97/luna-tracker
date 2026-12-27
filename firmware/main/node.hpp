@@ -9,15 +9,18 @@ struct State {
     bool armed{};
     Profile profile{Profile::Walk};
     uint64_t reserved{}, received{};
+    Profile candidate{}; // Receiver only: durable second listening SF during an SF change.
 };
-enum class Field { Armed, Profile, Reserved, Received };
+enum class Field { Armed, Profile, Reserved, Received, Settings };
 
 // One owner, one clock. Successful writes mean committed AND read back.
 struct Board {
     virtual uint64_t now() = 0;
     virtual bool stage(Role role, const Key& key) = 0;
     virtual bool persist(Field field, uint64_t value) = 0;
-    virtual bool start(Role role) = 0;
+    virtual bool start(Role role, unsigned sf) = 0;
+    virtual bool tune(unsigned sf) = 0; // leave in standby
+    virtual bool gps_power(bool awake) = 0;
     virtual bool transmit(const Frame&) = 0;
     virtual bool listen(bool enabled) = 0;
     virtual void usb(std::string_view line) = 0;
@@ -39,7 +42,9 @@ private:
     Key radio_key_{};
     bool fault_{};
     uint64_t sent_, allowed_at_{}, next_report_{}, last_fix_{};
-    uint64_t window_end_{};
+    uint64_t window_end_{}, next_sample_{}, scan_at_{};
+    unsigned sf_{};
+    bool gps_awake_{true};
     Message response_{};
     struct Request {
         Kind kind{};
@@ -53,7 +58,11 @@ private:
     bool command(std::string_view line);
     void output(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
     bool send(Message& msg);
-    void report(const Gnss& gps);
+    bool save(Profile current, Profile candidate = Profile::None);
+    bool retune(unsigned sf);
+    void receiver_tick(uint64_t now);
+    void tracker_tick(const Gnss& gps, uint64_t now);
+    void report(const Gnss& gps, bool sample);
     void handle_command(const Message& m);
     void handle_report(const Message& m, int rssi, int snr10);
     void fail_request();

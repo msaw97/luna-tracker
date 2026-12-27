@@ -14,6 +14,8 @@ import pl.lunatracker.app.protocol.Snapshot
 import pl.lunatracker.app.tracking.*
 import pl.lunatracker.app.transport.LinkState
 
+internal val LinkState.receiverReady: Boolean get() = status == "READY" && radio.ready
+
 private fun LinkState.message(reception: Reception): Pair<Int, Int?> = when (reception) {
     Reception.CURRENT -> R.string.current_fix to null
     Reception.STALE -> R.string.old_fix to R.string.fix_hint
@@ -100,7 +102,8 @@ internal fun ConnectionCard(
 
 @Composable
 internal fun ReceptionDetails(radio: Snapshot) {
-    val period = radio.reportSeconds
+    val settings = radio.settings
+    val period = settings?.radioSeconds ?: radio.reportSeconds
     CardBlock(R.string.reception_details) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Metric(R.string.rf_count, radio.packets.toString())
@@ -116,11 +119,18 @@ internal fun ReceptionDetails(radio: Snapshot) {
                 Metric(R.string.arrival_gap, age(radio.fixGapMs))
             }
         }
-        Text(
-            if (period == null) stringResource(R.string.wait_period)
-            else stringResource(R.string.alerts_info, period, period * 2, period * 3),
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        if (settings != null) {
+            Text(stringResource(R.string.settings_observed), style = MaterialTheme.typography.labelLarge)
+            Text(settingsSummary(settings), style = MaterialTheme.typography.titleMedium)
+        }
+        if (period == null) {
+            Text(stringResource(R.string.wait_period), style = MaterialTheme.typography.bodyMedium)
+        } else {
+            // As in reception(): status packets refresh contact, not the age of the GPS fix.
+            val fixMs = maxOf(period * 1000, settings?.gpsMs ?: 0)
+            Text(stringResource(R.string.alerts_info, interval(fixMs * 2), interval(period * 3000)),
+                style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 

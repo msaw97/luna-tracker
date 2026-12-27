@@ -4,12 +4,6 @@
     <string name="tab_find">Szukaj</string>
     <string name="tab_kit">Sprzęt</string>
     <string name="link">Łączność</string>
-    <string name="modes">Tryb</string>
-    <string name="mode_active">Aktywny · co 1 s</string>
-    <string name="mode_walk">Spacer · co 10 s (domyślny)</string>
-    <string name="mode_eco">Eco · co 300 s</string>
-    <string name="mode_reported">Tryb z ostatniego pakietu</string>
-    <string name="mode_hint">To odstępy między raportami nadajnika. Raport może nie zawierać nowej pozycji GPS. Tryb zmienisz tylko w Setup Station.</string>
     <string name="center">Wyśrodkuj</string>
     <string name="close_panel">Zamknij</string>
     <string name="connect">Połącz przez USB</string>
@@ -54,8 +48,8 @@
     <string name="arrival_age">Od pomiaru do odbioru</string>
     <string name="arrival_gap">Odstęp między odbiorami pozycji</string>
     <string name="radio_info">Ostatni pakiet · RSSI %1$s dBm · SNR %2$s dB</string>
-    <string name="alerts_info">Odstęp między raportami: %1$d s. Ostrzeżenie po %2$d s bez nowej pozycji lub %3$d s bez pakietu.</string>
-    <string name="wait_period">Odstęp między raportami poznamy po odebraniu pierwszego pakietu.</string>
+    <string name="alerts_info">Aplikacja ostrzega po %1$s bez nowej pozycji lub %2$s bez pakietu. Pakiet ze statusem nie odświeża pozycji.</string>
+    <string name="wait_period">Czekam na pierwszy pakiet LoRa z ustawieniami lokalizatora.</string>
     <string name="phone">Pozycja telefonu</string>
     <string name="phone_off">GPS telefonu jest wyłączony w aplikacji. Nie jest potrzebny do odbioru pozycji Luny.</string>
     <string name="phone_waiting">Czekam na dokładny pomiar GPS telefonu…</string>
@@ -76,6 +70,6 @@
     <string name="hardware_live">Luna Link · wersja eksperymentalna</string>
     <string name="hardware_ready">Odbiornik potwierdził połączenie USB.</string>
     <string name="hardware_unknown">Brak potwierdzenia połączenia. Aby spróbować ponownie, wybierz Łączność → Połącz przez USB.</string>
-    <string name="hardware_hint">Aplikacja wykrywa odbiornik po podłączeniu przez USB. Zezwól na dostęp tylko do własnego odbiornika. Aplikacja nie zmienia ustawień radia.</string>
+    <string name="hardware_hint">Zezwól na dostęp przez USB tylko do własnego odbiornika. Aby porównać ustawienia GPS i LoRa, wybierz Mapa → Ustawienia. Aplikacja wysyła zmiany tylko po potwierdzeniu.</string>
     <string name="build">Luna Tracker · %1$s (%2$d)</string>
 </resources>

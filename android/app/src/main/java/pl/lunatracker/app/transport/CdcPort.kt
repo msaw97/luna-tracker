@@ -9,11 +9,24 @@ import pl.lunatracker.app.protocol.LunaLinkSession
 
 /** Native USB Serial/JTAG: claim only CDC data, never change line coding, DTR or RTS. */
 internal class CdcPort private constructor(
+    private val attempt: Attempt,
     private val connection: UsbDeviceConnection,
     private val input: UsbEndpoint,
+    private val output: UsbEndpoint,
 ) {
     private val buffer = ByteArray(input.maxPacketSize)
     private var immediateFailures = 0
+
+    fun write(bytes: ByteArray) {
+        try {
+            writeFully(bytes.size) { offset, remaining ->
+                if (attempt.cancelled) throw LinkFailure("STOPPED")
+                connection.bulkTransfer(output, bytes, offset, remaining, WRITE_TIMEOUT_MS)
+            }
+        } finally {
+            bytes.fill(0)
+        }
+    }
 
     fun read(): ByteArray? {
         val start = SystemClock.elapsedRealtime()
@@ -48,12 +61,9 @@ internal class CdcPort private constructor(
                 if (!connection.claimInterface(data, false)) throw LinkFailure("USB_ERROR")
                 try {
                     val session = LunaLinkSession()
-                    val hello = session.hello()
-                    if (attempt.cancelled) return
-                    writeFully(hello.size) { offset, remaining ->
-                        connection.bulkTransfer(output, hello, offset, remaining, WRITE_TIMEOUT_MS)
-                    }
-                    block(CdcPort(connection, input), session)
+                    val port = CdcPort(attempt, connection, input, output)
+                    port.write(session.hello())
+                    block(port, session)
                 } finally {
                     connection.releaseInterface(data)
                 }

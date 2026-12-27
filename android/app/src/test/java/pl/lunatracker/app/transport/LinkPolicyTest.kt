@@ -6,6 +6,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import pl.lunatracker.app.protocol.ChangeState
+import pl.lunatracker.app.protocol.LinkSettings
 import pl.lunatracker.app.protocol.Snapshot
 
 class LinkPolicyTest {
@@ -47,6 +49,45 @@ class LinkPolicyTest {
         val heard = ready.copy(contactMs = 3200L).linkState(6000)
         assertEquals(3200L, heard.timerBaseMs())
         assertNull(heard.copy(status = "DETACHED").timerBaseMs())
+    }
+
+    @Test fun oneHandoffUntilPendingIsPublishedAndResolved() {
+        val commands = SettingsMailbox()
+        val settings = LinkSettings(5000, 15, 9)
+        val radio = Snapshot(readyAtMs = 100, contactMs = 200, reportSeconds = 10,
+            settings = LinkSettings(), configSupported = true)
+        val ready = LinkState("READY", radio)
+        commands.offer(ready.copy(status = "DETACHED"), settings)
+        commands.offer(ready.copy(radio = radio.copy(configSupported = false)), settings)
+        commands.offer(ready.copy(radio = radio.copy(settings = null)), settings)
+        commands.offer(ready, LinkSettings(gpsMs = 200))
+        assertNull(commands.take())
+        commands.offer(ready, settings)
+        commands.offer(ready, LinkSettings())
+        assertEquals(settings, commands.take())
+        commands.published(ready)
+        commands.offer(ready, settings)
+        assertNull(commands.take())
+        val pending = ready.copy(radio = radio.copy(change = ChangeState.PENDING, requested = settings))
+        commands.published(pending)
+        commands.offer(pending, settings)
+        assertNull(commands.take())
+        val done = ready.copy(radio = pending.radio.copy(change = ChangeState.APPLIED, settings = settings,
+            reportSeconds = 15))
+        commands.published(done)
+        assertNull(commands.take())
+        commands.offer(done, LinkSettings())
+        assertEquals(LinkSettings(), commands.take())
+    }
+
+    @Test fun disconnectRetainsContactButNoControlStateOrCustomPeriod() {
+        val radio = Snapshot(readyAtMs = 100, reportSeconds = 15, contactMs = 500, packets = 3,
+            settings = LinkSettings(5000, 15, 9), configSupported = true,
+            change = ChangeState.PENDING, requested = LinkSettings())
+        assertEquals(500L, radio.linkState(90_000).timerBaseMs())
+        val disconnected = radio.disconnected()
+        assertEquals(Snapshot(contactMs = 500, packets = 3), disconnected)
+        assertNull(LinkState("DETACHED", disconnected).timerBaseMs())
     }
 
     @Test fun automaticStartRespectsDisconnectAndDenial() {

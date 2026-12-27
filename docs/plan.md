@@ -7,7 +7,7 @@
 | Stage | Required evidence |
 |---|---|
 | Software checks | Build the [firmware](luna-link.md), run the Setup Station checks and build both Android variants. Check USB session handling, packet validation and warning thresholds. |
-| Bench | [Provision and arm](pairing.md) two fresh boards. Verify both roles over USB, receive authenticated reports, confirm a profile change over radio and observe advancing GNSS measurements. |
+| Bench | [Provision and arm](pairing.md) two fresh boards. Verify both roles over USB, advancing GNSS measurements and [settings changes and SF recovery](field-test.md#settings-bench-checks). |
 | Physical phone | Use the branch APK and an OTG Receiver. Verify permission handling, unplug and reconnect, offline navigation and continued reception during screen lock. |
 | Field | Run the [field checklist](field-test.md) with a human carrier. Compare measured coverage, fix age, position error and power use with targets agreed before each run. |
 | Delivery | Verify a signed upgrade preserves offline maps and still connects to the pair. Check the public APK, manifest and QR only after publication from `main`. |
@@ -15,13 +15,14 @@
 ## Walking experience
 
 - **Map** shows the last accepted position. **Connection** separates USB state, radio contact and GNSS fix age. A status report can restore contact without making a point current.
-- On the map, **Mode** should show the three intervals and highlight only the last received profile. Check the unknown state before the first report and after a disconnect. The panel is read-only.
+- **Map → Settings** (Polish: **Ustawienia**) replaces Modes. Check the GPS, LoRa interval and SF sliders offline, including 0.2 s previews, airtime and alignment warnings. **Adjust LoRa packets** edits only the draft. Incoming reports should update the comparison without overwriting edits.
+- Require `CFG1`, a report and a valid change before **Apply**. Check cancellation, reconnect during confirmation and double taps. Only explicit confirmation should send one `CONFIG`. Test missing, late and mismatched acknowledgements; reports alone never confirm a request.
 - **Find** uses the phone’s foreground location and heading. Check that the app shows a bearing instead of turn guidance when heading is unreliable, and no distance or arrow without both positions.
-- **Equipment** includes the Android app updater. Firmware installation, provisioning and profile changes belong on the Setup Station, not the phone. There is no sample feed or saved walk history.
+- **Equipment** includes the Android app updater. Firmware installation still needs USB. Provisioning stays on the Setup Station, which can also restore the three presets. There is no sample feed or saved walk history.
 
 ### Loss of contact
 
-Test waiting for the first report, contact without a fix, stale position, radio silence and USB disconnection separately. Use the [period in each report](architecture.md#contact-and-fix-age), not a guessed interval. Check both sides of the **2T** and **3T** thresholds for all three profiles, including a change of period mid-session. Duplicate, out-of-order and wrong-session reports must not reset either clock.
+Test waiting for the first report, contact without a fix, stale position, radio silence and USB disconnection separately. Use the [reported intervals](architecture.md#contact-and-fix-age), not the draft. Check both sides of **2 × max(G, T)** for fix age and **3T** for radio silence, including slower GPS than LoRa and a mid-session settings change. Duplicate, out-of-order and wrong-session reports must not reset either clock.
 
 ## Offline maps
 

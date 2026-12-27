@@ -59,16 +59,30 @@ struct Fake : Board {
     std::vector<Frame> packets;
     bool started{}, listening{}, fail_write{}, fail_tx{};
     int saves{};
+    unsigned sf{};
+    bool awake{true}, fail_tune{}, fail_settings{};
+    std::vector<unsigned> sent_sf;
     uint64_t now() override { return time; }
     bool stage(Role, const Key& k) override { return !fail_write && k == key(); }
     bool persist(Field f, uint64_t) override {
-        if (f == Field::Profile) ++saves;
+        if (f == Field::Settings) {
+            if (fail_settings) return false;
+            ++saves;
+        }
         return !fail_write;
     }
-    bool start(Role role) override { started = true; listening = role == Role::Receiver; return true; }
+    bool start(Role role, unsigned factor) override {
+        started = true;
+        sf = factor;
+        listening = role == Role::Receiver;
+        return true;
+    }
+    bool tune(unsigned factor) override { sf = factor; return !fail_tune; }
+    bool gps_power(bool on) override { awake = on; return true; }
     bool transmit(const Frame& f) override {
         CHECK(started);
         packets.push_back(f);
+        sent_sf.push_back(sf);
         return !fail_tx;
     }
     bool listen(bool on) override { listening = on; return true; }
@@ -104,7 +118,14 @@ void provision() {
     input(n, "LL1 ARM 0123456789abcdef");
     CHECK(board.lines.back() == "LL1 ARMED 0123456789abcdef" && board.started);
     input(n, "LL1 HELLO 0123456789abcdef");
-    CHECK(board.lines.back() == "LL1 READY 0123456789abcdef");
+    CHECK(board.lines[board.lines.size()-2] == "LL1 READY 0123456789abcdef");
+    CHECK(board.lines.back() == "LL1 CAPS 0123456789abcdef CFG1");
+    for (auto bad : {"200:1:7", "1000:0.2:7", "1000:1:8", "1000:3:10", "5000:2:7", "01000:1:7",
+                     "1000:1:7 ", "1000:1:7:", "1000:1:17", "1000:1:7:8", "1000:1:", "1000:1:+7",
+                     "1000:1:4294967303", "1000:200:7"}) {
+        input(n, std::string("LL1 CONFIG 0123456789abcdef ") + bad);
+        CHECK(board.lines.back() == "LL1 ERROR");
+    }
     input(n, "LL1 SET 0123456789abcdef 60");
     CHECK(board.lines.back() == "LL1 ERROR");
     input(n, "LL1 GET 0123456789abcdef");
@@ -127,8 +148,8 @@ struct Pair {
         t.tick(gps);
         r.tick({});
     }
-    void deliver() { r.receive(tx.packets.back(), -80, 72); }
-    void command() { t.receive(rx.packets.back(), -87, 30); }
+    void deliver() { CHECK(rx.sf == tx.sent_sf.back()); r.receive(tx.packets.back(), -80, 72); }
+    void command() { CHECK(tx.sf == rx.sent_sf.back()); t.receive(rx.packets.back(), -87, 30); }
 };
 
 void reports() {
@@ -142,7 +163,7 @@ void reports() {
     p.deliver();
     CHECK(p.rx.lines.back() == "LL1 P 0123456789abcdef 10 1 1709210119125 481173000 115166667 -80 72");
     p.deliver();
-    CHECK(p.rx.lines.size() == 2 && p.rx.packets.empty());
+    CHECK(p.rx.lines.size() == 3 && p.rx.packets.empty());
     p.tick(1000);
     CHECK(!p.tx.listening);
     p.tick(10600);
@@ -154,7 +175,7 @@ void reports() {
     input(rx, "LL1 HELLO 0123456789abcdef");
     rx.receive(p.tx.packets.front(), -80, 72);
     rx.receive(p.tx.packets.back(), -80, 72);
-    CHECK(p.rx.lines.size() == 4);
+    CHECK(p.rx.lines.size() == 6);
     p.tx.time += 600;
     tx.tick({});
     rx.receive(p.tx.packets.back(), -80, 72);
@@ -220,6 +241,136 @@ void lost_ack() {
     CHECK(p.rx.packets.size() == 2);
 }
 
+void slider_values() {
+    unsigned valid = 0;
+    for (unsigned raw = 1; raw < 256; ++raw) {
+        const auto p = static_cast<Profile>(raw);
+        if (!period(p)) continue;
+        ++valid;
+        CHECK(profile_for(settings(p)) == p);
+    }
+    CHECK(valid == 188);
+    for (unsigned gps : gps_periods) for (unsigned radio : radio_periods) for (unsigned sf = 7; sf <= 10; ++sf) {
+        const Settings s{gps, radio, sf};
+        const auto p = profile_for(s);
+        constexpr unsigned minimum[] = {1, 2, 3, 5};
+        const bool ok = radio >= minimum[sf-7] && (gps % (radio*1000) == 0 || (radio*1000) % gps == 0);
+        CHECK(bool(period(p)) == ok);
+        if (ok) CHECK(settings(p) == s);
+    }
+    CHECK(profile_for({200, 1, 7}) == Profile::None);
+}
+
+void custom_settings() {
+    Pair p;
+    input(p.r, "LL1 CONFIG 0123456789abcdef 30000:10:10");
+    CHECK(p.rx.lines.back() == "LL1 QUEUED 0123456789abcdef");
+    p.tick(600);
+    p.deliver();
+    p.tick(700);
+    CHECK(p.b.candidate == profile_for({30000, 10, 10}));
+    p.command();
+    CHECK(p.tx.sf == 7 && p.rx.sf == 7);
+    p.tick(1200);
+    CHECK(p.tx.sent_sf.back() == 7 && p.tx.sf == 10 && p.rx.sf == 7);
+    p.deliver();
+    CHECK(p.rx.sf == 10 && p.b.profile == p.a.profile && p.b.candidate == Profile::None);
+    CHECK(p.rx.lines.back() == "LL1 APPLIED 0123456789abcdef 30000:10:10");
+    CHECK(p.tx.awake);
+    p.tick(10700);
+    p.deliver();
+    CHECK(p.rx.lines.back() == "LL1 S 0123456789abcdef 30000:10:10 3 -80 72");
+    CHECK(!p.tx.awake);
+    p.tick(11499);
+    CHECK(p.tx.listening);
+    p.tick(11500);
+    CHECK(!p.tx.listening);
+    p.tick(20702);
+    CHECK(p.tx.awake);
+    const auto sample = std::string_view("$GNRMC,123519.125,A,4807.038,N,01131.000,E,022.4,084.4,290224,003.1,W,A,V*7B\n");
+    for (char c : sample) p.gps.feed(c, 30700);
+    p.tick(30704);
+    p.deliver();
+    CHECK(p.rx.lines.back().starts_with("LL1 S ")); // a valid RMC between sample times is not due
+    p.tick(40700); // accumulated timer drift: sample due, report not yet due
+    for (char c : std::string_view("$GNRMC,123519.126,A,4807.038,N,01131.000,E,022.4,084.4,290224,003.1,W,A,V*78\n"))
+        p.gps.feed(c, 40701);
+    input(p.r, "LL1 SET 0123456789abcdef 1");
+    p.tick(40706);
+    p.deliver();
+    CHECK(p.rx.lines.back().starts_with("LL1 P 0123456789abcdef 30000:10:10 "));
+    p.tick(40806);
+    p.command();
+    p.tick(44425);
+    CHECK(p.tx.sf == 10 && p.tx.awake);
+    p.tick(44426); // SF10 reply at +3720 ms; cannot switch before it
+    p.deliver();
+    CHECK(p.rx.sf == 7 && p.tx.sf == 7 && p.tx.sent_sf.back() == 10);
+    const auto sent = p.tx.packets.size();
+    p.tick(48145);
+    CHECK(p.tx.packets.size() == sent);
+    p.tick(48146);
+    CHECK(p.tx.packets.size() == sent + 1);
+}
+
+void handover() {
+    Pair p;
+    input(p.r, "LL1 CONFIG 0123456789abcdef 1000:5:9");
+    p.tick(600);
+    p.deliver();
+    p.tick(700);
+    p.command();
+    p.tick(1200); // ACK lost; both still have their persisted settings
+    CHECK(p.tx.sf == 9 && p.rx.sf == 7);
+    p.tick(2200);
+    CHECK(p.rx.sf == 9);
+    p.tick(5700);
+    p.deliver();
+    CHECK(p.rx.lines.back().starts_with("LL1 S ") && p.b.candidate == Profile::None);
+    p.tick(5800);
+    p.command();
+    p.tick(7740);
+    p.deliver();
+    CHECK(p.tx.saves == 1 && p.rx.lines.back() == "LL1 APPLIED 0123456789abcdef 1000:5:9");
+
+    Pair dropped;
+    input(dropped.r, "LL1 CONFIG 0123456789abcdef 1000:5:8");
+    dropped.tick(600);
+    dropped.deliver();
+    dropped.tick(700); // command lost before reaching the tracker
+    dropped.tick(2200);
+    CHECK(dropped.rx.sf == 8);
+    dropped.tick(10600); // missed while listening on the requested SF
+    dropped.tick(13200);
+    CHECK(dropped.rx.sf == 7);
+    dropped.tick(20600);
+    dropped.deliver();
+    CHECK(dropped.b.candidate == Profile::None);
+    dropped.tick(20700);
+    dropped.command();
+    dropped.tick(21200);
+    // Receiver reboots before ACK. It must still be able to find the new SF.
+    Node reboot(dropped.rx, dropped.b);
+    CHECK(reboot.begin());
+    CHECK(dropped.rx.sf == 7);
+    dropped.rx.time += 16000;
+    reboot.tick({});
+    CHECK(dropped.rx.sf == 8);
+    dropped.tx.time = dropped.rx.time;
+    dropped.t.tick({});
+    reboot.receive(dropped.tx.packets.back(), -80, 72);
+    CHECK(dropped.b.profile == dropped.a.profile && dropped.b.candidate == Profile::None);
+    CHECK(dropped.rx.packets.size() == 2); // reboot does not repeat the write
+
+    Pair refusal;
+    input(refusal.r, "LL1 CONFIG 0123456789abcdef 1000:5:10");
+    refusal.tick(600);
+    refusal.deliver();
+    refusal.rx.fail_settings = true;
+    refusal.tick(700);
+    CHECK(refusal.rx.packets.empty() && refusal.rx.lines.back() == "LL1 FAILED 0123456789abcdef");
+}
+
 void failures() {
     Pair failed_tx;
     failed_tx.tx.fail_tx = true;
@@ -237,7 +388,7 @@ void failures() {
     q.tick(600);
     q.rx.fail_write = true;
     q.deliver();
-    CHECK(q.r.fault() && q.rx.lines.size() == 1);
+    CHECK(q.r.fault() && q.rx.lines.size() == 2);
     Pair exhausted;
     exhausted.a.reserved = max_counter;
     Node last(exhausted.tx, exhausted.a);
@@ -266,5 +417,8 @@ int main() {
     reports();
     active_and_query();
     lost_ack();
+    slider_values();
+    custom_settings();
+    handover();
     failures();
 }

@@ -25,7 +25,7 @@ CMake selects `esp32s3`, pins [RadioLib 8.0.0](https://github.com/jgromes/RadioL
 | `otadata` | `0xe000` | 8 KiB | ESP-IDF boot selection and validation state |
 | `app0` / `ota_0` | `0x10000` | 3 MiB | Slot A, initial image |
 | `app1` / `ota_1` | `0x310000` | 3 MiB | Slot B, initially empty |
-| `llstate` | `0x610000` | 512 KiB | Pair key, role, profile, armed state and counters shared by both slots |
+| `llstate` | `0x610000` | 512 KiB | Pair key, role, settings, armed state and counters shared by both slots |
 | `storage` | `0x690000` | 1408 KiB | Reserved, not formatted or mounted |
 | Unallocated | `0x7f0000` | 64 KiB | End of flash |
 
@@ -33,7 +33,7 @@ CMake selects `esp32s3`, pins [RadioLib 8.0.0](https://github.com/jgromes/RadioL
 
 **Subsequent updates:** A/B describes how a board boots, not how it receives firmware. There is no wireless or USB image transfer service yet. A future updater must authenticate the image, write only the inactive slot, verify it and select it through [ESP-IDF OTA](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32s3/api-reference/system/ota.html). A direct overwrite of the running image does not provide rollback. Both versions must understand the same persistent state. Never copy a provisioned image, restore old counters or erase `llstate` during an update.
 
-**Trial boot:** the bootloader changes `NEW` to `PENDING_VERIFY`. [Startup checks](../firmware/main/ota.cpp) verify the layout before opening `llstate`. Confirmation requires the USB driver and persistent state to initialize, plus role-specific startup when armed (radio, Receiver listening or Transmitter GNSS UART). No connected phone, satellite fix or radio peer is required. Only after confirmation does normal processing begin, including transmission and Eco sleep. A failed trial requests rollback; a reset before confirmation also lets the bootloader reject the trial. A working previous slot is required. If state is unknown or rollback fails, the app stops without erasing keys or counters. A later fault in an already valid image does not trigger automatic rollback.
+**Trial boot:** the bootloader changes `NEW` to `PENDING_VERIFY`. [Startup checks](../firmware/main/ota.cpp) verify the layout before opening `llstate`. Confirmation requires the USB driver and persistent state to initialize, plus role-specific startup when armed (radio, Receiver listening or Transmitter GNSS UART). No connected phone, satellite fix or radio peer is required. Only after confirmation does normal processing begin, including transmission and deep sleep. A failed trial requests rollback; a reset before confirmation also lets the bootloader reject the trial. A working previous slot is required. If state is unknown or rollback fails, the app stops without erasing keys or counters. A later fault in an already valid image does not trigger automatic rollback.
 
 ## Board connections
 
@@ -46,7 +46,21 @@ CMake selects `esp32s3`, pins [RadioLib 8.0.0](https://github.com/jgromes/RadioL
 | L76K wake | 1, high while awake |
 | USB | Built-in USB Serial/JTAG CDC ACM (`303a:1001`) |
 
-Use the L76K revision with reset on D2, **not D10** (SPI conflict). Fit 868 MHz antennas before powering either board. `NEW` and `STAGED` do not start the radio. Once `ARMED`, the role, RF enable and profile survive a reset. Booting an armed Transmitter can send real positions.
+Use the L76K revision with reset on D2, **not D10** (SPI conflict). Fit 868 MHz antennas before powering either board. `NEW` and `STAGED` do not start the radio. Once `ARMED`, the role, RF enable and settings survive a reset. Booting an armed Transmitter can send real positions.
+
+## Settings and persistence
+
+[CFG1 settings](../firmware/main/settings.hpp) use these ordered lists. The longer interval must be an integer multiple of the shorter, and reports must fit the [8% airtime budget](radio-evidence.md#airtime-budget). Neither 0.2 s preview is a device setting.
+
+- GPS interval G (`gpsMs`): `1000, 5000, 10000, 30000, 60000, 300000` ms.
+- LoRa period T (`seconds`): `1, 2, 3, 5, 10, 15, 30, 60, 120, 300` s.
+- Spreading factor (`sf`): `7, 8, 9, 10`.
+
+The RF settings byte is `0` for GET only. IDs `1, 2, 3` retain the presets `active` (`1000:1:7`), `walk` (`1000:10:7`, default) and `eco` (`300000:300:7`). For custom settings the decimal ID is `4 + (g * 10 + r) * 4 + (sf - 7)`, with zero-based GPS and radio list indices `g` and `r`. Reject unused IDs, invalid combinations and duplicate encodings of presets.
+
+[Setup](../firmware/main/main.cpp) initializes the required legacy NVS `profile` key (1–3) to `2` (walk); later changes leave it untouched. The optional `settings1` value (u64) stores `(candidateId << 8) | currentId` in one commit. A nonzero candidate is valid only on the Receiver and must use a different SF. Only an **absent** `settings1` falls back to `profile`; invalid state stops startup.
+
+**Update both boards before using CFG1. Do not downgrade to pre-CFG1 firmware after custom changes:** it would read the old profile, not the current settings or recovery candidate. The new NVS settings have not been field-tested.
 
 ## Radio wire format
 
@@ -59,20 +73,30 @@ All datagrams are exactly 40 bytes. Multi-byte integers are big-endian. The [cod
 | 9 | 15 | Encrypted body below |
 | 24 | 16 | Full GCM tag |
 
-The first plaintext byte is the profile: `01` active, `02` walk, `03` eco. `GET` uses `00`. Remaining bytes:
+The first plaintext byte is the [settings ID](#settings-and-persistence). Types below are hexadecimal.
 
-| Type | Sender | Body after profile |
+| Type | Sender | Body after settings ID |
 |---|---|---|
 | `11` POSITION | T | signed latitude E7 and longitude E7 (4 bytes each), Unix seconds (4), millisecond remainder (2) |
 | `12` STATUS | T | 14 zero bytes, no new fix |
 | `13` GET / `14` SET | R | counter of the report opening this window (8), six zeros |
-| `15` APPLIED / `16` ERROR | T | command counter (8), six zeros; profile represents current state |
+| `15` APPLIED / `16` ERROR | T | command counter (8), six zeros; ID represents current state |
 
 The radio key is HMAC-SHA256 of the ASCII label `Luna Link v1 radio` under the random 32-byte pair key. IV = ASCII `LL1T` or `LL1R` followed by the sender counter (8 bytes). Each sender reserves blocks of 256 counters durably **before use**. A reboot skips unused values. The receiving peer persists each accepted high-water mark before exposing any effect. Counter gaps are valid; replays are not. Flash wear at high report rates needs endurance testing. Neither uplink fixes nor status reports require an ACK. A disconnected Receiver can resume with a newer frame without joining a network.
 
-The [Transmitter](../firmware/main/node.cpp) opens a 400 ms receive window after each successful report. The Receiver waits approximately 100 ms before a pending command and only sends in that window. The Transmitter checks the reference, persists a changed profile and reads it back before confirming. Repeated SET for an already active profile avoids another profile write. Up to three attempts use fresh counters and new report windows. A missing ACK means **unknown outcome**. Both directions enforce an initial and per-attempt 600 ms holdoff; fixed SF7 radio settings do not switch with the reporting period.
+### Commands and SF recovery
 
-[RMC](../firmware/main/gnss.cpp) must have a valid checksum, fix, UTC and coordinates. A fix older than 2500 ms in the UART parser or already reported becomes STATUS. In Eco, without USB, the Transmitter can put the GNSS in standby and enter timer deep sleep, waking about 20 seconds before the next report. Body movement, satellite visibility, startup and clock drift can affect actual cadence. There is no guaranteed delivery time.
+The [Transmitter](../firmware/main/node.cpp) listens briefly after each successful report. The Receiver targets 100 ms after accepting that report and skips the opportunity if it cannot start before 200 ms. Each of up to three attempts needs a fresh report and counter. Both ends observe [SF-specific holdoffs and windows](radio-evidence.md#airtime-budget). The Transmitter checks the reference, commits changed settings and reads them back before acknowledging. Repeating the same SET avoids another settings write.
+
+1. Before sending an SF change, the Receiver saves both current and candidate IDs. The command and acknowledgement use the **old SF**.
+2. After committing, the Transmitter attempts the ACK and then switches even if transmission fails. On a matching APPLIED the Receiver saves the new ID, clears the candidate and retunes.
+3. Without confirmation, the Receiver starts alternating after the command holdoff plus 900 ms. It listens on each SF for that setting’s **T + 6 s**. A reset resumes with the current SF first. An authenticated report matching the listening SF resolves the candidate even without USB, but does **not** acknowledge the command. Ordinary loss of coverage never starts a scan.
+
+### Sampling and power
+
+At report time a due sample uses only the latest valid [RMC](../firmware/main/gnss.cpp), received within 2500 ms and newer than the last reported fix. Otherwise the Transmitter sends STATUS. Faster samples are not buffered; slower samples align with reports. G controls scheduling, not the L76K UART output rate.
+
+The Transmitter sleeps the radio outside exchanges. With more than 25 s until the next sample it lowers the GNSS wake pin and raises it about 20 s before sampling. Timer deep sleep requires **G = T = 300 s** at any SF, no USB connection, no open window or pending reply and more than 25 s until the next report. It wakes about 20 s early for startup and GNSS acquisition. Neither a fresh fix nor exact cadence is guaranteed.
 
 ## Local USB interface
 
@@ -80,9 +104,13 @@ ASCII, one space between tokens, LF terminated, at most 127 bytes including LF. 
 
 - `LL1 INFO n` → `LL1 INFO n role state proof`. Role `N/T/R`, state `NEW/STAGED/ARMED`. Proof is `-` for NEW, otherwise lowercase HMAC-SHA256 under the pair key over the ASCII nonce. Compare the same fresh challenge on both boards. Only the Setup Station handles the key.
 - `LL1 STAGE n role keyhex` → `LL1 STAGED n`. Only on NEW after INFO, role T or R. `LL1 ARM n` → `LL1 ARMED n` after fresh verification. Use [supervised commissioning](pairing.md), not a terminal history or command-line key.
-- `LL1 HELLO n` → `LL1 READY n` only on an armed Receiver. Replaces the previous USB session. Android only sends HELLO.
-- Live events: `LL1 P n period counter unix_ms lat_e7 lon_e7 rssi snr10` or `LL1 S n period counter rssi snr10`. Numbers are decimal; period is seconds, RSSI dBm, SNR tenths of dB. The Receiver has already authenticated the radio packet. Android also checks freshness against its session and clock.
-- On that same session `LL1 SET n period` or `LL1 GET n` → `LL1 QUEUED n` then `LL1 APPLIED n period` or `LL1 FAILED n`. Reports may interleave. Only one pending command; an idle request expires after 930 seconds.
+- `LL1 HELLO n` → `LL1 READY n` only on an armed Receiver. Replaces the previous USB session and clears its request. Updated Receivers immediately add `LL1 CAPS n CFG1`; this does not verify the Transmitter version.
+- Live events: `LL1 P n settings counter unix_ms lat_e7 lon_e7 rssi snr10` or `LL1 S n settings counter rssi snr10`. Numbers are decimal, RSSI in dBm, SNR in tenths of dB. The Receiver authenticates the radio packet. Android also checks freshness against its session and clock.
+- Setup Station: `LL1 GET n` queries any settings; `LL1 SET n period` accepts only `1`, `10` or `300` and restores the **whole** corresponding preset.
+- Android: `LL1 CONFIG n gpsMs:seconds:sf` (positive decimal integers, no leading zeros) maps to RF SET. Android requires `READY`, `CFG1`, reported settings, a valid change and [explicit confirmation](architecture.md#tracker-settings).
+- One request at a time: `LL1 QUEUED n` then `LL1 APPLIED n settings` or `LL1 FAILED n`. Reports can interleave. The Receiver expires the request after 930 s.
+
+In **P, S and APPLIED**, `settings` is one token: `1`, `10` or `300` for the three presets (not RF IDs), otherwise `gpsMs:seconds:sf`, e.g. `30000:10:10`. Android requires `QUEUED` within 5 s and a matching `APPLIED` within 930 s of sending. Failure or timeout means **unknown outcome**. After a timeout, reconnect for a fresh session and check the next report before retrying.
 
 ## Trust and limits
 

@@ -109,7 +109,7 @@ Turn off debugging when finished and disconnect the computer before attaching th
 2. Grant Android USB access to your Receiver. Notifications are optional. The foreground service opens CDC ACM (`303a:1001`) and sends `LL1 HELLO` with a fresh nonce. Only a provisioned, armed Receiver replies `LL1 READY` with that nonce. Check the running firmware, role, cable and permissions if the handshake fails.
 3. Check **Connection** for radio reports and fix age. `READY` alone is not contact. After a cable detach the app can reconnect automatically. After deliberate disconnect, denial or failed startup, fix the cause and select **Connection → Connect via USB**.
 
-The phone reads [Luna Link reports](architecture.md#contact-and-fix-age). It does not configure or flash radios. Change profiles through the [Setup Station](pairing.md) with the Receiver on USB. **Find** can use precise foreground phone location and heading; neither is needed for reception. Check [screen lock and recovery](field-test.md) on the intended phone.
+The phone reads [Luna Link reports](architecture.md#contact-and-fix-age) over USB. It cannot install firmware or provision a pair. After updating both boards, use [Map → Settings](architecture.md#tracker-settings) to review and confirm custom changes. The [Setup Station](pairing.md#setup-station-profiles) retains the three presets. **Find** can use precise foreground phone location and heading; neither is needed for reception. Check [screen lock and recovery](field-test.md) on the intended phone.
 
 ## Android emulator
 

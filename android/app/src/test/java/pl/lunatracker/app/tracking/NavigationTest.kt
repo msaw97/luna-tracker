@@ -3,6 +3,7 @@ package pl.lunatracker.app.tracking
 import org.junit.Assert.*
 import org.junit.Test
 import pl.lunatracker.app.protocol.Fix
+import pl.lunatracker.app.protocol.LinkSettings
 import pl.lunatracker.app.protocol.Snapshot
 import pl.lunatracker.app.transport.LinkState
 
@@ -22,6 +23,14 @@ class NavigationTest {
         val newFix = Fix(0.0, 0.002, 38_000, 38_000)
         assertEquals(Reception.CURRENT, resumed.copy(radio = resumed.radio.copy(fix = newFix)).reception(38_000))
         assertEquals(Reception.OFFLINE, link.copy(status = "DETACHED").reception(38_000))
+    }
+
+    @Test fun slowSamplingDoesNotExtendRadioSilenceThreshold() {
+        val radio = link.radio.copy(contactMs = 120000, settings = LinkSettings(60000, 10, 8))
+        val connected = link.copy(radio = radio)
+        assertEquals(Reception.CURRENT, connected.reception(120999))
+        assertEquals(Reception.STALE, connected.reception(121000))
+        assertEquals(Reception.SILENT, connected.reception(150000))
     }
 
     @Test fun noAssumedDeadlineUntilFirstPacket() {

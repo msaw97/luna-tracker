@@ -23,6 +23,10 @@ nix develop .#link --command bash -ec '
 
 Use `nix flake check` for the Setup Station and USB rules. For Android, run `luna setup android` once, then `luna apk` in the default development shell. The app has no simulated tracking source. Automated tests use synthetic fixtures.
 
+**Try Map → Settings** (Polish: **Ustawienia**) in the branch APK. Compare GPS sampling, LoRa reporting and speed vs range (SF7–10) offline. Moving the sliders sends nothing; **0.2 s is preview-only** for both intervals.
+
+**Update both boards to CFG1 firmware** before trying the [settings bench checks](docs/field-test.md#settings-bench-checks). Only Android sends custom settings, after you [review and confirm](docs/architecture.md#tracker-settings). Do not downgrade to pre-CFG1 firmware after custom changes.
+
 ## Documentation
 
 | Task | Guide |
@@ -30,7 +34,7 @@ Use `nix flake check` for the Setup Station and USB rules. For Android, run `lun
 | Understand the roles, reporting periods and warning thresholds | [Architecture](docs/architecture.md) |
 | Build ESP32-S3 firmware and review the binary radio and USB protocols | [Luna Link](docs/luna-link.md) |
 | Prepare Linux, NixOS USB rules, Android tools, the emulator or APK release workflow | [Installation](docs/installation.md) |
-| Assign roles, verify a pair, arm it and change profiles from the computer | [Setup Station](docs/pairing.md) |
+| Assign roles, verify a pair, arm it and select one of three presets from the computer | [Setup Station](docs/pairing.md) |
 | Check transmission limits and power assumptions | [Radio timing](docs/radio-evidence.md) |
 | Verify the real equipment before using it on a walk | [Field tests](docs/field-test.md) |
 | Work on the app or prepare PMTiles | [Android](docs/plan.md) · [Offline maps](docs/offline-maps.md) |

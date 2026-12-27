@@ -10,7 +10,11 @@ class LunaLinkSessionTest {
     private val hello = session.hello().decodeToString()
     private val nonce = hello.removePrefix("LL1 HELLO ").removeSuffix("\n")
     private val ready = "LL1 READY $nonce\n"
+    private val caps = "LL1 CAPS $nonce CFG1\n"
     private val status = "LL1 S $nonce 10 1 -99 -35\n"
+    private val custom = LinkSettings(5000, 15, 9)
+    private val queued = "LL1 QUEUED $nonce\n"
+    private val applied = "LL1 APPLIED $nonce 5000:15:9\n"
 
     private fun feed(wire: String, offset: Long = 0) {
         session.feed(wire.toByteArray(), 100 + offset, START + offset)
@@ -33,7 +37,8 @@ class LunaLinkSessionTest {
     @Test fun partialLinesAndMultipleEventsPerReadHaveTheSameMeaning() {
         val wire = status + ready + status + "LL1 P $nonce 1 2 $START -123456789 1790000000 -103 42\n"
         val expected = Snapshot(readyAtMs = 100, contactMs = 100, reportSeconds = 1, rssi = -103,
-            snr = 4.2f, packets = 2, measurements = 1, fix = Fix(-12.3456789, 179.0, START, 100))
+            snr = 4.2f, packets = 2, measurements = 1, fix = Fix(-12.3456789, 179.0, START, 100),
+            settings = LinkSettings(radioSeconds = 1))
         wire.toByteArray().forEach { session.feed(byteArrayOf(it), 100, START) }
         assertEquals(expected, session.snapshot)
         val other = LunaLinkSession()
@@ -50,7 +55,7 @@ class LunaLinkSessionTest {
         session.feed("LL1 S $nonce 10 2 -80 72\n".toByteArray(), 10_350, stamp + 10_150)
         assertEquals(Snapshot(readyAtMs = 100, reportSeconds = 10, contactMs = 10_350,
             fix = Fix(48.1173, 11.5166667, stamp, 350, 150), rssi = -80, snr = 7.2f,
-            packets = 2, measurements = 1), session.snapshot)
+            packets = 2, measurements = 1, settings = LinkSettings()), session.snapshot)
     }
 
     @Test fun malformedOrOverlongLinesDiscardAllBytesThroughLf() {
@@ -78,7 +83,8 @@ class LunaLinkSessionTest {
             "LL1 P $nonce 1 1 $START -80 1", "LL1 P $nonce 1 1 $START 1 x -80 1",
             "LL1 P $nonce 1 1 9223372036854775808 1 2 -80 1", "LL1 P $nonce 1 1 $START 1 2 -80 1 extra",
         )) feed("$invalid\n")
-        for (period in listOf("0", "2", "60", "301", "1.0", "-1", "+10")) {
+        for (period in listOf("0", "2", "60", "301", "1.0", "-1", "+10", "5000:015:9", "1000:1:10",
+            "200:10:7", "5000:15:9:", "5000:15", "5000:15:9x")) {
             feed("LL1 S $nonce $period 1 -80 1\n")
         }
         for (counter in listOf("0", "-1", "+1", "1e1", "0x11", "9223372036854775808")) {
@@ -86,7 +92,8 @@ class LunaLinkSessionTest {
         }
         assertEquals(before, session.snapshot)
         feed(status, 1)
-        assertEquals(before.copy(contactMs = 101, reportSeconds = 10, rssi = -99, snr = -3.5f, packets = 1), session.snapshot)
+        assertEquals(before.copy(contactMs = 101, reportSeconds = 10, rssi = -99, snr = -3.5f,
+            packets = 1, settings = LinkSettings()), session.snapshot)
     }
 
     @Test fun statusAndPositionShareOneStrictlyAdvancingLongCounter() {
@@ -96,13 +103,15 @@ class LunaLinkSessionTest {
         feed("LL1 P $nonce 300 4294967296 $START 1 2 -77 0\n", 25)
         val fixed = session.snapshot
         assertEquals(300, fixed.reportSeconds)
+        assertEquals(LinkSettings(300000, 300), fixed.settings)
         assertEquals(2, fixed.packets)
         assertEquals(1, fixed.measurements)
         feed(ready + "LL1 S $nonce 1 4294967296 -81 1\nLL1 S $nonce 1 3 -90 1\n", 100)
         assertEquals(fixed, session.snapshot)
         feed("LL1 S $nonce 1 ${Long.MAX_VALUE} -81 1\n", 101)
         feed("LL1 P $nonce 10 ${Long.MAX_VALUE} ${START + 1} 3 4 -90 0\n" + status, 102)
-        assertEquals(fixed.copy(reportSeconds = 1, packets = 3, contactMs = 201, rssi = -81, snr = 0.1f), session.snapshot)
+        assertEquals(fixed.copy(reportSeconds = 1, packets = 3, contactMs = 201, rssi = -81, snr = 0.1f,
+            settings = LinkSettings(radioSeconds = 1)), session.snapshot)
     }
 
     @Test fun freshnessUsesMillisecondsAndOnlyANewMeasurementChangesAgeOrGap() {
@@ -145,6 +154,118 @@ class LunaLinkSessionTest {
             feed("LL1 P $nonce 10 ${i + 1} $START $coords -80 20\n")
             assertNull(session.snapshot.fix)
         }
+    }
+
+    @Test fun compositeReportsAreStrictAndDoNotImplyCommandSupport() {
+        feed(ready + "LL1 P $nonce 5000:15:9 1 $START 1 2 -90 0\n")
+        assertEquals(custom, session.snapshot.settings)
+        assertEquals(15, session.snapshot.reportSeconds)
+        assertEquals(1, session.snapshot.measurements)
+        assertFalse(session.snapshot.configSupported)
+        assertNull(session.configure(custom, 100))
+        feed("LL1 S $nonce 300000:300:10 2 -80 1\n", 200)
+        assertEquals(LinkSettings(300000, 300, 10), session.snapshot.settings)
+        assertEquals(300, session.snapshot.reportSeconds)
+        assertEquals(2, session.snapshot.packets)
+    }
+
+    @Test fun configureRequiresReadyExactCapabilityReportAndApplicableSettings() {
+        feed(caps + status)
+        assertNull(session.configure(custom, 100))
+        feed(ready + "LL1 CAPS 0000000000000000 CFG1\nLL1 CAPS $nonce CFG2\nLL1 CAPS $nonce CFG1 extra\n")
+        assertFalse(session.snapshot.configSupported)
+        feed(caps)
+        assertTrue(session.snapshot.configSupported)
+        assertNull(session.configure(custom, 100))
+        feed(status + queued + applied + "LL1 ERROR\n")
+        assertNull(session.configure(LinkSettings(gpsMs = 200), 100))
+        assertNull(session.configure(LinkSettings(1000, 1, 10), 100))
+        assertEquals(ChangeState.IDLE, session.snapshot.change)
+        assertNull(session.snapshot.requested)
+    }
+
+    @Test fun onlyMatchingOrderedRepliesApplyWithoutInventingContact() {
+        feed(ready + caps + status + queued.dropLast(1))
+        val before = session.snapshot
+        assertEquals("LL1 CONFIG $nonce 5000:15:9\n", session.configure(custom, 110)?.decodeToString())
+        val pending = before.copy(change = ChangeState.PENDING, requested = custom)
+        assertEquals(pending, session.snapshot)
+        assertNull(session.configure(LinkSettings(), 111))
+        feed("\n" + applied + queued.replace(nonce, "0000000000000000") + applied + "LL1 FAILED $nonce\n", 20)
+        assertEquals(pending, session.snapshot)
+        feed(queued + queued + "LL1 FAILED $nonce extra\nLL1 ERROR $nonce\n" +
+            applied.replace(nonce, "0000000000000000") + "LL1 APPLIED $nonce 10\n" +
+            "LL1 APPLIED $nonce 5000:15:8\nLL1 APPLIED $nonce 5000:15:9 extra\n", 30)
+        assertEquals(pending, session.snapshot)
+        feed(applied.dropLast(1), 40)
+        assertEquals(pending, session.snapshot)
+        feed("\n", 41)
+        val confirmed = pending.copy(settings = custom, reportSeconds = 15, change = ChangeState.APPLIED)
+        assertEquals(confirmed, session.snapshot)
+        feed(queued + applied + "LL1 FAILED $nonce\nLL1 ERROR\n", 50)
+        assertEquals(confirmed, session.snapshot)
+    }
+
+    @Test fun reportsMayInterleaveAndLegacyRepliesMustMatchAllFields() {
+        feed(ready + caps + status)
+        val eco = LinkSettings(300000, 300, 7)
+        assertEquals("LL1 CONFIG $nonce 300000:300:7\n", session.configure(eco, 100)?.decodeToString())
+        feed(queued + "LL1 S $nonce 300 2 -79 -12\n", 300)
+        assertEquals(eco, session.snapshot.settings)
+        assertEquals(ChangeState.PENDING, session.snapshot.change)
+        feed("LL1 APPLIED $nonce 300\n", 400)
+        assertEquals(ChangeState.APPLIED, session.snapshot.change)
+        assertEquals(400L, session.snapshot.contactMs)
+        assertNotNull(session.configure(LinkSettings(1000, 300, 7), 600))
+        feed(queued + "LL1 APPLIED $nonce 300\n", 501)
+        assertEquals(ChangeState.PENDING, session.snapshot.change)
+        assertEquals(eco, session.snapshot.settings)
+    }
+
+    @Test fun failureOrErrorIsUnknownWithoutChangingLastReport() {
+        feed(ready + caps + status)
+        val unknown = session.snapshot.copy(change = ChangeState.UNKNOWN, requested = custom)
+        for (response in listOf("LL1 ERROR\n", queued + "LL1 FAILED $nonce\n", queued + "LL1 ERROR\n")) {
+            assertNotNull(session.configure(custom, 100))
+            feed(response + queued + applied)
+            assertEquals(unknown, session.snapshot)
+        }
+    }
+
+    @Test fun silentUsbExpiresEvenWithoutInputAndLateRepliesCannotConfirmARetry() {
+        feed(ready + caps + status)
+        session.configure(custom, 100)
+        session.tick(5_100)
+        val expired = session.snapshot
+        assertEquals(ChangeState.UNKNOWN, expired.change)
+        assertEquals(custom, expired.requested)
+        assertFalse(expired.configSupported)
+        feed(caps + queued + applied, 6000)
+        assertNull(session.configure(custom, 6200))
+        assertEquals(expired, session.snapshot)
+        feed("LL1 S $nonce 5000:15:9 2 -99 1\n", 7000)
+        assertEquals(custom, session.snapshot.settings)
+        assertEquals(ChangeState.UNKNOWN, session.snapshot.change)
+    }
+
+    @Test fun queuedDeadlineIsAbsoluteAndCheckedBeforeParsingLateAck() {
+        feed(ready + caps + status)
+        session.configure(custom, 100)
+        feed(queued, 1000)
+        feed(queued + "LL1 S $nonce 10 2 -99 1\n", 929_999)
+        assertEquals(ChangeState.PENDING, session.snapshot.change)
+        feed(applied, 930_000)
+        assertEquals(ChangeState.UNKNOWN, session.snapshot.change)
+        assertEquals(LinkSettings(), session.snapshot.settings)
+        assertNull(session.configure(custom, 930_101))
+    }
+
+    @Test fun rebootDropsPendingAndItsResult() {
+        feed(ready + caps + status)
+        session.configure(custom, 100)
+        feed(queued + "LL1 BOOT\n" + applied)
+        assertEquals(Snapshot(rebooted = true), session.snapshot)
+        assertNull(session.configure(custom, 101))
     }
 
     @Test fun bootAfterReadyIsTerminalEvenWithinOneRead() {

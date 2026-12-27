@@ -10,10 +10,12 @@ internal fun LinkState.reception(now: Long): Reception {
     if (!radio.ready || status != "READY") return Reception.OFFLINE
     val periodSeconds = radio.reportSeconds ?: return Reception.WAITING
     val last = radio.contactMs ?: return Reception.WAITING
+    // Status-only reports keep contact alive even when the next GPS sample is not due yet.
+    val fixInterval = maxOf(periodSeconds * 1000L, radio.settings?.gpsMs?.toLong() ?: 0L)
     return when {
         now - last >= periodSeconds * 3000L -> Reception.SILENT
         radio.fix == null -> Reception.NO_FIX
-        radio.fix.ageMs(now) >= periodSeconds * 2000L -> Reception.STALE
+        radio.fix.ageMs(now) >= fixInterval * 2 -> Reception.STALE
         else -> Reception.CURRENT
     }
 }

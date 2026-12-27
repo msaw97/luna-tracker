@@ -1,0 +1,46 @@
+<resources>
+    <string name="settings">Ustawienia</string>
+    <string name="settings_defaults">Domyślne</string>
+    <string name="settings_preview">Suwaki służą do podglądu. Aby wysłać zmiany, wybierz „Zastosuj” i potwierdź.</string>
+    <string name="settings_gps">Lokalizacja GPS</string>
+    <string name="settings_radio">Wysyłka przez LoRa</string>
+    <string name="settings_range">LoRa: szybkość ↔ zasięg</string>
+    <string name="settings_short_packet">Krótki pakiet</string>
+    <string name="settings_long_range">Priorytet zasięgu</string>
+    <string name="settings_fast_interval">0.2 s</string>
+    <string name="settings_minutes">%1$d min</string>
+    <string name="settings_every">co %1$s</string>
+    <string name="settings_five_hz">co %1$s · 5 Hz</string>
+    <string name="settings_sf">SF%1$d</string>
+    <string name="settings_listen">Co %1$s lokalizator wysyła pakiet LoRa, a potem przez chwilę czeka na polecenie z odbiornika.</string>
+    <string name="settings_gps_preview">GPS co 0.2 s to tylko podgląd. Oprogramowanie lokalizatora nie obsługuje jeszcze 5 Hz.</string>
+    <string name="settings_radio_preview">Tylko symulacja. Przy SF%1$d wysyłka co 0.2 s zajęłaby %2$.2f%% czasu. Próg projektu dla raportów to 8%%.</string>
+    <string name="settings_packet_too_long">Tylko symulacja. Przy SF%1$d nadanie jednego pakietu trwa dłużej niż 0.2 s.</string>
+    <string name="settings_too_fast">Dla SF%1$d odstęp między pakietami LoRa musi wynosić co najmniej %2$s, żeby zostawić zapas na inne transmisje.</string>
+    <string name="settings_alignment">Ustaw odstępy GPS i LoRa tak, aby dłuższy był wielokrotnością krótszego.</string>
+    <string name="settings_adjust">Dopasuj pakiety LoRa: co %1$s</string>
+
+    <string name="settings_offline">Porównanie offline. Aby wysłać zmiany, w panelu Łączność połącz się z odbiornikiem przez USB.</string>
+    <string name="settings_detached">Odłączono odbiornik. Wynik niepotwierdzonej zmiany jest nieznany. Połącz się ponownie, aby sprawdzić ustawienia.</string>
+    <string name="settings_unsupported">Odbiornik nie zgłosił obsługi zmiany ustawień. Nadal możesz porównywać wartości.</string>
+    <string name="settings_observed">Ostatni odczyt z lokalizatora</string>
+    <string name="settings_summary">GPS co %1$s · LoRa co %2$s · SF%3$d</string>
+    <string name="settings_use_observed">Wczytaj do podglądu</string>
+    <string name="settings_unchanged">Podgląd jest zgodny z ostatnim odczytem.</string>
+    <string name="settings_request">Żądane ustawienia: %1$s</string>
+    <string name="settings_pending">Czekam na potwierdzenie z lokalizatora. Nie odłączaj odbiornika.</string>
+    <string name="settings_confirmed">Lokalizator potwierdził powyższe wartości.</string>
+    <string name="settings_unknown">Wynik nieznany. Nie ma potwierdzenia. Przed kolejną próbą sprawdź następny raport.</string>
+    <string name="settings_unknown_reconnect">Wynik nieznany. Przed kolejną próbą połącz się ponownie z odbiornikiem i sprawdź następny raport.</string>
+    <string name="settings_apply">Zastosuj</string>
+    <string name="settings_confirm_title">Zastosować ustawienia w lokalizatorze?</string>
+    <string name="settings_new">Ustawienia do wysłania</string>
+    <string name="settings_confirm_hint">Odbiornik wyśle polecenie po odebraniu pakietu LoRa. Poczekaj na potwierdzenie z lokalizatora.</string>
+
+    <string name="settings_help">Jak działają ustawienia?</string>
+    <string name="settings_hide_help">Ukryj objaśnienia</string>
+    <string name="settings_help_gps">GPS domyślnie odświeża pozycję co 1 s. Gdy między raportami jest kilka pomiarów, lokalizator wysyła tylko najnowszy. Jeśli nie ma świeżej pozycji, wysyła sam status. Nie zmienia to czasu ostatniej pozycji.</string>
+    <string name="settings_help_radio">Domyślnie lokalizator wysyła pakiet LoRa co 10 s. Przy SF7 najkrótszy obsługiwany odstęp to 1 s. Jeśli odbiornik przegapi pakiet, musi poczekać na kolejny, żeby wysłać polecenie.</string>
+    <string name="settings_help_range">SF to współczynnik rozpraszania. Wyższe SF pozwala odbierać słabszy sygnał kosztem dłuższej transmisji. Nie gwarantuje konkretnego zasięgu.</string>
+    <string name="settings_help_airtime" formatted="false">Obliczenia dotyczą regularnych raportów o długości 40 B. Próg 8% czasu nadawania zostawia zapas na inne transmisje. Szacunek nie uwzględnia odpowiedzi ani ponowień i nie potwierdza zgodności z przepisami.</string>
+</resources>
