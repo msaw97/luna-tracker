@@ -1,5 +1,13 @@
 <resources>
-    <string name="ota_title">Luna Link · radio firmware (OTA)</string>
+    <string name="ota_title">Luna Link · update over Wi-Fi</string>
+    <string name="bundle_build" xmlns:tools="http://schemas.android.com/tools" tools:ignore="Typos">Included in the app: Luna Link ll1-%1$d</string>
+    <string name="bundle_invalid">The firmware in this app failed validation and cannot be used. Check the source of the app.</string>
+    <string name="bundle_manual">Choose another package from a file</string>
+    <string name="bundle_use">Use the version in the app</string>
+    <string name="firmware_available">Update available</string>
+    <string name="firmware_current">Firmware is up to date.</string>
+    <string name="firmware_ahead">The radio is newer. Downgrades are not allowed.</string>
+    <string name="ota_changed">The reported build changed. Nothing was sent. Check the radio again.</string>
     <string name="ota_intro">Choose a signed .luna file on this phone to update the radio, not the Android app. The phone checks the file format and checksum. Only the radio verifies the signature using the key chosen when its first firmware was built.</string>
     <string name="ota_choose">Choose local .luna file</string>
     <string name="ota_selected">Selected firmware: build %1$d</string>

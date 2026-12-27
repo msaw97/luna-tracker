@@ -23,8 +23,9 @@
     <string name="setup_connect_t">Odłącz odbiornik i podłącz nadajnik z GPS. Sprawdź oznaczenie i odczytaj urządzenie przed zapisem. USB nie odróżnia dwóch płytek bez przypisanej roli.</string>
     <string name="setup_rf">Potwierdź tylko wtedy, gdy anteny są podłączone i możesz korzystać z pasma EU868. Aktywacja umożliwia nadawanie, w tym przesyłanie pozycji.</string>
     <string name="setup_wifi_hint">Ustaw inne losowe hasło dla każdej płytki: 16–63 litery alfabetu angielskiego lub cyfry. Przesyłanie przez USB i zapis na płytce nie są szyfrowane. Nowe hasło zastąpi dotychczasowe.</string>
-    <string name="setup_factory_intro">Tylko pierwsza instalacja lub naprawa. Przygotuj pakiet .lunafactory i uzyskaj osobno jego sumę SHA-256 z zaufanego źródła. Zrób kopię dotychczasowej konfiguracji. Obie płytki trzeba będzie sparować od nowa.</string>
-    <string name="setup_update_intro">Wybierz nowszy podpisany plik .luna dla podłączonego urządzenia. Pozostań w zwykłym trybie pracy. Parowanie i ustawienia zostaną zachowane. Radio musi obsługiwać aktualizacje przez USB i mieć klucz właściciela.</string>
+    <string name="setup_factory_intro">Tylko pierwsza instalacja lub naprawa. Instalacja kasuje całą pamięć (8 MiB). Zrób kopię dotychczasowej konfiguracji. Obie płytki trzeba będzie sparować od nowa.</string>
+    <string name="manual_factory_hint">Przygotuj pakiet .lunafactory i uzyskaj osobno jego sumę SHA-256 z zaufanego źródła.</string>
+    <string name="setup_update_intro">Odczytaj radio w zwykłym trybie pracy, aby porównać wersje. Aktualizacja zachowa parowanie i ustawienia. Wymaga stanu ARMED, obsługi aktualizacji przez USB i zgodnego klucza właściciela.</string>
     <string name="setup_update_confirm">Nie odłączaj zasilania. Po wyświetleniu prośby przytrzymaj BOOT przez 1–2 sekundy, aby zezwolić na aktualizację. Po restarcie sprawdź wersję.</string>
     <string name="setup_pin">Zaufana suma SHA-256 · 64 znaki</string>
     <string name="setup_choose_factory">Wybierz pakiet .lunafactory</string>

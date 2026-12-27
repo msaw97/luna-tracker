@@ -10,11 +10,11 @@
 
 Once [initial setup](#initial-setup) is complete and you have a [signed package](#build-a-new-update):
 
-1. Copy only the `.luna` file to local storage on the phone. Open this branch's app and go to **Equipment → Luna Link · radio firmware (OTA)**. Choose the file and select **Transmitter (T)** or **Receiver (R)**. The same image works on both; update them separately.
+1. Open **Equipment → Luna Link · update over Wi-Fi**. Use the [version bundled with the APK](bundled-firmware.md), or import a signed local `.luna` file manually. Select **Transmitter (T)** or **Receiver (R)**. The same image works on both; update them separately.
 2. Stop tracking. Work on a bench, never on an animal. Use stable power, both 868 MHz antennas and the correct **2.4 GHz Wi-Fi antenna** for the selected XIAO. Disconnect serial clients. Keep the board powered throughout, including the restart.
 3. While the selected board is awake, hold **BOOT** for about **4 seconds** (accepted range 3–10 s) and release. Do not hold it during reset or power-up. With both GPS and LoRa set to 5 minutes, use the Transmitter’s awake window. Only activate one board. Normal LoRa handling on this board pauses.
 4. Open Wi-Fi settings from the card. Join **`Luna-Link-T`** or **`Luna-Link-R`** with that board's WPA2 password. Choose to stay connected **without internet**. Return to the app. You have **180 seconds** from activation for checks and one upload attempt. A check does not extend the window.
-5. Optionally select **Check current build (read only)**. Select **Review radio update**, confirm the role and newer build, then **Upload firmware**. Stay connected. The board restarts after the attempt or when the window expires.
+5. Select **Check current build (read only)**. The app compares the running and selected builds. If an upgrade is available, select **Review radio update**, confirm the role and newer build, then **Upload firmware**. A changed role or build on reconnect blocks transfer. Stay connected. The board restarts after the attempt or when the window expires.
 6. **Selected for trial boot is not success yet.** After restart, activate the same access point again, rejoin it and check the running build. Let the read-only window expire, wait for the restart, then check normal operation, including reception. A successful boot does not prove a GNSS fix or working radio link.
 
 If interrupted, keep power on. The result is unknown until checked. Do not blindly retry, erase the board or restore old counters. If the previous build is running, investigate the package, power and [startup checks](luna-link.md#ab-firmware-layout). If neither build starts, stop and arrange supervised USB recovery.

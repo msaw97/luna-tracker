@@ -33,6 +33,7 @@ jobs:
         working-directory: android
         run: |
           ./gradlew --no-daemon --console=plain -I ../.github/android-version.gradle \
+            -PrequireBundledFirmware="${{ github.ref == 'refs/heads/main' }}" \
             -PlunaBuildNumber="$GITHUB_RUN_NUMBER" :app:lintDebug :app:testDebugUnitTest \
             :app:assembleDebug :app:assembleRelease
       - name: Save installable debug APK for PR testing
@@ -128,6 +129,7 @@ jobs:
           metadata=$("$tools/aapt2" dump badging input/app-release-unsigned.apk)
           [[ "$metadata" == "package: name='pl.lunatracker.app' versionCode='$((GITHUB_RUN_NUMBER + 1))' "* ]]
           [[ "$metadata" != *application-debuggable* ]]
+          unzip -tq input/app-release-unsigned.apk assets/radio/ll1.lunafactory
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends qrencode
           qrencode -s 10 -m 4 -o install.png "$GITHUB_SERVER_URL/$GH_REPO/releases/latest/download/luna.apk"

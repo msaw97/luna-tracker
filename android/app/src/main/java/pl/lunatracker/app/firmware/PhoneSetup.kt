@@ -41,6 +41,12 @@ internal data class SetupState(
     val progress: Int? = null,
     val stopped: Boolean = false,
 ) {
+    fun comparison(offered: FirmwarePackage?): BuildStatus? {
+        val board = inspection?.radio ?: return null
+        if (offered == null || !board.canUpdate) return null
+        return compareBuilds(board.build, offered.build)
+    }
+
     val canWrite: Boolean get() {
         if (busy || stopped || step.readOnly) return false
         val probe = inspection ?: return false
@@ -65,6 +71,8 @@ internal object PhoneSetup {
     private val mutable = MutableStateFlow<SetupState?>(null)
     val state = mutable.asStateFlow()
     private lateinit var app: Application
+    var bundle: RadioBundle? = null
+        private set
     private var pairing: Pairing? = null
     private var pending: WriteJob? = null
     @Volatile private var generation = 0L
@@ -107,9 +115,10 @@ internal object PhoneSetup {
         return false
     }
 
-    fun enter(application: Application) {
+    fun enter(application: Application, release: RadioBundle?) {
         if (mutable.value != null) return
         app = application
+        bundle = release
         ContextCompat.registerReceiver(app, cables, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED).apply {
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -124,16 +133,20 @@ internal object PhoneSetup {
         pairing = null
         app.unregisterReceiver(cables)
         mutable.value = null
+        bundle = null
         RadioLink.serviceMode(false)
     }
 
-    fun choose(step: SetupStep) {
+    fun choose(step: SetupStep, useBundle: Boolean = true) {
         val current = mutable.value ?: return
         if (current.busy || current.stopped || current.step.partialPair || current.step == SetupStep.RESTART) return
         if (step.pairing || step == SetupStep.VERIFY_R || step == SetupStep.RESTART) return
         pairing?.close()
         pairing = if (step == SetupStep.CHECK_R || step == SetupStep.VERIFY_T) Pairing(SystemClock::elapsedRealtime) else null
-        publish(SetupState(step))
+        // Changing the source always invalidates the probe, even for the same build number.
+        val selected = bundle.takeIf { useBundle }
+        publish(SetupState(step, factory = selected?.factory?.takeIf { step == SetupStep.FACTORY },
+            update = selected?.update?.takeIf { step == SetupStep.UPDATE }))
     }
 
     /** Read a single bounded snapshot. Never reopen a document by name for programming. */
@@ -206,6 +219,8 @@ internal object PhoneSetup {
                                     else -> R.string.setup_inactive
                                 })
                             }
+                            current.step == SetupStep.UPDATE && board.canUpdate ->
+                                current.copy(inspection = probe, message = null) // Show version comparison, even if not newer.
                             else -> current.copy(inspection = probe, message = if (current.accepts(board) && current.swapFrom != name)
                                 null else R.string.setup_incompatible)
                         }

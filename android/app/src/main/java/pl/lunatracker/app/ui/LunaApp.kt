@@ -120,7 +120,8 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                             val ota by firmware.state.collectAsStateWithLifecycle()
                             CardBlock(R.string.setup_title) {
                                 Text(stringResource(R.string.setup_intro), style = MaterialTheme.typography.bodyMedium)
-                                Button(onClick = { if (!firmware.state.value.busy) PhoneSetup.enter(activity.application) },
+                                ota.bundle?.let { Text(stringResource(R.string.bundle_build, it.factory.build)) }
+                                Button(onClick = firmware::openUsb,
                                     enabled = !ota.busy, modifier = Modifier.fillMaxWidth()) {
                                     Text(stringResource(R.string.setup_open))
                                 }

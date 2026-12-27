@@ -108,6 +108,14 @@ internal fun SetupPage(state: SetupState) {
                             }
                         } else if (!state.stopped) {
                             state.inspection?.radio?.let { Text(it.label(), style = MaterialTheme.typography.titleSmall) }
+                            if (state.step == SetupStep.INFO) {
+                                PhoneSetup.bundle?.let {
+                                    Text(stringResource(R.string.bundle_build, it.update.build))
+                                    state.comparison(it.update)?.let { status -> VersionComparison(status) }
+                                }
+                            } else if (state.step == SetupStep.UPDATE) {
+                                state.comparison(state.update)?.let { VersionComparison(it) }
+                            }
                             if ((state.step != SetupStep.FACTORY || state.factory != null) &&
                                 (state.step != SetupStep.UPDATE || state.update != null)) {
                                 OutlinedButton(onClick = PhoneSetup::inspect, modifier = Modifier.fillMaxWidth()) {
@@ -149,15 +157,19 @@ private fun SelectPackage(state: SetupState) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { PhoneSetup.load(state, it, pin.trim()) }
     }
+    val bundle = PhoneSetup.bundle
+    val embedded = bundle != null && (state.factory === bundle.factory || state.update === bundle.update)
     Text(stringResource(if (initial) R.string.setup_factory_intro else R.string.setup_update_intro))
     if (initial && state.factory == null) {
+        Text(stringResource(R.string.manual_factory_hint))
         OutlinedTextField(value = pin, onValueChange = { if (it.length <= 70) pin = it },
             enabled = !state.busy, label = { Text(stringResource(R.string.setup_pin)) },
             modifier = Modifier.fillMaxWidth(), maxLines = 3)
     }
     val build = state.factory?.build ?: state.update?.build
     if (build != null) {
-        Text(stringResource(R.string.ota_selected, build), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(if (embedded) R.string.bundle_build else R.string.ota_selected, build),
+            style = MaterialTheme.typography.titleMedium)
         if (initial) Text(stringResource(R.string.setup_rom_hint))
     } else {
         OutlinedButton(onClick = {
@@ -169,6 +181,11 @@ private fun SelectPackage(state: SetupState) {
             Text(stringResource(if (initial) R.string.setup_choose_factory else R.string.ota_choose))
         }
         if (pickerFailed) Text(stringResource(R.string.ota_no_picker))
+    }
+    if (bundle != null) {
+        TextButton(onClick = { PhoneSetup.choose(state.step, useBundle = !embedded) }) {
+            Text(stringResource(if (embedded) R.string.bundle_manual else R.string.bundle_use))
+        }
     }
 }
 

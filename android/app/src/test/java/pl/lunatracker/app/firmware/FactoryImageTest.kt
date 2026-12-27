@@ -69,7 +69,7 @@ private fun table(): ByteArray {
     return fields.array()
 }
 
-private fun factoryBytes(boot: ByteArray = image(true), app: ByteArray = image(false)): ByteArray {
+internal fun factoryBytes(boot: ByteArray = image(true), app: ByteArray = image(false)): ByteArray {
     val header = ByteBuffer.allocate(24).put("LUNAFAC1".toByteArray())
         .putInt(42).putInt(boot.size).putInt(app.size).putInt(288)
     return header.array() + boot + table() + ByteArray(0x2000) { -1 } + app

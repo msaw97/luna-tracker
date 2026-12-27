@@ -1,5 +1,13 @@
 <resources>
-    <string name="ota_title">Luna Link · oprogramowanie radia (OTA)</string>
+    <string name="ota_title">Luna Link · aktualizacja przez Wi-Fi</string>
+    <string name="bundle_build">W aplikacji: Luna Link ll1-%1$d</string>
+    <string name="bundle_invalid">Nie udało się sprawdzić oprogramowania w aplikacji. Nie zostanie użyte. Sprawdź źródło aplikacji.</string>
+    <string name="bundle_manual">Wybierz inny pakiet z pliku</string>
+    <string name="bundle_use">Użyj wersji z aplikacji</string>
+    <string name="firmware_available">Dostępna aktualizacja</string>
+    <string name="firmware_current">Oprogramowanie jest aktualne.</string>
+    <string name="firmware_ahead">Radio ma nowszą wersję. Nie można wrócić do starszej.</string>
+    <string name="ota_changed">Wersja radia zmieniła się. Nic nie wysłano. Sprawdź urządzenie ponownie.</string>
     <string name="ota_intro">Wybierz podpisany plik .luna z telefonu, aby zaktualizować radio, a nie aplikację na Androida. Telefon sprawdza format i sumę kontrolną pliku. Podpis weryfikuje tylko radio, używając klucza wybranego przy kompilacji pierwszej wersji oprogramowania.</string>
     <string name="ota_choose">Wybierz lokalny plik .luna</string>
     <string name="ota_selected">Wybrane oprogramowanie: wersja %1$d</string>

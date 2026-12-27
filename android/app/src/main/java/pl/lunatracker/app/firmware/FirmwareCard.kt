@@ -43,24 +43,41 @@ private object LocalDocument : ActivityResultContracts.OpenDocument() {
 private val RadioRole.label get() = if (this == RadioRole.T) R.string.ota_transmitter else R.string.ota_receiver
 
 @Composable
+internal fun VersionComparison(status: BuildStatus) {
+    Text(stringResource(when (status) {
+        BuildStatus.AVAILABLE -> R.string.firmware_available
+        BuildStatus.CURRENT -> R.string.firmware_current
+        BuildStatus.AHEAD -> R.string.firmware_ahead
+    }), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
 internal fun FirmwareCard(controller: FirmwareController) {
     val context = LocalContext.current
     val state by controller.state.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(LocalDocument) { uri -> uri?.let(controller::load) }
     val role = state.role
     val firmware = state.firmware
-    var confirming by remember(role, firmware) { mutableStateOf(false) }
+    var confirming by remember(state) { mutableStateOf(false) }
 
     CardBlock(R.string.ota_title) {
-        Text(stringResource(R.string.ota_intro), style = MaterialTheme.typography.bodyMedium)
-        OutlinedButton(enabled = !state.busy, modifier = Modifier.fillMaxWidth(), onClick = {
+        val embedded = firmware != null && firmware === state.bundle?.update
+        if (embedded) {
+            Text(stringResource(R.string.bundle_build, firmware.build), style = MaterialTheme.typography.titleMedium)
+        } else {
+            Text(stringResource(R.string.ota_intro), style = MaterialTheme.typography.bodyMedium)
+            if (state.bundle != null) {
+                TextButton(enabled = !state.busy, onClick = controller::useBundle) { Text(stringResource(R.string.bundle_use)) }
+            }
+        }
+        TextButton(enabled = !state.busy, onClick = {
             try {
                 picker.launch(arrayOf("*/*"))
             } catch (_: RuntimeException) {
                 controller.unavailable(R.string.ota_no_picker)
             }
-        }) { Text(stringResource(R.string.ota_choose)) }
-        if (firmware != null) Text(stringResource(R.string.ota_selected, firmware.build))
+        }) { Text(stringResource(if (embedded) R.string.bundle_manual else R.string.ota_choose)) }
+        if (firmware != null && !embedded) Text(stringResource(R.string.ota_selected, firmware.build))
         Text(stringResource(R.string.ota_target), style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (option in RadioRole.entries) {
@@ -81,7 +98,7 @@ internal fun FirmwareCard(controller: FirmwareController) {
             }) { Text(stringResource(R.string.ota_settings)) }
         }
         state.message?.let { message ->
-            val build = state.reportedBuild
+            val build = state.checkedBuild ?: state.trialBuild
             Text(if (build == null) stringResource(message) else stringResource(message, build),
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
@@ -92,7 +109,8 @@ internal fun FirmwareCard(controller: FirmwareController) {
             OutlinedButton(onClick = controller::check, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.ota_check))
             }
-            if (firmware != null) {
+            state.comparison?.let { VersionComparison(it) }
+            if (state.canUpload) {
                 Button(onClick = { confirming = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.ota_review))
                 }
@@ -107,7 +125,7 @@ internal fun FirmwareCard(controller: FirmwareController) {
             confirmButton = {
                 Button(onClick = {
                     confirming = false
-                    controller.upload(role, firmware)
+                    controller.upload(state)
                 }) { Text(stringResource(R.string.ota_send)) }
             },
             dismissButton = {

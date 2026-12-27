@@ -27,7 +27,7 @@ internal enum class SetupStep {
         CHECK_R, STAGE_T, STAGE_R -> board.state == "NEW" && board.role == 'N'
         ARM_R, ARM_T -> board.state == "STAGED" && board.role == role
         VERIFY_T, VERIFY_R -> board.state in listOf("STAGED", "ARMED") && board.role == role
-        PASSWORD, UPDATE -> board.ota && board.state == "ARMED" && board.role in "TR" &&
+        PASSWORD, UPDATE -> board.canUpdate &&
             (this == PASSWORD || (newBuild != null && newBuild > board.build))
         INFO, RESTART -> true
         FACTORY -> false // Requires the ROM, not a running radio.

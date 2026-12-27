@@ -5,7 +5,9 @@ import java.io.IOException
 import java.security.SecureRandom
 import java.util.Base64
 
-internal data class UsbInfo(val role: Char, val state: String, val build: Int, val ota: Boolean)
+internal data class UsbInfo(val role: Char, val state: String, val build: Int, val ota: Boolean) {
+    val canUpdate get() = ota && state == "ARMED" && role in "TR" && build > 0
+}
 
 /** Blocking, exclusive use of a running LL1 board's port. No retries or port resets. */
 internal class UsbUpdate(private val port: ServicePort) {
@@ -35,8 +37,7 @@ internal class UsbUpdate(private val port: ServicePort) {
     /** Call only after explicit user confirmation. 0 prompts for a fresh BOOT gesture,
      * 1..99 is transfer progress, 100 confirms trial selection, not a successful boot. */
     fun install(expected: UsbInfo, image: FirmwarePackage, progress: (Int) -> Unit) {
-        if (expected.role !in "TR" || expected.state != "ARMED" || !expected.ota ||
-            expected.build <= 0 || image.build <= expected.build) {
+        if (!expected.canUpdate || image.build <= expected.build) {
             throw IOException()
         }
         val n = nonce()

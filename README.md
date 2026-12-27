@@ -35,6 +35,7 @@ Use `nix flake check` for the Setup Station and USB rules. For Android, run `lun
 | Build ESP32-S3 firmware and review the binary radio and USB protocols | [Luna Link](docs/luna-link.md) |
 | Prepare Linux, NixOS USB rules, Android tools, the emulator or APK release workflow | [Installation](docs/installation.md) |
 | Install, pair, verify, configure a Wi-Fi password or update from a phone | [Android USB setup](docs/phone-setup.md) |
+| Ship one offline factory image and its signed USB/Wi-Fi update with the APK | [Bundled radio firmware](docs/bundled-firmware.md) |
 | Assign roles, verify a pair, arm it and select one of three presets from the computer | [Setup Station](docs/pairing.md) |
 | Prepare the owner key, sign a `.luna` file and update one radio at a time | [Wi-Fi OTA](docs/ota.md) |
 | Check transmission limits and power assumptions | [Radio timing](docs/radio-evidence.md) |

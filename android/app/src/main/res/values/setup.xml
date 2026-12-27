@@ -23,8 +23,9 @@
     <string name="setup_connect_t">Disconnect the Receiver and connect the Transmitter with GPS. Check its label and read it before writing. USB cannot distinguish two unassigned boards.</string>
     <string name="setup_rf">Confirm only if antennas are fitted and operation in the EU868 band is allowed. Activation enables real radio transmissions, including positions.</string>
     <string name="setup_wifi_hint">Use a separate random password for each radio: 16–63 ASCII letters or digits. USB transfer and storage on the board are not encrypted. This replaces any previous password.</string>
-    <string name="setup_factory_intro">First installation or recovery only. Obtain the .lunafactory package and its SHA-256 separately from a trusted source. Back up your previous setup first. Both radios will need pairing again.</string>
-    <string name="setup_update_intro">Select a newer signed .luna package for the connected radio. Stay in normal mode. This keeps pairing and settings. Only a radio with USB update support and an owner key can update.</string>
+    <string name="setup_factory_intro">First installation or recovery only. This erases all 8 MiB of flash. Back up your previous setup first. Both radios will need pairing again.</string>
+    <string name="manual_factory_hint">Obtain the .lunafactory package and its SHA-256 separately from a trusted source.</string>
+    <string name="setup_update_intro">Read the radio in normal mode to compare versions. Updates keep pairing and settings. Requires an ARMED radio with USB update support and a matching owner key.</string>
     <string name="setup_update_confirm">Keep the radio powered. When prompted, press BOOT for 1–2 seconds to allow the update. Verify the running version after restart.</string>
     <string name="setup_pin">Trusted SHA-256 · 64 hex digits</string>
     <string name="setup_choose_factory">Choose .lunafactory package</string>

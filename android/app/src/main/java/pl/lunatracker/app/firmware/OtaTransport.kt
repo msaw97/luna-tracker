@@ -69,7 +69,7 @@ internal suspend fun <T : Closeable, R> T.useWithDeadline(millis: Long, block: (
 
 @Suppress("DEPRECATION") // One snapshot of existing networks per tap; a local-only AP need not be the default.
 internal suspend fun transfer(
-    manager: ConnectivityManager, role: RadioRole, firmware: FirmwarePackage?,
+    manager: ConnectivityManager, role: RadioRole, firmware: FirmwarePackage?, expectedBuild: Int?,
 ): OtaResult {
     val (network, local) = manager.allNetworks.mapNotNull { network ->
         manager.localAddress(network)?.let { network to it }
@@ -81,6 +81,6 @@ internal suspend fun transfer(
         socket.connect(board, 5_000)
         if (socket.localAddress != local || manager.localAddress(network) != local) throw NoOtaWifi()
         socket.soTimeout = 30_000
-        exchange(socket.getInputStream(), socket.getOutputStream(), role, firmware)
+        exchange(socket.getInputStream(), socket.getOutputStream(), role, firmware, expectedBuild)
     }
 }

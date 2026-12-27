@@ -1,6 +1,6 @@
 # Set up Luna Link on Linux and Android
 
-**Unreleased, with no hardware tests performed.** Build the APK from `feature/radiolib`. Until the branch is merged and released, the public `docs/install.png` QR and GitHub **Latest** point to the app for different firmware on `main`.
+**Unreleased, with no hardware tests performed.** Build the APK from `feature/radiolib`. See [bundled radio firmware](bundled-firmware.md) for the two reviewed public inputs required before releasing from `main`. Until the branch is merged and released, the public `docs/install.png` QR and GitHub **Latest** point to the app for different firmware on `main`.
 
 [Linux tools](#nix-environment) · [USB access](#identify-the-sockets) · [Firmware build](luna-link.md) · [Provisioning](pairing.md) · [Android APK](#android-apk) · [Emulator](#android-emulator) · [Delivery](#public-android-releases)
 

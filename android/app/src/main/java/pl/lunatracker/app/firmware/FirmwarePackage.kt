@@ -39,7 +39,7 @@ internal class FirmwarePackage private constructor(val build: Int, private val b
             val digest = MessageDigest.getInstance("SHA-256")
             digest.update(bytes, HEADER_SIZE, size)
             require(digest.digest().contentEquals(header.copyOfRange(16, 48)))
-            // Bytes 48..111 are the signature. Only the board has the owner's trust key.
+            // Bytes 48..111 are the signature. The board decides trust using its installed owner key.
             return FirmwarePackage(build, bytes)
         }
     }
