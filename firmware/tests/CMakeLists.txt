@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(luna_link_tests LANGUAGES CXX)
+project(luna_radiolink_tests LANGUAGES CXX)
 find_package(MbedTLS 3 REQUIRED)
 enable_testing()
 add_library(luna STATIC ../main/link.cpp ../main/node.cpp ../main/usb.cpp ../main/gnss.cpp)

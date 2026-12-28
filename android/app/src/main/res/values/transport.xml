@@ -1,8 +1,8 @@
 <resources>
     <string name="transport_channel">USB receiver</string>
     <string name="transport_active">Checking the USB receiver…</string>
-    <string name="transport_packets">Packets: %1$d</string>
-    <string name="transport_first">Waiting for the first signal</string>
-    <string name="transport_since">Time since last signal</string>
+    <string name="transport_packets">LoRa packets: %1$d</string>
+    <string name="transport_first">Waiting for the first LoRa packet</string>
+    <string name="transport_since">Time since last packet</string>
     <string name="transport_disconnect">Disconnect USB</string>
 </resources>

@@ -29,12 +29,16 @@ import pl.lunatracker.app.firmware.PhoneSetup
 import pl.lunatracker.app.firmware.SetupPage
 import pl.lunatracker.app.updates.UpdateController
 import pl.lunatracker.app.updates.UpdatesCard
+import pl.lunatracker.app.maps.Fixes
 import pl.lunatracker.app.maps.OfflineMap
+import pl.lunatracker.app.maps.validPoint
 import pl.lunatracker.app.tracking.*
 import pl.lunatracker.app.transport.LinkState
 import pl.lunatracker.app.transport.RadioLink
 
-private enum class Page(val label: Int) { MAP(R.string.tab_map), FIND(R.string.tab_find), KIT(R.string.tab_kit) }
+private enum class Page(val label: Int) {
+    MAP(R.string.tab_map), FIND(R.string.tab_find), HISTORY(R.string.tab_history), KIT(R.string.tab_kit),
+}
 private enum class Panel { CONNECTION, SETTINGS }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -42,6 +46,7 @@ private enum class Panel { CONNECTION, SETTINGS }
 internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, connect: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(Page.MAP) }
     var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
+    var routeId by rememberSaveable { mutableStateOf<Long?>(null) }
     // Keep comparisons when switching to Connection or rotating, never a write confirmation.
     var edits by rememberSaveable { mutableStateOf<SettingsDraft?>(null) }
     var recenter by rememberSaveable { mutableIntStateOf(0) }
@@ -58,12 +63,14 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
     val statusCard = @Composable {
         ConnectionCard(link, reception, now, target, connect, disconnect = RadioLink::disconnect)
     }
-    BackHandler(enabled = page != Page.MAP && panel == null) { page = Page.MAP }
+    BackHandler(enabled = page != Page.MAP && panel == null) {
+        if (routeId != null) routeId = null else page = Page.MAP
+    }
     Scaffold(
         bottomBar = {
             NavigationBar {
                 Page.entries.forEach { entry ->
-                    NavigationBarItem(selected = entry == page, onClick = { page = entry },
+                    NavigationBarItem(selected = entry == page, onClick = { routeId = null; page = entry },
                         icon = { TabIcon(entry) }, label = { Text(stringResource(entry.label)) })
                 }
             }
@@ -71,7 +78,9 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
             key(page) {
-                Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                // History owns a lazy list and restores its scroll position after a preview.
+                val scroll = if (page == Page.HISTORY) Modifier else Modifier.verticalScroll(rememberScrollState())
+                Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().then(scroll)
                     .padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                         itemVerticalAlignment = Alignment.CenterVertically) {
@@ -92,10 +101,9 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                         Page.MAP -> {
                             Surface(shape = MaterialTheme.shapes.extraLarge) {
                                 OfflineMap(
-                                    recentFixes = link.radio.recentFixes,
-                                    trail = appSettings.trail,
-                                    owner = phone.owner?.let { it.lat to it.lon },
-                                    stale = reception != Reception.CURRENT,
+                                    fixes = Fixes(link.radio.recentFixes, appSettings.trail,
+                                        phone.owner?.let { it.lat to it.lon }?.takeIf { it.validPoint() },
+                                        stale = reception != Reception.CURRENT),
                                     recenter = recenter, modifier = Modifier.fillMaxWidth().height(324.dp),
                                 )
                             }
@@ -110,25 +118,13 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                             FindCard(target, fix != null && reception != Reception.CURRENT, fix?.ageMs(now))
                             PhoneCard(phone)
                         }
+                        Page.HISTORY -> HistoryPage(routeId, link.receiverReady, reception == Reception.CURRENT) { routeId = it }
                         Page.KIT -> {
-                            CardBlock(R.string.hardware_live) {
-                                Text(stringResource(if (link.receiverReady) R.string.hardware_ready else R.string.hardware_unknown))
-                                Text(stringResource(R.string.hardware_hint), style = MaterialTheme.typography.bodyMedium)
-                            }
-                            if (link.receiverReady) ReceptionDetails(link.radio)
                             val firmware = remember(activity) { ViewModelProvider(activity)[FirmwareController::class.java] }
-                            val ota by firmware.state.collectAsStateWithLifecycle()
-                            CardBlock(R.string.setup_title) {
-                                Text(stringResource(R.string.setup_intro), style = MaterialTheme.typography.bodyMedium)
-                                ota.bundle?.let { Text(stringResource(R.string.bundle_build, it.factory.build)) }
-                                Button(onClick = firmware::openUsb,
-                                    enabled = !ota.busy, modifier = Modifier.fillMaxWidth()) {
-                                    Text(stringResource(R.string.setup_open))
-                                }
-                            }
-                            FirmwareCard(firmware)
                             val updates = remember(activity) { ViewModelProvider(activity)[UpdateController::class.java] }
                             UpdatesCard(updates)
+                            FirmwareCard(firmware, link.receiverActive)
+                            HardwareCard(link)
                         }
                     }
                 }
@@ -146,7 +142,7 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                 when (selected) {
                     Panel.CONNECTION -> {
                         statusCard()
-                        if (link.receiverReady) ReceptionDetails(link.radio)
+                        if (link.receiverReady) CardBlock { ReceptionDetails(link.radio) }
                         PhoneCard(phone)
                     }
                     Panel.SETTINGS -> SettingsPanel(appSettings, link, edits) { edits = it }
@@ -159,11 +155,16 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
 
 @Composable
 internal fun CardBlock(title: Int, content: @Composable ColumnScope.() -> Unit) {
+    CardBlock {
+        Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
+        content()
+    }
+}
+
+@Composable
+internal fun CardBlock(content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
-            content()
-        }
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
 
@@ -188,12 +189,12 @@ private fun TabIcon(page: Page) {
                     moveTo(18*d, 6*d); lineTo(14*d, 14*d); lineTo(6*d, 18*d); lineTo(10*d, 10*d); close()
                 }, ink)
             }
-            Page.KIT -> {
-                drawCircle(ink, 3*d, Offset(12*d, 7*d), style = pen)
-                drawLine(ink, Offset(12*d, 10*d), Offset(12*d, 22*d), pen.width)
-                for (start in listOf(-45f, 135f)) drawArc(ink, start, 90f, false,
-                    Offset(5*d, 0f), androidx.compose.ui.geometry.Size(14*d, 14*d), style = pen)
+            Page.HISTORY -> {
+                drawArc(ink, 180f, 315f, false, Offset(2*d, 2*d), androidx.compose.ui.geometry.Size(20*d, 20*d), style = pen)
+                drawPath(Path().apply { moveTo(d, 6*d); lineTo(2*d, 12*d); lineTo(8*d, 11*d) }, ink, style = pen)
+                drawPath(Path().apply { moveTo(12*d, 6*d); lineTo(12*d, 12*d); lineTo(16*d, 15*d) }, ink, style = pen)
             }
+            Page.KIT -> drawRadio(ink)
         }
     }
 }

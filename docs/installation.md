@@ -1,8 +1,8 @@
-# Set up Luna Link on Linux and Android
+# Set up Luna RadioLink on Linux and Android
 
 **Unreleased, with no hardware tests performed.** Build the APK from `feature/radiolib`. See [bundled radio firmware](bundled-firmware.md) for the two reviewed public inputs required before releasing from `main`. Until the branch is merged and released, the public `docs/install.png` QR and GitHub **Latest** point to the app for different firmware on `main`.
 
-[Linux tools](#nix-environment) · [USB access](#identify-the-sockets) · [Firmware build](luna-link.md) · [Provisioning](pairing.md) · [Android APK](#android-apk) · [Emulator](#android-emulator) · [Delivery](#public-android-releases)
+[Linux tools](#nix-environment) · [USB access](#identify-the-sockets) · [Firmware build](luna-radiolink.md) · [Provisioning](pairing.md) · [Android APK](#android-apk) · [Emulator](#android-emulator) · [Delivery](#public-android-releases)
 
 ## Nix environment
 
@@ -30,7 +30,7 @@ Keep [flake.lock](../flake.lock) with the sources. A Git flake excludes untracke
 
 ## Identify the sockets
 
-1. Read the [firmware layout warning](luna-link.md) before connecting hardware. Use clean, dedicated boards. Do not apply the application image alone as an upgrade. With power off, check connectors, battery polarity and the L76K revision (reset on D2, not D10). **Fit both 868 MHz antennas before applying power.** Separate the boards by several metres. Use data cables and close other serial clients.
+1. Read the [firmware layout warning](luna-radiolink.md) before connecting hardware. Use clean, dedicated boards. Do not apply the application image alone as an upgrade. With power off, check connectors, battery polarity and the L76K revision (reset on D2, not D10). **Fit both 868 MHz antennas before applying power.** Separate the boards by several metres. Use data cables and close other serial clients.
 2. Connect only the intended Transmitter. Run `luna devices` and note its udev `ID_PATH`. Connect the intended Receiver and repeat. Label both boards and sockets. The CLI calls the Transmitter socket `tracker`.
 3. Run `luna setup usb` for interactive selection or pass both verified ports as below. The examples assume `/dev/ttyACM0` for the Transmitter and `/dev/ttyACM1` for the Receiver. **Use your actual paths.** Enumeration order is not a role assignment.
 
@@ -70,7 +70,7 @@ Review and include the printed `hardware.luna` settings. Add `luna` to your user
 
 `luna devices` lists candidates. `luna ports` checks `/dev/luna-tracker` and `/dev/luna-receiver` and their permissions without opening either port. Explicit port overrides on `ports` and `status` are for diagnostics only. If discovery fails, check data cables, CDC ACM and udev `ID_PATH`. For access errors, check group membership and socket assignments rather than opening all serial devices to everyone.
 
-Build the [Luna Link firmware](luna-link.md) once for both boards. For later Wi-Fi updates, [set up the owner key](ota.md#initial-setup) before building the first image. With that image running on each board, `luna status` queries them over USB. Follow the [Setup Station guide](pairing.md) in an interactive Konsole terminal to inspect, provision and arm a **fresh pair**. Check [radio limits](radio-evidence.md) before arming. USB success is not a radio test.
+Build the [Luna RadioLink firmware](luna-radiolink.md) once for both boards. For later Wi-Fi updates, [set up the owner key](ota.md#initial-setup) before building the first image. With that image running on each board, `luna status` queries them over USB. Follow the [Setup Station guide](pairing.md) in an interactive Konsole terminal to inspect, provision and arm a **fresh pair**. Check [radio limits](radio-evidence.md) before arming. USB success is not a radio test.
 
 ## Android tools
 
@@ -89,11 +89,19 @@ The tools are linked under `${XDG_STATE_HOME:-$HOME/.local/state}/luna-tracker/a
 
 Run `luna apk` to build and check the debug APK’s signature, package and launcher. The first build downloads Gradle and dependencies. Later, `luna apk --offline` uses the Gradle cache. The output is `android/app/build/outputs/apk/debug/app-debug.apk` (`pl.lunatracker.app.debug`), separate from the signed release app.
 
+To change the language offline, open **Map → Settings → App** and choose **System**, **Polski** or **English**.
+
+**Equipment** has three sections:
+
+- **Software** — Luna Tracker on the phone and, after an online check, the latest GitHub release.
+- **Firmware** — the [bundled Luna RadioLink version](bundled-firmware.md) and each radio’s last USB or Wi-Fi reading.
+- **Hardware** — separate component lists for the receiver and transmitter, followed by receiver connection status and live reception statistics when connected.
+
 ### Offline maps
 
 Optionally [generate Pomorskie](offline-maps.md) **before** building. Local builds include `android/build/bundled/maps/pomorskie.pmtiles` if present (about 88 MB). CI omits it.
 
-On **Map → Import map**, choose **Download** for a BBBike pack, **Use** for a saved or bundled map, or **From file** for an extracted Shortbread `.pmtiles` archive. Maps stay in app-private storage. Tracking works without a map. Only explicit pack downloads and [app updates](#in-app-updates) need internet. Neither tracking nor tile rendering needs a network.
+On **Map → Offline maps**, choose **Download** for a BBBike pack, **Use** for a saved or bundled map, or **From file** for an extracted Shortbread `.pmtiles` archive. Maps stay in app-private storage. Tracking works without a map. Only explicit pack downloads and [app updates](#in-app-updates) need internet. Neither tracking nor tile rendering needs a network.
 
 ### Install on a phone over USB
 
@@ -109,15 +117,23 @@ Turn off debugging when finished and disconnect the computer before attaching th
 2. Grant Android USB access to your Receiver. Notifications are optional. The foreground service opens CDC ACM (`303a:1001`) and sends `LL1 HELLO` with a fresh nonce. Only a provisioned, armed Receiver replies `LL1 READY` with that nonce. Check the running firmware, role, cable and permissions if the handshake fails.
 3. Check **Connection** for radio reports and fix age. `READY` alone is not contact. After a cable detach the app can reconnect automatically. After deliberate disconnect, denial or failed startup, fix the cause and select **Connection → Connect via USB**.
 
-The phone reads [Luna Link reports](architecture.md#contact-and-fix-age) over USB. [Equipment → USB setup](phone-setup.md) handles first installation, pairing and maintenance separately from tracking. For subsequent updates, use [USB](usb-update.md) or [Wi-Fi](ota.md). After updating both boards, use [Map → Settings](architecture.md#tracker-settings) to review and confirm custom changes. The [Setup Station](pairing.md#setup-station-profiles) retains the three presets. **Find** can use precise foreground phone location and heading; neither is needed for reception. Check [screen lock and recovery](field-test.md) on the intended phone.
+The phone reads [Luna RadioLink reports](architecture.md#contact-and-fix-age) over USB. [Equipment → USB setup](phone-setup.md) handles first installation, pairing and maintenance separately from tracking. For subsequent updates, use [USB](usb-update.md) or [Wi-Fi](ota.md). After updating both boards, use [Map → Settings](architecture.md#tracker-settings) to review and confirm custom changes. The [Setup Station](pairing.md#setup-station-profiles) retains the three presets. **Find** can use precise foreground phone location and heading; neither is needed for reception. Check [screen lock and recovery](field-test.md) on the intended phone.
 
 ## Android emulator
 
 On x86-64 Linux with KVM, run `luna setup emulator` after Android setup. This prepares the Android 16 AOSP x86-64 image and `Luna_API_36` without wiping an existing guest. `luna status emulator --offline` checks files only. `luna status emulator` also checks KVM, display and optional raw USB access.
 
-1. Build with `luna apk`. Run `luna emulator start` for a window without USB. For a headless guest use `luna emulator start --headless` (SwiftShader by default; `--host-gpu` requires render-node access).
-2. After boot, run `luna emulator install` in another development shell. It verifies the debug APK and targets only `Luna_API_36` on `emulator-5560`. It does not grant permissions or fall back to a phone.
-3. Check navigation, missing-Receiver handling and map import. The app does not use emulator phone location or supply test positions.
+From the development shell, run:
+
+```sh
+luna emulator
+```
+
+This builds and verifies the current checkout’s debug APK, opens an Android window if needed, waits for boot, then installs and opens Luna Tracker. The terminal is free to use again. Run the same command after edits to update the app in the running emulator without clearing its data. Close the emulator window to stop Android. Use `luna emulator --offline` to build from the Gradle cache.
+
+Only `Luna_API_36` on `emulator-5560` is accepted. The command does not pass through USB devices, grant permissions or fall back to a phone. You can check navigation, missing-Receiver handling and map import. The app does not use emulator phone location or supply test positions.
+
+For startup logs or manual control, `luna emulator start` runs only Android in the foreground. Use `luna emulator start --headless` without a desktop (SwiftShader by default; `--host-gpu` requires render-node access). In a second development shell, `luna emulator install` installs and opens an existing debug APK built with `luna apk` once Android has booted.
 
 ### Isolated USB host image (experimental)
 
@@ -146,7 +162,7 @@ Run `luna emulator start --receiver` in Konsole and confirm the handoff only for
 
 ### In-app updates
 
-**Equipment → Check for updates** reads the public GitHub Latest release and `luna-update.json` on request. The app compares numeric `versionCode`, not the tag or date. A missing manifest or failed check is not evidence that the app is current. No coordinates or radio configuration are sent.
+**Equipment → Software → Check for updates** reads the public GitHub Latest release and `luna-update.json` on request. The app compares numeric `versionCode`, not the tag or date. A missing manifest or failed check is not evidence that the app is current. No coordinates or radio configuration are sent.
 
 For a newer release, **Download and install** checks the APK’s length, SHA-256, version, package and signing certificates before handing it to the Android installer. Confirm installation, reopen the app and revoke source permission if granted temporarily. Updating interrupts tracking. The debug package cannot update in place to the release package.
 

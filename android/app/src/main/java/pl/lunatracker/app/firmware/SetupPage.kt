@@ -48,7 +48,7 @@ private fun UsbInfo.label(): String {
         'R' -> R.string.ota_receiver
         else -> R.string.setup_new
     })
-    return stringResource(R.string.setup_board, name, state, build,
+    return stringResource(R.string.setup_board, name, state, firmwareVersion(build),
         stringResource(if (ota) R.string.setup_keyed else R.string.setup_unkeyed))
 }
 
@@ -82,8 +82,8 @@ internal fun SetupPage(state: SetupState) {
                     }
                     CardBlock(state.step.title) {
                         if (!state.stopped && !state.busy) {
-                            Text(stringResource(R.string.setup_precautions), style = MaterialTheme.typography.bodyMedium)
                             when (state.step) {
+                                SetupStep.INFO -> Text(stringResource(R.string.setup_precautions), style = MaterialTheme.typography.bodyMedium)
                                 SetupStep.FACTORY, SetupStep.UPDATE -> SelectPackage(state)
                                 SetupStep.CHECK_R -> Text(stringResource(R.string.setup_pair_intro))
                                 SetupStep.STAGE_T -> Text(stringResource(R.string.setup_connect_t))
@@ -94,6 +94,15 @@ internal fun SetupPage(state: SetupState) {
                         }
                         state.expected?.let { Text(stringResource(R.string.setup_expected, it.label())) }
                         state.message?.let { message ->
+                            if (message == R.string.setup_writing) {
+                                if (state.step == SetupStep.UPDATE) state.inspection?.radio?.let { Text(it.label()) }
+                                val target = when (state.step) {
+                                    SetupStep.FACTORY -> state.factory?.build
+                                    SetupStep.UPDATE -> state.update?.build
+                                    else -> null
+                                }
+                                target?.let { Text(stringResource(R.string.setup_firmware_target, firmwareVersion(it))) }
+                            }
                             Text(stringResource(message), style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         }
@@ -109,8 +118,11 @@ internal fun SetupPage(state: SetupState) {
                         } else if (!state.stopped) {
                             state.inspection?.radio?.let { Text(it.label(), style = MaterialTheme.typography.titleSmall) }
                             if (state.step == SetupStep.INFO) {
+                                if (state.inspection?.radio?.canUpdate == false) {
+                                    Text(stringResource(R.string.firmware_unsupported))
+                                }
                                 PhoneSetup.bundle?.let {
-                                    Text(stringResource(R.string.bundle_build, it.update.build))
+                                    Text(stringResource(R.string.bundle_build, firmwareVersion(it.update.build)))
                                     state.comparison(it.update)?.let { status -> VersionComparison(status) }
                                 }
                             } else if (state.step == SetupStep.UPDATE) {
@@ -128,9 +140,9 @@ internal fun SetupPage(state: SetupState) {
                     }
                     if (!state.busy && !state.stopped && state.step == SetupStep.INFO) {
                         CardBlock(R.string.setup_actions) {
-                            listOf(SetupStep.FACTORY to R.string.setup_factory, SetupStep.CHECK_R to R.string.setup_pair,
+                            listOf(SetupStep.UPDATE to R.string.setup_update, SetupStep.CHECK_R to R.string.setup_pair,
                                 SetupStep.VERIFY_T to R.string.setup_verify, SetupStep.PASSWORD to R.string.setup_password,
-                                SetupStep.UPDATE to R.string.setup_update).forEach { (step, text) ->
+                                SetupStep.FACTORY to R.string.setup_factory).forEach { (step, text) ->
                                 OutlinedButton(onClick = { PhoneSetup.choose(step) }, modifier = Modifier.fillMaxWidth()) {
                                     Text(stringResource(text))
                                 }
@@ -168,7 +180,7 @@ private fun SelectPackage(state: SetupState) {
     }
     val build = state.factory?.build ?: state.update?.build
     if (build != null) {
-        Text(stringResource(if (embedded) R.string.bundle_build else R.string.ota_selected, build),
+        Text(stringResource(if (embedded) R.string.bundle_build else R.string.ota_selected, firmwareVersion(build)),
             style = MaterialTheme.typography.titleMedium)
         if (initial) Text(stringResource(R.string.setup_rom_hint))
     } else {
@@ -193,11 +205,11 @@ private fun SelectPackage(state: SetupState) {
 private fun ConfirmWrite(state: SetupState) {
     // Never use saveable state for approval, password or the wipe challenge.
     var open by remember(state) { mutableStateOf(false) }
+    val wifi = state.step == SetupStep.PASSWORD
     Button(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.setup_review))
+        Text(stringResource(if (wifi) R.string.setup_enter_password else R.string.setup_review))
     }
     if (!open) return
-    val wifi = state.step == SetupStep.PASSWORD
     val factory = state.step == SetupStep.FACTORY
     var entry by remember { mutableStateOf("") }
     var repeated by remember { mutableStateOf("") }
@@ -214,7 +226,7 @@ private fun ConfirmWrite(state: SetupState) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 state.inspection?.radio?.let { Text(it.label()) }
-                (state.factory?.build ?: state.update?.build)?.let { Text(stringResource(R.string.ota_selected, it)) }
+                (state.factory?.build ?: state.update?.build)?.let { Text(stringResource(R.string.ota_selected, firmwareVersion(it))) }
                 Text(stringResource(when {
                     factory -> R.string.setup_erase
                     wifi -> R.string.setup_wifi_hint

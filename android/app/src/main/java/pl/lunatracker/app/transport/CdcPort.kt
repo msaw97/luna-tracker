@@ -8,7 +8,6 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.os.SystemClock
 import pl.lunatracker.app.firmware.ServicePort
-import pl.lunatracker.app.protocol.LunaLinkSession
 
 /** Native USB Serial/JTAG: claim only CDC data, never change line coding, DTR or RTS. */
 internal class CdcPort private constructor(
@@ -56,13 +55,9 @@ internal class CdcPort private constructor(
         private const val READ_TIMEOUT_MS = 250
         private const val WRITE_TIMEOUT_MS = 1500
 
-        fun use(attempt: Attempt, block: (CdcPort, LunaLinkSession) -> Unit) {
+        fun use(attempt: Attempt, block: (CdcPort) -> Unit) {
             val device = attempt.requireDevice()
-            if (!attempt.cancelled) open(attempt.usb, device, { attempt.cancelled }) { port ->
-                val session = LunaLinkSession()
-                port.sendAndClear(session.hello())
-                block(port, session)
-            }
+            if (!attempt.cancelled) open(attempt.usb, device, { attempt.cancelled }, block)
         }
 
         fun <T> open(usb: UsbManager, device: UsbDevice, cancelled: () -> Boolean, block: (CdcPort) -> T): T {

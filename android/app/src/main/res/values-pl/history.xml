@@ -1,0 +1,34 @@
+<resources>
+    <string name="tab_history">Historia</string>
+    <string name="history_title">Historia tras</string>
+    <string name="history_save">Zapisuj trasy</string>
+    <string name="history_local">Historia tras jest przechowywana wyłącznie na tym telefonie.</string>
+    <string name="history_empty_offline">Oczekiwanie na odbiornik USB</string>
+    <string name="history_waiting">Oczekiwanie na pozycję</string>
+    <string name="history_position">Pozycja GPS</string>
+    <string name="history_fit_point">Pokaż punkt</string>
+    <string name="history_outside">Trasa wykracza poza obszar mapy</string>
+    <string name="history_simplified">Mapa pokazuje uproszczoną trasę. Wszystkie punkty są zapisane.</string>
+    <string name="history_preference_error">Zapis wstrzymany. Nie udało się zapamiętać ustawienia. Przed zamknięciem aplikacji ponów próbę wyłączenia zapisu.</string>
+    <string name="history_delete_active">Zapis pozostanie włączony. Kolejna pozycja Luny rozpocznie nową trasę.</string>
+    <string name="history_empty">Brak zapisanych tras</string>
+    <string name="history_empty_on">Oczekiwanie na pierwszą pozycję GPS</string>
+    <string name="history_active">W trakcie</string>
+    <string name="history_back">Lista tras</string>
+    <string name="history_start">Start</string>
+    <string name="history_end">Koniec</string>
+    <string name="history_latest">Ostatni punkt</string>
+    <string name="history_fit">Pokaż całą trasę</string>
+    <string name="history_distance">Dystans</string>
+    <string name="history_duration">Czas</string>
+    <string name="history_points">Punkty GPS</string>
+    <string name="history_single">Jeden punkt GPS</string>
+    <string name="history_load_error">Nie udało się wczytać historii tras.</string>
+    <string name="history_write_error">Nie udało się zapisać pozycji. Sprawdź wolne miejsce na telefonie.</string>
+    <string name="history_retry">Spróbuj ponownie</string>
+    <string name="history_delete">Usuń trasę</string>
+    <string name="history_delete_title">Usunąć trasę?</string>
+    <string name="history_delete_body">%1$s · %2$s\nTrasa i wszystkie jej punkty GPS zostaną trwale usunięte.</string>
+    <string name="history_delete_error">Nie udało się usunąć trasy.</string>
+    <string name="history_cancel">Anuluj</string>
+</resources>

@@ -31,12 +31,19 @@ internal fun direction(owner: Walker?, fix: Fix?, heading: Double?): Direction? 
     val from = Math.toRadians(owner.lat)
     val to = Math.toRadians(fix.lat)
     val delta = Math.toRadians(fix.lon - owner.lon)
-    val a = sin((to - from) / 2).pow(2) + cos(from) * cos(to) * sin(delta / 2).pow(2)
-    val distance = 12_742_000 * asin(sqrt(a.coerceIn(0.0, 1.0)))
+    val distance = distanceMeters(owner.lat, owner.lon, fix.lat, fix.lon)
     val bearing = Math.toDegrees(atan2(sin(delta) * cos(to),
         cos(from) * sin(to) - sin(from) * cos(to) * cos(delta))).compass()
     // The GNSS accuracy of the collar is unknown.
     val near = distance <= max(10.0, owner.accuracyM.toDouble())
     val turn = heading?.takeUnless { near }?.let { (bearing - it + 180).compass() - 180 }
     return Direction(distance, bearing, turn, near)
+}
+
+internal fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val from = Math.toRadians(lat1)
+    val to = Math.toRadians(lat2)
+    val delta = Math.toRadians(lon2 - lon1)
+    val a = sin((to - from) / 2).pow(2) + cos(from) * cos(to) * sin(delta / 2).pow(2)
+    return 12_742_000 * asin(sqrt(a.coerceIn(0.0, 1.0)))
 }

@@ -1,4 +1,4 @@
-"""Luna Tracker — local setup, Android tools and supervised Luna Link USB pairing."""
+"""Luna Tracker — local setup, Android tools and supervised Luna RadioLink USB pairing."""
 
 import argparse
 import json
@@ -8,10 +8,12 @@ import platform
 import re
 import runpy
 import shutil
+import socket
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import ExitStack
 from importlib.metadata import version
 from pathlib import Path
@@ -37,7 +39,7 @@ def parser():
         epilog='Start:    nix develop  →  luna setup  →  luna status --offline\n'
                'Android:  luna setup android  →  luna status android\n'
                'Release:  luna setup signing  →  luna deploy  ·  luna qr for just the install QR\n'
-               'Emulator: luna setup emulator  →  luna status emulator  →  luna emulator start\n'
+               'Emulator: luna setup emulator  →  luna emulator\n'
                'Radios:   luna ports  →  luna status  →  luna inspect\n'
                'Radio changes require interactive Konsole. Read docs/pairing.md before proceeding.')
     cmds = cli.add_subparsers(dest='command', title='commands', metavar='COMMAND')
@@ -45,14 +47,14 @@ def parser():
         'status': 'check Android tools or read one or both boards (--offline skips USB)',
         'devices': 'list candidate USB sockets and aliases without identifying firmware',
         'setup': 'check local setup, generate USB configuration or prepare Android tools',
-        'emulator': 'start the Luna virtual device, install the debug APK or check USB host support',
+        'emulator': 'build and open Luna on Android, starting the emulator if needed',
         'apk': 'build and verify the signed Android debug APK in this checkout',
         'deploy': 'prepare signed APK and QR for GitHub Releases locally; no upload',
         'install': 'verify, install and open the local signed APK on one authorized USB phone',
         'qr': 'generate the stable install QR locally without signing or publishing',
         'ports': 'check both USB paths and permissions without opening a port',
         'watch': 'observe live receiver reports without coordinates or RF requests',
-        'profiles': 'list Luna Link report intervals offline',
+        'profiles': 'list Luna RadioLink report intervals offline',
         'profile': 'request a profile over RF via an armed receiver (interactive)',
         'ota-password': 'set or rotate the WPA2 SoftAP password on one armed board over USB (Konsole only)',
         **PAIR_COMMANDS,
@@ -73,8 +75,9 @@ def parser():
                 sub.add_argument('--keystore', type=Path, help='local release keystore outside this checkout (alias luna)')
             continue
         if name == 'emulator':
-            actions = sub.add_subparsers(dest='action', required=True)
-            start = actions.add_parser('start', allow_abbrev=False, help='start a local Android window without USB by default')
+            sub.add_argument('--offline', action='store_true', help='use the Gradle cache for the default build')
+            actions = sub.add_subparsers(dest='action', title='optional actions')
+            start = actions.add_parser('start', allow_abbrev=False, help='start only Android in the foreground, without USB by default')
             start.add_argument('--receiver', action='store_true', help='pass through only the verified Receiver socket')
             start.add_argument('--headless', action='store_true', help='run without a desktop window or audio, using KVM')
             start.add_argument('--host-gpu', action='store_true', help='request host rendering instead of software in headless mode')
@@ -163,7 +166,7 @@ def print_status(rows):
     for role, row in rows.items():
         print(f"{role.upper():8}  {row['port']}  ·  {row['state']}")
         if 'provisioning' in row:
-            print(f"  Luna Link  ·  {row['role']}  ·  {row['provisioning']}")
+            print(f"  Luna RadioLink  ·  {row['role']}  ·  {row['provisioning']}")
 
 
 def format_period(fields):
@@ -272,10 +275,17 @@ IMAGE = 'system-images;android-36;default;x86_64'
 CONSOLE = '5560'
 
 
+def local_adb_env():
+    env = os.environ.copy()
+    for key in ('ANDROID_SERIAL', 'ADB_SERVER_SOCKET', 'ANDROID_ADB_SERVER_ADDRESS', 'ANDROID_ADB_SERVER_PORT'):
+        env.pop(key, None)
+    return env
+
+
 def emulator_env():
     root = android_home().parent
     sdk = str(root / 'emulator/libexec/android-sdk')
-    return {**os.environ, 'JAVA_HOME': str(root / 'android/jdk'), 'ANDROID_HOME': sdk, 'ANDROID_SDK_ROOT': sdk,
+    return {**local_adb_env(), 'JAVA_HOME': str(root / 'android/jdk'), 'ANDROID_HOME': sdk, 'ANDROID_SDK_ROOT': sdk,
             'ANDROID_AVD_HOME': str(root / 'avd')}
 
 
@@ -352,7 +362,7 @@ def emulator_status(offline, as_json):
     return 0 if info['ready'] else 1
 
 
-def start_emulator(receiver, headless, host_gpu):
+def emulator_command(receiver=False, headless=False, host_gpu=False):
     env = emulator_env()
     require(all(emulator_files(env).values()), 'Run luna setup android and luna setup emulator first.')
     host = host_checks(env)
@@ -379,21 +389,22 @@ def start_emulator(receiver, headless, host_gpu):
             probe.require_receiver(port)
         require(usb_setup.receiver_usb() == target, 'Receiver changed while confirming. Check the sockets.')
         command.extend(['-usb-passthrough', target.selector])
-    return subprocess.run(command, env=env, check=False).returncode
+    return command, env
 
 
-def guest_adb(*args, timeout=10):
+def guest_adb(*args, timeout=10, boot_probe=False):
     """Never implicitly select a phone, use a remote server or echo ADB output."""
     adb = android_home() / 'sdk/platform-tools/adb'
     require(os.access(adb, os.X_OK), 'Run luna setup android first.')
-    env = os.environ.copy()
-    for key in ('ANDROID_SERIAL', 'ADB_SERVER_SOCKET', 'ANDROID_ADB_SERVER_ADDRESS', 'ANDROID_ADB_SERVER_PORT'):
-        env.pop(key, None)
     try:
-        result = subprocess.run([adb, '-s', f'emulator-{CONSOLE}', *args], env=env, text=True, capture_output=True,
-                                timeout=timeout, check=False)
+        result = subprocess.run([adb, '-s', f'emulator-{CONSOLE}', *args], env=local_adb_env(), text=True,
+                                capture_output=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
+        if boot_probe:
+            return None
         raise Refuse(f'ADB timed out. Check {AVD} before retrying.') from None
+    if boot_probe and result.returncode:
+        return None
     if args[0] == 'install':
         require(result.returncode == 0 and 'Failure [' not in result.stdout + (result.stderr or ''),
                 f'Debug APK update failed. Check the signature and installed version on {AVD}. Not uninstalling.')
@@ -401,28 +412,66 @@ def guest_adb(*args, timeout=10):
     return result.stdout.strip()
 
 
+def luna_booted(*, polling=False):
+    name = guest_adb('emu', 'avd', 'name', boot_probe=polling)
+    if name is None:
+        return False
+    require(name.splitlines() in ([AVD], [AVD, 'OK']), f'Expected {AVD} on emulator-{CONSOLE}. Refusing another guest.')
+    return guest_adb('shell', 'getprop', 'sys.boot_completed', boot_probe=polling) == '1'
+
+
 def require_luna_guest():
-    name = guest_adb('emu', 'avd', 'name').splitlines()
-    require(name in ([AVD], [AVD, 'OK']), f'Expected {AVD} on emulator-{CONSOLE}. Refusing another guest.')
-    require(guest_adb('shell', 'getprop', 'sys.boot_completed') == '1', 'Android is still booting. Try again shortly.')
+    require(luna_booted(), 'Android is still booting. Try again shortly.')
 
 
-def install_emulator():
+def ensure_emulator():
+    # The console can already be listening while Android is still offline in ADB.
+    process = None
+    try:
+        with socket.create_connection(('127.0.0.1', int(CONSOLE)), timeout=2):
+            print(f'EMULATOR  Checking the running guest on emulator-{CONSOLE}…', flush=True)
+    except ConnectionRefusedError:
+        command, env = emulator_command()
+        print(f'EMULATOR  Starting {AVD} and waiting for Android…', flush=True)
+        process = subprocess.Popen(command, env=env, start_new_session=True, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        require(process is None or process.poll() is None,
+                'Emulator closed during startup. Run luna emulator start to see the startup log.')
+        if luna_booted(polling=True):
+            return
+        time.sleep(1)
+    raise Refuse(f'Timed out waiting for {AVD} on emulator-{CONSOLE}. Check luna status emulator.')
+
+
+def install_emulator(*, auto_start=False, offline=False):
     require(android_status()['ready'], 'Run luna setup android first.')
     checkout = os.environ.get('LUNA_CHECKOUT')
     require(checkout, 'Run nix develop from the root of your Luna Tracker checkout first.')
-    source = Path(checkout) / 'android/app/build/outputs/apk/debug/app-debug.apk'
+    android = Path(checkout) / 'android'
+    tools = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'android/delivery.py'))
+    if auto_start:
+        print('ANDROID   Building the debug APK…', flush=True)
+        try:
+            tools['assemble']('Debug', offline, cwd=android, quiet=True)
+        except subprocess.CalledProcessError:
+            raise Refuse('Debug build failed. Run luna apk for the full build log.') from None
+    source = android / 'app/build/outputs/apk/debug/app-debug.apk'
     require(source.is_file(), 'Missing local debug APK. Run luna apk first.')
-    # Use the same verifier as luna apk, from the CLI source, on the exact bytes sent to the guest.
-    verify = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'android/delivery.py'))['verify']
+    # Verify the exact bytes sent to the guest, even if another build runs during boot.
     with tempfile.TemporaryDirectory() as folder:
         apk = Path(folder) / source.name
         shutil.copyfile(source, apk)
         try:
-            verify(android_home() / 'sdk/build-tools/36.0.0', apk, debug=True)
+            tools['verify'](android_home() / 'sdk/build-tools/36.0.0', apk, debug=True, verbose=not auto_start)
         except (SystemExit, subprocess.CalledProcessError):
             raise Refuse('Invalid signature, variant or launcher. Rebuild with luna apk.') from None
-        require_luna_guest()
+        if auto_start:
+            ensure_emulator()
+            print('ANDROID   Installing and opening Luna Tracker…', flush=True)
+        else:
+            require_luna_guest()
         result = guest_adb('install', '-r', apk, timeout=120)
         require('Success' in result.splitlines(), 'Debug APK installation not confirmed. Not launching.')
     require_luna_guest()
@@ -479,7 +528,7 @@ def environment():
     versions = {name: version(name) for name in ('pyserial', 'pyudev')}
     ready = system in ('x86_64-linux', 'aarch64-linux') and usb_setup.TEMPLATE.is_file()
     return {'system': system, 'python': platform.python_version(), **versions,
-            'protocol': 'Luna Link LL1', 'ready': ready}
+            'protocol': 'Luna RadioLink LL1', 'ready': ready}
 
 
 def print_environment(env):
@@ -540,8 +589,12 @@ def execute(args):
             options.extend(['--keystore', str(args.keystore.absolute())])
         return delivery(command, *options)
     if command == 'emulator':
+        if args.action is None:
+            return install_emulator(auto_start=True, offline=args.offline)
+        require(not args.offline, 'Use luna emulator --offline without a subcommand to build and run.')
         if args.action == 'start':
-            return start_emulator(args.receiver, args.headless, args.host_gpu)
+            command, env = emulator_command(args.receiver, args.headless, args.host_gpu)
+            return subprocess.run(command, env=env, check=False).returncode
         return install_emulator() if args.action == 'install' else check_emulator()
     if command == 'devices':
         devices = usb_setup.discover()
@@ -596,7 +649,7 @@ def execute(args):
                 except BlockingIOError:
                     row['state'] = 'port busy; close other serial clients'
                 except (Exception, SystemExit):  # noqa: BLE001 - upstream exceptions can contain private packets
-                    row['state'] = 'read failed; check cable, permissions and Luna Link firmware'
+                    row['state'] = 'read failed; check cable, permissions and Luna RadioLink firmware'
         if args.json:
             print(json.dumps({**summary, **rows} if command == 'status' else rows))
         else:
@@ -642,7 +695,7 @@ def main(argv=None):
               or getattr(args, 'role', None) == 'android'):
             print('Android tool check or setup interrupted. Retry from nix develop.', file=sys.stderr)
         else:
-            print('Operation interrupted. Check the USB sockets and Luna Link firmware.', file=sys.stderr)
+            print('Operation interrupted. Check the USB sockets and Luna RadioLink firmware.', file=sys.stderr)
         return 130 if isinstance(exc, KeyboardInterrupt) else 1
 
 

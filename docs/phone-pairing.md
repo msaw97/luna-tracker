@@ -1,6 +1,6 @@
-# Luna Link pairing over Android USB OTG
+# Luna RadioLink pairing over Android USB OTG
 
-Use **one trusted phone, one direct USB OTG data cable and two physically labelled boards**, not a hub. Both boards should already run the same compatible [Luna Link firmware](luna-link.md). This procedure does not flash, erase, back up, rekey or recover a board.
+Use **one trusted phone, one direct USB OTG data cable and two physically labelled boards**, not a hub. Both boards should already run the same compatible [Luna RadioLink firmware](luna-radiolink.md). This procedure does not flash, erase, back up, rekey or recover a board.
 
 ## First setup on a bench
 

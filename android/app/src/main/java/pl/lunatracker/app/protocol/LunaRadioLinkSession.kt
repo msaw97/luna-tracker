@@ -15,7 +15,8 @@ data class Fix(
 
 enum class ChangeState { IDLE, PENDING, APPLIED, UNKNOWN }
 
-internal const val MAX_RECENT_FIXES = 10
+internal const val DEFAULT_RECENT_FIXES = 10
+internal val RECENT_FIX_COUNTS = 2..16_384
 
 data class Snapshot(
     val readyAtMs: Long? = null,
@@ -53,7 +54,7 @@ private fun newNonce(): String {
 }
 
 /** One session per open port, confined to the USB reader thread. */
-internal class LunaLinkSession {
+internal class LunaRadioLinkSession(private val recentLimit: () -> Int = { DEFAULT_RECENT_FIXES }) {
     private val nonce = newNonce()
     private val line = ByteArray(127 - 1) // Reserve one byte for LF.
     private var length = 0
@@ -86,13 +87,13 @@ internal class LunaLinkSession {
         }
     }
 
-    fun feed(bytes: ByteArray, elapsedMs: Long, unixMs: Long) {
+    fun feed(bytes: ByteArray, elapsedMs: Long, unixMs: Long, onFix: (Fix) -> Unit = {}) {
         if (snapshot.rebooted) return
         tick(elapsedMs) // Check even if the first read after a long pause contains the ACK.
         for (byte in bytes) {
             when {
                 byte == '\n'.code.toByte() -> {
-                    if (length > 0) accept(String(line, 0, length, Charsets.US_ASCII), elapsedMs, unixMs)
+                    if (length > 0) accept(String(line, 0, length, Charsets.US_ASCII), elapsedMs, unixMs, onFix)
                     line.fill(0)
                     length = 0
                     linePredatesCommand = false
@@ -130,7 +131,7 @@ internal class LunaLinkSession {
         }
     }
 
-    private fun accept(text: String, elapsedMs: Long, unixMs: Long) {
+    private fun accept(text: String, elapsedMs: Long, unixMs: Long, onFix: (Fix) -> Unit) {
         val state = snapshot
         if (state.readyAtMs == null) {
             if (text == "LL1 READY $nonce") {
@@ -180,9 +181,15 @@ internal class LunaLinkSession {
             rssi = rssi,
             snr = snr10 / 10f,
             packets = state.packets + 1,
-            recentFixes = if (fix == null) state.recentFixes else (state.recentFixes + fix).takeLast(MAX_RECENT_FIXES),
+            recentFixes = if (fix == null) state.recentFixes else {
+                // Re-read the local limit on a new measurement, without reopening USB.
+                val limit = recentLimit().coerceIn(RECENT_FIX_COUNTS)
+                (state.recentFixes + fix).takeLast(limit)
+            },
             measurements = if (fix == null) state.measurements else state.measurements + 1,
             fixGapMs = if (fix == null) state.fixGapMs else state.fix?.let { elapsedMs - it.receivedMs },
         )
+        // A single USB read can contain multiple reports, even more than the live trail holds.
+        if (fix != null) onFix(fix)
     }
 }

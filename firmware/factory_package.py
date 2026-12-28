@@ -1,4 +1,4 @@
-"""Package a fresh, owner-keyed Luna Link IDF build for first installation only."""
+"""Package a fresh, owner-keyed Luna RadioLink IDF build for first installation only."""
 
 import struct
 import sys
@@ -47,7 +47,7 @@ def _check_config(build_dir: Path) -> None:
         b'CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK=y', b'CONFIG_BOOTLOADER_ANTI_ROLLBACK_ENABLE=y',
     }
     if not required <= lines or forbidden & lines:
-        raise ota.OtaError("Expected a fresh IDF 5.5.2 Luna Link A/B rollback configuration.")
+        raise ota.OtaError("Expected a fresh IDF 5.5.2 Luna RadioLink A/B rollback configuration.")
 
 
 def _check_esp(image: bytes, boot: bool) -> int:
@@ -101,7 +101,7 @@ def make_package(build_dir: Path, public: Path) -> bytes:
     app = _read(build_dir / "luna-link.bin", ota.MAX_IMAGE)
     point = _read(public, 65)
     if sha256(table).hexdigest() != TABLE_SHA256 or otadata != BLANK_OTA:
-        raise ota.OtaError("Expected the exact Luna Link A/B partition table and erased otadata.")
+        raise ota.OtaError("Expected the exact Luna RadioLink A/B partition table and erased otadata.")
     try:
         ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)
     except ValueError:

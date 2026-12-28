@@ -24,11 +24,12 @@ import pl.lunatracker.app.R
 internal sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
+    data class NoUpgrade(val version: String) : UpdateState
     data class Available(val update: Update) : UpdateState
-    data class Downloading(val percent: Int) : UpdateState
-    data object Verified : UpdateState
-    data object NeedsPermission : UpdateState
-    data object Installer : UpdateState
+    data class Downloading(val version: String, val percent: Int) : UpdateState
+    data class Verified(val version: String) : UpdateState
+    data class NeedsPermission(val version: String) : UpdateState
+    data class Installer(val version: String) : UpdateState
     data class Notice(val message: Int) : UpdateState
 }
 
@@ -93,19 +94,19 @@ internal class UpdateController(app: Application) : AndroidViewModel(app) {
         val result = source.latest()
         kotlin.coroutines.coroutineContext.ensureActive()
         mutable.value = if (result.code > BuildConfig.VERSION_CODE) UpdateState.Available(result)
-            else UpdateState.Notice(R.string.update_current)
+            else UpdateState.NoUpgrade(result.version)
     }
 
     fun install() {
         val update = (mutable.value as? UpdateState.Available)?.update ?: return
         if (BuildConfig.DEBUG) return
         run {
-            mutable.value = UpdateState.Downloading(0)
+            mutable.value = UpdateState.Downloading(update.version, 0)
             try {
-                source.download(update, apk) { mutable.value = UpdateState.Downloading(it) }
+                source.download(update, apk) { mutable.value = UpdateState.Downloading(update.version, it) }
                 getApplication<Application>().packageManager.verify(apk, update)
                 kotlin.coroutines.coroutineContext.ensureActive()
-                mutable.value = UpdateState.Verified
+                mutable.value = UpdateState.Verified(update.version)
             } catch (failure: Exception) {
                 apk.delete()
                 throw failure
@@ -118,12 +119,17 @@ internal class UpdateController(app: Application) : AndroidViewModel(app) {
         mutable.value = UpdateState.Idle
     }
 
-    fun requestPermission() { mutable.value = UpdateState.NeedsPermission }
-    fun permissionResult(granted: Boolean) {
-        if (mutable.value == UpdateState.NeedsPermission) {
-            mutable.value = if (granted) UpdateState.Verified else UpdateState.Notice(R.string.update_permission)
-        }
+    fun requestPermission() {
+        val verified = mutable.value as? UpdateState.Verified ?: return
+        mutable.value = UpdateState.NeedsPermission(verified.version)
     }
-    fun installerOpened() { mutable.value = UpdateState.Installer }
+    fun permissionResult(granted: Boolean) {
+        val pending = mutable.value as? UpdateState.NeedsPermission ?: return
+        mutable.value = if (granted) UpdateState.Verified(pending.version) else UpdateState.Notice(R.string.update_permission)
+    }
+    fun installerOpened() {
+        val verified = mutable.value as? UpdateState.Verified ?: return
+        mutable.value = UpdateState.Installer(verified.version)
+    }
     fun installerError() { mutable.value = UpdateState.Notice(R.string.update_install_failed) }
 }

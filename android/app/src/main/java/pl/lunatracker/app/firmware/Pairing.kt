@@ -12,7 +12,7 @@ import javax.crypto.spec.SecretKeySpec
  * Calls block; close() can also be called from the UI while the worker is in USB I/O. */
 internal class Pairing(private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 }) : AutoCloseable {
     enum class Step { STAGE_T, STAGE_R, ARM_R, ARM_T, VERIFY_R, DONE, CLOSED }
-    class Failure : IOException("Luna Link operation not confirmed. Stop and check the boards.")
+    class Failure : IOException("Luna RadioLink operation not confirmed. Stop and check the boards.")
 
     private val started = nowMs()
     private val wallStart = System.currentTimeMillis()

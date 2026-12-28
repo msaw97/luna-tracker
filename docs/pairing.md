@@ -1,8 +1,8 @@
-# Luna Link Setup Station
+# Luna RadioLink Setup Station
 
 **Using Android instead?** Follow [USB setup on the phone](phone-setup.md) for sequential provisioning and maintenance. Never mix tools or sessions mid-pairing.
 
-Use the Linux CLI to provision **two new boards running the same [Luna Link firmware](luna-link.md)**. The `tracker` socket is for the Transmitter (`T`); `receiver` is for the Receiver (`R`). The station does not flash, erase, back up or rekey boards.
+Use the Linux CLI to provision **two new boards running the same [Luna RadioLink firmware](luna-radiolink.md)**. The `tracker` socket is for the Transmitter (`T`); `receiver` is for the Receiver (`R`). The station does not flash, erase, back up or rekey boards.
 
 **Test scope:** the CLI sequence below was exercised offline with fake serial ports, including failures and refusals. USB rules were checked with synthetic sockets. No physical provisioning, RF or guest passthrough test is implied.
 
@@ -37,7 +37,7 @@ luna status --json
 
 `ports` checks both aliases, distinct devices, model and permissions without opening a port. A missing board makes the combined check fail; individual `status` commands work with just that board. Only `ports` and `status` accept diagnostic port overrides, for example `luna status receiver --receiver /dev/ttyACM1` **after** identifying that port. Pairing and live operations use the aliases only.
 
-USB Serial/JTAG `303a:1001` is also used by ROM and unrelated devices. A ready CDC ACM port is not a firmware or role check. The station uses exclusive 115200 baud serial access without driving RTS/DTR for reset. `status` sends read-only `INFO` and checks the Luna Link reply, not the radio path. The station tolerates a `LL1 BOOT` banner before `INFO` or `HELLO` replies only. A restart during a write or live session stops the operation. It reports `N / NEW`, or the socket's assigned role and `STAGED` or `ARMED`. A single response cannot prove that two boards share a key. Even a valid protocol response is not hardware attestation: use only trusted boards.
+USB Serial/JTAG `303a:1001` is also used by ROM and unrelated devices. A ready CDC ACM port is not a firmware or role check. The station uses exclusive 115200 baud serial access without driving RTS/DTR for reset. `status` sends read-only `INFO` and checks the Luna RadioLink reply, not the radio path. The station tolerates a `LL1 BOOT` banner before `INFO` or `HELLO` replies only. A restart during a write or live session stops the operation. It reports `N / NEW`, or the socket's assigned role and `STAGED` or `ARMED`. A single response cannot prove that two boards share a key. Even a valid protocol response is not hardware attestation: use only trusted boards.
 
 ## Supervised sequence
 

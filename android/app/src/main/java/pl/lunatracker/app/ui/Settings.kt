@@ -47,7 +47,7 @@ internal fun SettingsPanel(app: AppSettings, link: LinkState, edits: SettingsDra
         Tab(selected = !showApp, onClick = { showApp = false }, text = { Text(stringResource(R.string.settings_tracker)) })
         Tab(selected = showApp, onClick = { showApp = true }, text = { Text(stringResource(R.string.settings_app)) })
     }
-    if (showApp) AppSettingsPanel(app.trail, app::saveTrail) else TrackerSettingsPanel(link, edits, onEdit)
+    if (showApp) AppSettingsPanel(app) else TrackerSettingsPanel(link, edits, onEdit)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -74,8 +74,6 @@ private fun TrackerSettingsPanel(link: LinkState, edits: SettingsDraft?, onEdit:
             Text(stringResource(R.string.settings_defaults))
         }
     }
-    Text(stringResource(R.string.settings_preview), style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
     SettingsSliders(draft, onEdit)
     Review(draft, review) { onEdit(draft.copy(radioMs = review.suggestedRadioMs)) }
     SettingsStatus(link, observed, review.applicable, onUseObserved = { onEdit(null) })
@@ -85,11 +83,7 @@ private fun TrackerSettingsPanel(link: LinkState, edits: SettingsDraft?, onEdit:
 
 @Composable
 private fun Review(draft: SettingsDraft, review: SettingsReview, adjust: () -> Unit) {
-    if (review.applicable != null) {
-        Text(stringResource(R.string.settings_listen, interval(draft.radioMs)),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        return
-    }
+    if (review.applicable != null) return
     val warning = Color(0xFF854414)
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
         color = Color(0xFFFFF0D4), contentColor = warning) {

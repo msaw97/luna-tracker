@@ -86,6 +86,8 @@ android {
     if (bundled) sourceSets.getByName("main").assets.srcDir(radioAssets)
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/region-assets"))
     androidResources.noCompress += "pmtiles"
+    // Switching the app language must work offline, even in a bundle distribution.
+    bundle { language { enableSplit = false } }
     compileSdk = 36
     buildToolsVersion = "36.0.0"
 

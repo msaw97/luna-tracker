@@ -115,8 +115,7 @@ internal fun MapPicker(
                 }
                 if (current != null && !current.bundled) {
                     val area = current.coverage
-                    Text(stringResource(R.string.maps_details, size(current.size),
-                        DateFormat.getDateFormat(context).format(Date(current.installed)),
+                    Text(stringResource(R.string.maps_details, DateFormat.getDateFormat(context).format(Date(current.installed)),
                         area.south, area.west, area.north, area.east), style = MaterialTheme.typography.bodySmall)
                 }
                 HorizontalDivider()
@@ -143,7 +142,7 @@ internal fun MapPicker(
                     }
                 }
                 HorizontalDivider()
-                Text(stringResource(R.string.maps_format, size(catalog.freeSpace)), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.maps_format), style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.maps_license), style = MaterialTheme.typography.bodySmall)
             }
         },

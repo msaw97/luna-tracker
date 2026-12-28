@@ -35,6 +35,7 @@ internal data class FirmwareState(
 internal class FirmwareController(app: Application) : AndroidViewModel(app) {
     private val mutable = MutableStateFlow(FirmwareState())
     val state = mutable.asStateFlow()
+    val readings = RadioReadings()
     private var task: Job? = null
 
     init {
@@ -62,7 +63,7 @@ internal class FirmwareController(app: Application) : AndroidViewModel(app) {
         val current = mutable.value
         if (current.busy) return
         mutable.value = FirmwareState(current.role, current.bundle, current.firmware)
-        PhoneSetup.enter(getApplication(), current.bundle)
+        PhoneSetup.enter(getApplication(), current.bundle, readings)
     }
 
     fun unavailable(message: Int) {
@@ -79,7 +80,9 @@ internal class FirmwareController(app: Application) : AndroidViewModel(app) {
         mutable.value = initial.copy(busy = true, message = progress)
         task = viewModelScope.launch {
             try {
-                mutable.value = withContext(Dispatchers.IO) { action() }
+                val result = withContext(Dispatchers.IO) { action() }
+                if (result.role != null && result.checkedBuild != null) readings.wifi(result.role, result.checkedBuild)
+                mutable.value = result
             } catch (error: Exception) {
                 // Provider and socket exceptions can include private details. Never surface or log them.
                 mutable.value = initial.copy(message = if (error is NoOtaWifi) R.string.ota_no_wifi else failure)
@@ -112,6 +115,9 @@ internal class FirmwareController(app: Application) : AndroidViewModel(app) {
     private fun connect(firmware: FirmwarePackage?) {
         val selected = mutable.value
         val role = selected.role ?: return
+        if (selected.busy) return
+        // Neither a failed check nor a trial boot establishes a running version.
+        readings.wifi(role, null)
         val initial = FirmwareState(role, selected.bundle, selected.firmware)
         val progress = if (firmware == null) R.string.ota_checking else R.string.ota_uploading
         val failure = if (firmware == null) R.string.ota_check_failed else R.string.ota_unknown

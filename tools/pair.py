@@ -1,4 +1,4 @@
-"""Supervised Luna Link provisioning. Selected ports stay open throughout each phase."""
+"""Supervised Luna RadioLink provisioning. Selected ports stay open throughout each phase."""
 
 import getpass
 import hmac
@@ -104,7 +104,7 @@ def commission(action, ports):
     challenge = probe.nonce()
     state = check_pair(ports, challenge)
     if action == 'inspect' and state == 'NEW':
-        print('Two NEW Luna Link boards. Check the physical sockets before staging.')
+        print('Two NEW Luna RadioLink boards. Check the physical sockets before staging.')
         return
     if action == 'stage':
         require(state == 'NEW', 'STAGE requires two NEW boards. No rekey.')

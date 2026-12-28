@@ -26,6 +26,8 @@ import pl.lunatracker.app.transport.RadioLink
 import pl.lunatracker.app.ui.LunaApp
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(base.localized())
+
     // Notification denial does not revoke the separate USB permission.
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         RadioLink.connect(this)

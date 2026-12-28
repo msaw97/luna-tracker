@@ -12,9 +12,9 @@ import pl.lunatracker.app.protocol.Snapshot
 
 class LinkPolicyTest {
     @Test fun onlyOneMatchingDeviceAndNoSubstitutionWhileAwaitingPermission() {
-        assertTrue(isLunaLinkCandidate(0x303a, 0x1001))
-        assertFalse(isLunaLinkCandidate(0x303a, 0x0009))
-        assertFalse(isLunaLinkCandidate(0x1234, 0x1001))
+        assertTrue(isLunaRadioLinkCandidate(0x303a, 0x1001))
+        assertFalse(isLunaRadioLinkCandidate(0x303a, 0x0009))
+        assertFalse(isLunaRadioLinkCandidate(0x1234, 0x1001))
         assertEquals("a", selectReceiver(listOf("a"), "a"))
         failure("MISSING") { selectReceiver(emptyList()) }
         failure("MULTIPLE") { selectReceiver(listOf("a", "b"), "a") }

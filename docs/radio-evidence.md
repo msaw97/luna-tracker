@@ -1,10 +1,10 @@
-# Luna Link radio settings and airtime
+# Luna RadioLink radio settings and airtime
 
 **Design figures, not measurements.** This branch is unreleased and has not been tested on hardware. Neither the radio settings nor the GNSS timestamps establish usable range, position accuracy or battery life.
 
 ## Radio settings
 
-Both Wio-SX1262 radios use the same [Luna Link firmware](luna-link.md). Android [Settings](architecture.md#tracker-settings) can change GPS sampling (G), reporting (T) and spreading factor (SF). Higher SF trades longer packets for better sensitivity, not guaranteed range. The [Setup Station presets](pairing.md#setup-station-profiles) all use SF7.
+Both Wio-SX1262 radios use the same [Luna RadioLink firmware](luna-radiolink.md). Android [Settings](architecture.md#tracker-settings) can change GPS sampling (G), reporting (T) and spreading factor (SF). Higher SF trades longer packets for better sensitivity, not guaranteed range. The [Setup Station presets](pairing.md#setup-station-profiles) all use SF7.
 
 | Parameter | Value |
 |---|---|
@@ -18,7 +18,7 @@ This is a direct link. There are no relays. Before arming, check local frequency
 
 ## Airtime budget
 
-Android and firmware limit regular reports to **8%** of T. At SF7 one symbol lasts `2^7 / 250000 = 0.512 ms`; 68 payload symbols plus `16 + 4.25` preamble symbols give **45.184 ms**. Minimum T below is the shortest [available interval](luna-link.md#settings-and-persistence) within budget, before alignment with G.
+Android and firmware limit regular reports to **8%** of T. At SF7 one symbol lasts `2^7 / 250000 = 0.512 ms`; 68 payload symbols plus `16 + 4.25` preamble symbols give **45.184 ms**. Minimum T below is the shortest [available interval](luna-radiolink.md#settings-and-persistence) within budget, before alignment with G.
 
 | SF | Airtime (ms) | Upper bound (ms) | TX holdoff (ms) | Post-report RX window (ms) | Min T (s) |
 |---|---:|---:|---:|---:|---:|
@@ -39,12 +39,12 @@ For the three SF7 presets, one report every **T** seconds gives:
 | `walk` (default) | 10 s | 360 | 16.2662 s | 0.4518% |
 | `eco` | 300 s | 12 | 0.5422 s | 0.0151% |
 
-These figures exclude [commands, retries and acknowledgements](luna-link.md#commands-and-sf-recovery). Count them separately for each radio when evaluating total transmit time.
+These figures exclude [commands, retries and acknowledgements](luna-radiolink.md#commands-and-sf-recovery). Count them separately for each radio when evaluating total transmit time.
 
 ## What to measure
 
 - **Radio:** record actual airtime per device, gaps between accepted reports, RSSI and SNR over a defined route. One reception does not establish reliable range. A counter gap alone is not a count of lost reports: other messages and restarts can also advance counters.
 - **GNSS:** compare positions against known points. Millisecond timestamp resolution does not establish clock accuracy, spatial accuracy or the rate of new fixes. Track [fix age separately from contact](architecture.md#contact-and-fix-age).
-- **Power:** measure Transmitter runtime and phone drain while the phone powers the Receiver. Check [GNSS standby and deep sleep](luna-link.md#sampling-and-power) separately; report spacing alone does not determine either.
+- **Power:** measure Transmitter runtime and phone drain while the phone powers the Receiver. Check [GNSS standby and deep sleep](luna-radiolink.md#sampling-and-power) separately; report spacing alone does not determine either.
 
 Use the [field checklist](field-test.md) to record results separately for each G/T/SF combination and mounting arrangement.

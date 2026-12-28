@@ -1,10 +1,14 @@
-# Luna Link firmware in the APK
+# Luna RadioLink firmware in the APK
 
 ## On the phone
 
-Install a trusted Luna Link release. **Equipment** shows `Luna Link ll1-N` under USB and Wi-Fi. Both radios use this image. You do not need a computer, separate download, checksum or signing password. App installation does **not** write a radio. A new APK can carry the same firmware as before. There is no background network scan or list of assumed installed versions.
+**Equipment → Firmware** shows the bundled Luna RadioLink release separately from the versions read from the transmitter and receiver. Both radios use the same image.
 
-- **First installation or recovery:** [Open USB setup → Install Luna Link](phone-setup.md#first-installation-and-recovery). Check the model, build, power and antennas. The app already has the factory package. Test the ROM before deciding whether to erase **all 8 MiB**. Migration requires a fresh pairing. Never use installation as a shortcut to update a working radio.
+For the `0.1.x` release line, LL1 build `N` is displayed as `0.1.(N − 1)`: `ll1-1` is `0.1.0`, `ll1-2` is `0.1.1`. The signed ESP image retains `ll1-N`. USB, Wi-Fi and update comparisons use the positive integer `N`, not the display string.
+
+Each role starts as **Not read**. The overview keeps the last version checked over USB or Wi-Fi in memory and compares it with the bundled package. It does not infer a version from a tracking connection or a trial boot. A reading is not proof of device identity or permission to write. If you choose a file manually, the update screen compares the radio with that file instead.
+
+- **First installation or recovery:** [Open USB setup → Install Luna RadioLink](phone-setup.md#first-installation-and-recovery). Check the model, build, power and antennas. The app already has the factory package. Test the ROM before deciding whether to erase **all 8 MiB**. Migration requires a fresh pairing. Never use installation as a shortcut to update a working radio.
 - **USB update:** Open USB setup → Update over USB → read one running radio. A version comparison also appears after reading a compatible radio on the USB overview. Only the update screen allows approval. Keep the physical BOOT gesture and restart check.
 - **Wi-Fi update:** Select one role, [join that radio](ota.md#update-from-the-phone) and check its version. The app compares automatically after this read. Only a strictly newer build can be reviewed and sent. Recheck after restart: selection for trial boot is not success.
 

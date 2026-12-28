@@ -1,8 +1,10 @@
-# Luna Link v1 (LL1)
+# Luna RadioLink v1 (LL1)
 
 [Architecture](architecture.md) · [Setup Station](pairing.md) · [Radio timing](radio-evidence.md) · [Acceptance](field-test.md)
 
 This branch uses its own direct two-board protocol. It has no mesh, Internet dependency, other radio backends or simulated walk mode. The same application binary boots in either role. Host tests and an ESP32-S3 build are not hardware validation.
+
+**Compatibility:** The ESP-IDF project name `luna-link`, image filename `luna-link.bin` and OTA SSIDs `Luna-Link-T` and `Luna-Link-R` stay fixed. The bundled signed firmware checks the project name during updates and advertises these Wi-Fi networks.
 
 ## Build and installation boundary
 
@@ -17,7 +19,7 @@ CMake selects `esp32s3`, pins [RadioLib 8.0.0](https://github.com/jgromes/RadioL
 
 ## A/B firmware layout
 
-**Do not install `luna-link.bin` alone on an existing board.** This [8 MiB layout](../firmware/partitions.csv) is incompatible with both the original radios and the single-slot Luna Link prototype. The start of the first image is unchanged, but slot A now overlaps the former `llstate`. Back up the old system privately and plan recovery before considering a destructive migration. A runtime layout check cannot undo a write.
+**Do not install `luna-link.bin` alone on an existing board.** This [8 MiB layout](../firmware/partitions.csv) is incompatible with both the original radios and the single-slot Luna RadioLink prototype. The start of the first image is unchanged, but slot A now overlaps the former `llstate`. Back up the old system privately and plan recovery before considering a destructive migration. A runtime layout check cannot undo a write.
 
 | Partition | Offset | Size | Purpose |
 |---|---:|---:|---|
@@ -85,7 +87,9 @@ The first plaintext byte is the [settings ID](#settings-and-persistence). Types 
 | `13` GET / `14` SET | R | counter of the report opening this window (8), six zeros |
 | `15` APPLIED / `16` ERROR | T | command counter (8), six zeros; ID represents current state |
 
-The radio key is HMAC-SHA256 of the ASCII label `Luna Link v1 radio` under the random 32-byte pair key. IV = ASCII `LL1T` or `LL1R` followed by the sender counter (8 bytes). Each sender reserves blocks of 256 counters durably **before use**. A reboot skips unused values. The receiving peer persists each accepted high-water mark before exposing any effect. Counter gaps are valid; replays are not. Flash wear at high report rates needs endurance testing. Neither uplink fixes nor status reports require an ACK. A disconnected Receiver can resume with a newer frame without joining a network.
+The radio key is HMAC-SHA256 of the ASCII label `Luna Link v1 radio` under the random 32-byte pair key. This label is a stable protocol literal, not a display name.
+
+IV = ASCII `LL1T` or `LL1R` followed by the sender counter (8 bytes). Each sender reserves blocks of 256 counters durably **before use**. A reboot skips unused values. The receiving peer persists each accepted high-water mark before exposing any effect. Counter gaps are valid; replays are not. Flash wear at high report rates needs endurance testing. Neither uplink fixes nor status reports require an ACK. A disconnected Receiver can resume with a newer frame without joining a network.
 
 ### Commands and SF recovery
 

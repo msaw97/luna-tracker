@@ -62,6 +62,21 @@ class TrackerTrailTest {
         assertTrue(path.copy(recent = stationary.recent.take(2)).features().isEmpty())
     }
 
+    @Test fun longTrailsKeepTheSelectedWindowInBothStyles() {
+        val recent = List(550) { Fix(1.0, it / 1000.0, it.toLong(), it.toLong()) }
+        val dots = map.copy(recent = recent, trail = TrailSettings(count = 500))
+        val features = dots.features()
+        assertEquals(499, features.size)
+        assertEquals(Point.fromLngLat(0.05, 1.0), features.first().geometry())
+        val path = dots.copy(trail = dots.trail.copy(connected = true)).trailGeometry()
+        val line = path.features.features()!!.single().geometry() as LineString
+        assertEquals(500, line.coordinates().size)
+        assertEquals(Point.fromLngLat(0.549, 1.0), line.coordinates().last())
+        assertEquals(FadeStop(0f, 1f / 500), path.gradient.first())
+        assertEquals(FadeStop(1f, 1f), path.gradient.last())
+        assertTrue(path.gradient.zipWithNext().all { (a, b) -> a.progress < b.progress && a.alpha < b.alpha })
+    }
+
     @Test fun pathNeverBridgesAnUnprojectableFixOrWrapsAcrossTheMap() {
         val path = map.copy(trail = TrailSettings(connected = true))
         val pole = fixes[1].copy(lat = 90.0)

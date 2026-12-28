@@ -2,15 +2,29 @@
 
 The app reads a local **Shortbread vector PMTiles v3** archive using [MapLibre Native](https://maplibre.org/maplibre-native/android/examples/data/PMTiles/) (`org.maplibre.gl:android-sdk:12.3.1`). No tile service, location lookup, API key, browser or local HTTP server is needed. With no archive, supplied fixes still appear against a blank background. The center of a region is never a position marker.
 
+## Language
+
+**Map → Settings → App → App language** (**Mapa → Ustawienia → Aplikacja → Język aplikacji**) follows the system by default. Choose **Polski** or **English** to change only Luna Tracker. On Android 13 and later, Android’s per-app language setting controls the same preference.
+
 ## Luna’s trail
 
-Open **Map → Settings → App** (**Mapa → Ustawienia → Aplikacja**) to hide the trail, switch between **Dots** and **Path**, or select 2–10 positions including the latest marker. The default is 10 positions shown as dots. Each new GPS fix fades the older dots or line segments and drops the oldest one once the limit is reached. Status packets and repeated timestamps do not advance the trail. The path joins successive fixes with straight lines, not a reconstruction of the route.
+Open **Map → Settings → App** (**Mapa → Ustawienia → Aplikacja**) to hide the trail or switch between **Dots** and **Path**. Enter the **Maximum number of positions** (2–16,384, including the latest marker) and tap **Done** or close the panel. The default is 10 positions shown as dots. Each new GPS fix fades the older dots or line segments and drops the oldest one once the limit is reached. Status packets and repeated timestamps do not advance the trail. The path joins successive fixes with straight lines, not a reconstruction of the route.
 
-These preferences take effect immediately, even offline, without sending a command to the tracker. Only the preferences are saved. The last ten accepted fixes are held in memory during the session; a new USB session starts empty. The phone marker and camera framing are independent of the trail.
+These preferences take effect immediately, even offline, without sending a command to the tracker. The live trail only saves its display preferences. The live trail keeps recent fixes in memory up to the selected limit. Increasing the limit adds room for future fixes; it does not load points from History. A new USB session starts empty. The phone marker and camera framing are independent of the trail.
+
+## Route history
+
+**History → Save routes** (**Historia → Zapisuj trasy**) is off by default. When enabled, the receiver service saves new, mappable GPS measurements from Luna to a private SQLite database in Android’s no-backup directory. It does not backfill the live trail or record the phone’s location. Leaving the tab or hiding the trail does not stop recording. No new permissions or radio commands are required.
+
+A route starts at the first saved point. Reconnecting, toggling saving off and back on, deleting the current route or a gap of at least 15 minutes between GPS timestamps starts a new route at the next fix. The app also splits at the antimeridian or an unprojectable measurement rather than drawing across the map. Times are local; duration spans the first and last fix. Distance sums straight-line legs between measurements and can include GPS drift or miss turns.
+
+Tap a route to see its start and last point on the active offline map. With no coverage the line is still visible. A single fix shows one marker and its time, not a distance or duration. The detail map shows every fix up to 16,384 points. For longer walks the display is simplified in chronological order, preserving both endpoints and the route bounds. Storage and distance always include every saved point. Return with **All routes** or Android Back.
+
+Turning saving off keeps existing routes. **Delete route** removes just the selected route and its points after confirmation. The switch is stored separately from SQLite in the same no-backup directory, so saving can be disabled even if the route list is unreadable. A failed write ends the current route; live reception continues and the next successful fix starts another route.
 
 ## Choose a map on Android
 
-Open **Import mapy** (Import map) on the map screen. The catalog is part of the app, not an online search. **Polska** and **Ukraina** each have their own section. **Pozostałe** (Other) lists the remaining 43 [European country packages](https://data.bbbike.org/osm/region/europe/) alphabetically. These are BBBike extracts, not a guarantee of complete coverage or a statement about borders. Poland also has 16 voivodeships and smaller city extracts. For Ukraine choose the country (~916 MB) or just Kyiv (~15 MB). Country sizes vary; Poland is about 1.57 GB.
+Open **Mapy offline** (Offline maps) on the map screen or in a saved route. The catalog is part of the app, not an online search. **Polska** and **Ukraina** each have their own section. **Pozostałe** (Other) lists the remaining 43 [European country packages](https://data.bbbike.org/osm/region/europe/) alphabetically. These are BBBike extracts, not a guarantee of complete coverage or a statement about borders. Poland also has 16 voivodeships and smaller city extracts. For Ukraine choose the country (~916 MB) or just Kyiv (~15 MB). Country sizes vary; Poland is about 1.57 GB.
 
 - **Pobierz** (Download) fetches one Shortbread ZIP over HTTPS from `data.bbbike.org` (country or voivodeship) or `download.bbbike.org` (city). The provider sees the IP address and chosen pack, not GPS fixes, map viewport or radio data. Tracking and map display do not require connectivity. The Android INTERNET permission covers these optional downloads, [app updates](installation.md#in-app-updates) and the [local Wi-Fi firmware transfer](ota.md).
 - Keep the map screen open during download and verification. Allow roughly twice the indicated size plus a 16 MiB reserve. The temporary ZIP is removed after extraction. Downloads are cancellable, not resumable. The app checks lengths, the exact member, CRC and the archive format before switching. Size limits are 64 MiB per city, 512 MiB per province and 4 GiB per country. No redirects, server-provided paths or styles are used.
@@ -37,7 +51,7 @@ python3 tools/map_pack.py "$HOME/Downloads"
 
 The destination directory must exist. This requests **one public city archive** from [BBBike Łódź](https://download.bbbike.org/osm/bbbike/Lodz/), not tiles. There are no coordinate parameters, accounts or tracking inputs. The script checks ZIP integrity, vector format and required layer IDs and writes `Lodz-<sha256>.pmtiles` without overwriting an existing file. The city extract changes over time. Alternatively, download the **PMTiles Shortbread** ZIP there and extract the `.pmtiles` file before selecting it. Do not select the ZIP, a PBF or a raster archive.
 
-Transfer the file to local storage, e.g. Downloads on the Android emulator. For a test pack built locally in `android/build/maps/`, first confirm the Luna guest with `luna emulator install`, then run `adb -s emulator-5560 push android/build/maps/Lodz-*.pmtiles /sdcard/Download/`. This copies public data, not a radio configuration. In **Import map → From file** (**Import mapy → Z pliku**), choose it in the document picker. For the first install use the import button on the empty map. The original copy is no longer needed after a successful import. Check the stored size, **import** date (not data vintage), bounding box and available space under **Offline maps**.
+Transfer the file to local storage, e.g. Downloads on the Android emulator. For a test pack built locally in `android/build/maps/`, first confirm the Luna guest with `luna emulator install`, then run `adb -s emulator-5560 push android/build/maps/Lodz-*.pmtiles /sdcard/Download/`. This copies public data, not a radio configuration. In **Offline maps → From file** (**Mapy offline → Z pliku**), choose it in the document picker. The same button is available when no map is installed. The original copy is no longer needed after a successful import. Check the stored size, **import** date (not data vintage), bounding box and available space under **Offline maps**.
 
 ## Behavior and limits
 

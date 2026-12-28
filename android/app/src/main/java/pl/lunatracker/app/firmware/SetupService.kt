@@ -10,6 +10,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import pl.lunatracker.app.MainActivity
 import pl.lunatracker.app.R
+import pl.lunatracker.app.localized
 
 /** Foreground only for an explicitly confirmed write on a previously granted device. */
 class SetupService : Service() {
@@ -25,13 +26,14 @@ class SetupService : Service() {
         }
         try {
             val channel = "radio_setup"
-            val title = getString(R.string.setup_title)
+            val strings = localized()
+            val title = strings.getString(R.string.setup_title)
             getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(channel, title, NotificationManager.IMPORTANCE_LOW))
             val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
             startForeground(2, Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_luna)
-                .setContentTitle(title).setContentText(getString(R.string.setup_writing))
+                .setContentTitle(title).setContentText(strings.getString(R.string.setup_writing))
                 .setContentIntent(open).setOngoing(true).build())
             lock.acquire(12 * 60_000L)
             if (!PhoneSetup.start(id, ::finish)) finish()

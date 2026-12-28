@@ -1,10 +1,10 @@
-# Luna Link first installation package
+# Luna RadioLink first installation package
 
-A `.lunafactory` is for a **destructive first installation over USB** on a stock 8 MiB XIAO ESP32S3. It includes a bootloader and replaces the partition layout. It is **not** an [OTA update](ota.md), a backup or an in-place migration. Expect to lose all existing firmware, roles, keys, settings and counters. Read the [A/B warning](luna-link.md#ab-firmware-layout) first. Never restore an old radio key after resetting counters. Do not use this on secure-boot, flash-encrypted or otherwise modified boards.
+A `.lunafactory` is for a **destructive first installation over USB** on a stock 8 MiB XIAO ESP32S3. It includes a bootloader and replaces the partition layout. It is **not** an [OTA update](ota.md), a backup or an in-place migration. Expect to lose all existing firmware, roles, keys, settings and counters. Read the [A/B warning](luna-radiolink.md#ab-firmware-layout) first. Never restore an old radio key after resetting counters. Do not use this on secure-boot, flash-encrypted or otherwise modified boards.
 
 ## Produce the file and its separate pin
 
-Use a trusted workstation, reviewed Luna Link source, [ESP-IDF v5.5.2 for ESP32-S3](luna-link.md#build-and-installation-boundary) and its Python environment with `cryptography`. Follow [OTA initial setup](ota.md#initial-setup) to create and back up the owner's key pair **once**, outside the checkout. Only `owner.pub` (a raw 65-byte uncompressed P-256 point) goes into this build. Neither this tool nor Android needs the private key or its passphrase.
+Use a trusted workstation, reviewed Luna RadioLink source, [ESP-IDF v5.5.2 for ESP32-S3](luna-radiolink.md#build-and-installation-boundary) and its Python environment with `cryptography`. Follow [OTA initial setup](ota.md#initial-setup) to create and back up the owner's key pair **once**, outside the checkout. Only `owner.pub` (a raw 65-byte uncompressed P-256 point) goes into this build. Neither this tool nor Android needs the private key or its passphrase.
 
 From the checkout root, choose a **new, unused** build directory and a positive `LUNA_BUILD` up to `2147483647`. Use the same image on both boards. The first configure downloads the pinned RadioLib archive. These commands do not connect to a board:
 

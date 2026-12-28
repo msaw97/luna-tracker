@@ -73,7 +73,7 @@ internal fun SettingsSliders(draft: SettingsDraft, onEdit: (SettingsDraft) -> Un
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun SettingSlider(label: Int, value: String, ticks: List<String>, index: Int, select: (Int) -> Unit) {
+private fun SettingSlider(label: Int, value: String, ticks: List<String>, index: Int, select: (Int) -> Unit) {
     val title = stringResource(label)
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
@@ -152,9 +152,6 @@ private fun SettingIcon(label: Int) {
         val d = size.width / 24
         val pen = Stroke(2*d, cap = StrokeCap.Round)
         when (label) {
-            R.string.settings_trail_count -> for (i in 0..2) {
-                drawCircle(Teal.copy(alpha = (i + 1) / 3f), 2.8f*d, Offset((4 + 8*i)*d, 12*d))
-            }
             R.string.settings_gps -> {
                 drawCircle(Teal, 7.5f*d, style = pen)
                 drawCircle(Teal, 2.5f*d, style = pen)

@@ -18,12 +18,13 @@ import pl.lunatracker.app.tracking.Direction
 @Composable
 internal fun FindCard(target: Direction?, historical: Boolean, ageMs: Long?) {
     CardBlock(R.string.find_title) {
-        if (historical) Text(stringResource(R.string.historical_fix), color = MaterialTheme.colorScheme.error)
-        Text(stringResource(R.string.since_gps) + ": " + timeAgo(ageMs))
-        if (target == null) {
-            Text(stringResource(R.string.need_positions))
+        if (ageMs == null) {
+            Text(stringResource(R.string.find_no_fix))
             return@CardBlock
         }
+        if (historical) Text(stringResource(R.string.historical_fix), color = MaterialTheme.colorScheme.error)
+        Text(stringResource(R.string.since_gps) + ": " + timeAgo(ageMs))
+        if (target == null) return@CardBlock // The phone card explains how to get a position.
         Text(distance(target.distanceM), style = MaterialTheme.typography.displayMedium)
         if (target.near) {
             Text(stringResource(R.string.near))

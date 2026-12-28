@@ -1,4 +1,4 @@
-# Set up Luna Link from Android
+# Set up Luna RadioLink from Android
 
 **Experimental. Not validated on physical boards.** The phone can perform installation, provisioning and maintenance without a PC attached. It does not build or sign firmware. Use a trusted [APK with bundled firmware](bundled-firmware.md). Only manual factory imports require a [factory package and independent SHA-256](factory-package.md). Do not copy the signing key to Android. The [Linux Setup Station](pairing.md) remains an alternative for commissioning and diagnostics.
 
@@ -6,18 +6,18 @@
 
 | Goal | Equipment (Sprzęt) | Manual alternative to bundled firmware | Effect |
 |---|---|---|---|
-| First installation, migration or supervised recovery | USB setup → Install Luna Link | `.lunafactory` + independent pin | **Erases the entire 8 MiB**, including keys and pairing |
+| First installation, migration or supervised recovery | USB setup → Install Luna RadioLink | `.lunafactory` + independent pin | **Erases the entire 8 MiB**, including keys and pairing |
 | Assign roles, verify or change a Wi-Fi password | USB setup | None | One connected board per step |
 | Update a commissioned radio by cable | USB setup → Update over USB | Newer signed `.luna` | Inactive application slot only |
-| Update over Wi-Fi | Update over Wi-Fi | Same signed `.luna` | Inactive application slot only |
+| Update over Wi-Fi | Firmware → Wi-Fi | Same signed `.luna` | Inactive application slot only |
 
 Use the branch APK and an Android 8+ USB host with a data cable. Work on a bench, not on the animal. Fit antennas before power, ensure stable power through reboot, label the GPS board **T** and the other board **R**, and keep a supervised recovery option available. Connect only one trusted XIAO ESP32S3 at a time. Never use a shared USB ID to identify a particular product. Other ESP32 boards can have identical USB descriptors.
 
 ## First installation and recovery
 
 1. Back up the previous system privately before migration. There is no undo, automatic backup or previous image for rollback immediately after installation. Never restore an old pair key after resetting counters. Recovery of a paired board requires fresh commissioning of **both** boards.
-2. Open **Equipment → Open USB setup** (**Sprzęt → Konfiguruj przez USB**). This stops tracking. Grant USB permission only to your own device. The app does not initiate a write on attach, permission grant or reconnection.
-3. Choose **Install Luna Link**. Confirm that the intended version is already shown as included in the app. **Only for manual imports**, enter the 64 hexadecimal digits from the trusted builder, then choose the `.lunafactory` via the Android document picker. A provider can download a document; prefer a verified local copy. The app checks and retains that exact package in memory. An invalid pin, layout or image is not usable. The checksum must not come from the same untrusted download.
+2. Open **Equipment → Firmware → USB → Open USB setup** (**Sprzęt → Firmware → USB → Konfiguruj przez USB**). This stops tracking. Grant USB permission only to your own device. The app does not initiate a write on attach, permission grant or reconnection.
+3. Choose **Install Luna RadioLink**. Confirm that the intended version is already shown as included in the app. **Only for manual imports**, enter the 64 hexadecimal digits from the trusted builder, then choose the `.lunafactory` via the Android document picker. A provider can download a document; prefer a verified local copy. The app checks and retains that exact package in memory. An invalid pin, layout or image is not usable. The checksum must not come from the same untrusted download.
 4. With the board connected, hold **BOOT**, press and release **RESET**, then release **BOOT**. Select **Test ROM without writing flash**. This checks S3 ROM, native USB, security configuration, flash capacity and image revision compatibility using volatile controller operations. It cannot certify the wiring or the board model. For a test only, stop here and press RESET without BOOT to leave ROM.
 5. For an authorized installation only, verify the physical board and build again. Review the destructive warning, type `LUNA`, then confirm. The app rechecks the ROM identity, flash capacity and compatibility with the chip and eFuse block revisions before erasing. It verifies the erased ranges and each image, writing the bootloader last. Keep the cable attached. **100% is not boot confirmation.** Press RESET only when prompted, without BOOT, and read the same radio. Require the expected build, owner key capability and `NEW` state. Repeat for the other board using the same file.
 6. If power or transfer fails, stop. Do not assume either the old or the new image can boot. Keep both boards off the animal. Arrange supervised ROM recovery. Do not repeat a destructive operation to diagnose a missing permission or a delayed boot.

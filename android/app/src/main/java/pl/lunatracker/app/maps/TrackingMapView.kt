@@ -29,6 +29,7 @@ import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
+import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineGradient
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
@@ -55,6 +56,7 @@ internal class TrackingMapView(
     private val lifecycle: Lifecycle,
     private val pack: MapPack?,
     preview: Boolean,
+    private val history: Boolean,
     private val onPreview: (Boolean) -> Unit,
     private val onError: () -> Unit,
 ) : MapView(context, offlineOptions(context)), DefaultLifecycleObserver {
@@ -62,7 +64,7 @@ internal class TrackingMapView(
     private var ready: MapLibreMap? = null
     private var checking = preview
     private var follow = true
-    private var previous: Fixes? = null
+    private var previous: MapOverlay? = null
     private var lastRecenter = 0
     private var lastOverview = 0
     private val ownerSource = GeoJsonSource("walker")
@@ -101,18 +103,27 @@ internal class TrackingMapView(
                         style.addSource(ownerSource)
                         style.addSource(trackerSource)
                         style.addSource(trailSource)
-                        val alpha = Expression.get("alpha")
-                        style.addLayer(trailDots.withFilter(Expression.eq(Expression.geometryType(), "Point"))
-                            .withProperties(
-                                circleRadius(4f), circleColor(TRACKER_COLOR), circleOpacity(alpha),
-                                circleStrokeWidth(1f), circleStrokeColor("#ffffff"), circleStrokeOpacity(alpha),
+                        if (history) {
+                            // A light casing keeps the saved track legible on dark roads and water.
+                            style.addLayer(LineLayer("route-outline", "trail").withProperties(
+                                lineWidth(7f), lineColor("#ffffff"), lineCap(LINE_CAP_ROUND), lineJoin(LINE_JOIN_ROUND),
                             ))
+                            trailPath.setProperties(lineColor(TRACKER_COLOR))
+                        } else {
+                            val alpha = Expression.get("alpha")
+                            style.addLayer(trailDots.withFilter(Expression.eq(Expression.geometryType(), "Point"))
+                                .withProperties(
+                                    circleRadius(4f), circleColor(TRACKER_COLOR), circleOpacity(alpha),
+                                    circleStrokeWidth(1f), circleStrokeColor("#ffffff"), circleStrokeOpacity(alpha),
+                                ))
+                        }
                         style.addLayer(trailPath.withFilter(Expression.eq(Expression.geometryType(), "LineString"))
                             .withProperties(
                                 lineWidth(4f), lineCap(LINE_CAP_ROUND), lineJoin(LINE_JOIN_ROUND),
                             ))
                         style.addLayer(CircleLayer("walker-dot", "walker").withProperties(
-                            circleRadius(11f), circleColor(OWNER_COLOR), circleStrokeWidth(2f), circleStrokeColor("#ffffff"),
+                            circleRadius(11f), circleColor(if (history) START_COLOR else OWNER_COLOR),
+                            circleStrokeWidth(2f), circleStrokeColor("#ffffff"),
                         ))
                         style.addLayer(trackerLayer.withProperties(
                             circleRadius(7f), circleColor(TRACKER_COLOR), circleStrokeWidth(2f), circleStrokeColor("#ffffff"),
@@ -141,7 +152,7 @@ internal class TrackingMapView(
         if (success) ready?.let { fit(it) }
     }
 
-    fun update(fixes: Fixes, recenter: Int, overviewRequest: Int) {
+    fun update(fixes: MapOverlay, recenter: Int, overviewRequest: Int) {
         if (released) return
         val prior = previous
         val reset = recenter != lastRecenter
@@ -161,11 +172,19 @@ internal class TrackingMapView(
         }
     }
 
-    private fun drawFixes(fixes: Fixes, prior: Fixes? = null) {
+    private fun drawFixes(fixes: MapOverlay, previous: MapOverlay? = null) {
         fun GeoJsonSource.show(point: Pair<Double, Double>?) {
             if (point == null) setGeoJson(FeatureCollection.fromFeatures(emptyArray<Feature>()))
             else setGeoJson(Point.fromLngLat(point.second, point.first))
         }
+        if (fixes is RouteOverlay) {
+            trailSource.setGeoJson(fixes.line)
+            ownerSource.show(fixes.start.takeUnless { fixes.single })
+            trackerSource.show(fixes.end)
+            return
+        }
+        val prior = previous as? Fixes
+        check(fixes is Fixes)
         if (prior?.recent != fixes.recent || prior.trail != fixes.trail || prior.stale != fixes.stale) {
             val geometry = fixes.trailGeometry()
             if (geometry.gradient.isNotEmpty()) {
@@ -197,7 +216,7 @@ internal class TrackingMapView(
         val fixes = previous?.points.orEmpty().distinct()
         // Browsing another country should show its map, not a blank screen at the last GPS fix.
         // Explicit recenter always shows the actual positions, including outside the archive.
-        if (fixes.isEmpty() || (!force && pack != null && fixes.none { it in pack.coverage })) return overview(map)
+        if (fixes.isEmpty() || (!history && !force && pack != null && fixes.none { it in pack.coverage })) return overview(map)
         val points = fixes.map { LatLng(it.first, it.second) }
         if (points.size == 2) {
             val bounds = LatLngBounds.Builder().include(points.first()).include(points.last()).build()
