@@ -326,7 +326,87 @@ class EmulatorTests(unittest.TestCase):
 
     def replies(self, *outputs):
         self.run.reset_mock()
-        self.run.side_effect = [subprocess.CompletedProcess([], 0, text, '') for text in outputs]
+        self.run.side_effect = [subprocess.CompletedProcess([], 1 if text is None else 0, text or '', '') for text in outputs]
+
+    def auto_run(self, *, running=False):
+        self.debug_build()
+        self.adb()
+        self.console = self.enterContext(patch('station.socket.create_connection'))
+        self.launch = self.enterContext(patch('station.subprocess.Popen'))
+        self.sleep = self.enterContext(patch('station.time.sleep'))
+        self.launch.return_value.poll.return_value = None
+        if not running:
+            self.console.side_effect = ConnectionRefusedError
+            self.image()
+            self.avd()
+            self.enterContext(patch('station.host_checks', return_value={'kvm': True, 'display': True}))
+        self.addCleanup(self.usb.assert_not_called)
+
+    def test_one_command_builds_starts_and_waits_for_a_verified_guest(self):
+        self.auto_run()
+        name = 'Luna_API_36\nOK'
+        self.replies('', '', self.metadata, None, name, '0', name, '1', 'Success', name, '1', 'Status: ok')
+        self.assertEqual(run_cli('emulator')[0], 0)
+        build, sign, badging, *guest = self.run.call_args_list
+        self.assertIn(':app:assembleDebug', build.args[0])
+        self.assertNotIn('--offline', build.args[0])
+        self.assertEqual(build.kwargs['cwd'], Path(os.environ['LUNA_CHECKOUT']) / 'android')
+        self.assertEqual(sign.args[0][1], 'verify')
+        self.assertEqual(badging.args[0][1:3], ['dump', 'badging'])
+        self.console.assert_called_once_with(('127.0.0.1', 5560), timeout=2)
+        self.launch.assert_called_once()
+        command = self.launch.call_args.args[0]
+        self.assertEqual(command[1:5], ['-avd', 'Luna_API_36', '-port', '5560'])
+        for option in ('-wipe-data', '-no-window', '-usb-passthrough'):
+            self.assertNotIn(option, command)
+        self.assertTrue(self.launch.call_args.kwargs['start_new_session'])
+        self.assertNotIn('ADB_SERVER_SOCKET', self.launch.call_args.kwargs['env'])
+        self.assertEqual(self.sleep.call_count, 2)
+        self.assertTrue(all(c.args[0][1:3] == ['-s', 'emulator-5560'] for c in guest))
+        self.assertEqual([c.args[0][3] for c in guest],
+                         ['emu', 'emu', 'shell', 'emu', 'shell', 'install', 'emu', 'shell', 'shell'])
+        self.assertEqual(guest[-1].args[0][4:6], ['am', 'start'])
+
+    def test_one_command_reuses_guest_without_starting_another_or_requiring_display(self):
+        self.auto_run(running=True)
+        name = 'Luna_API_36\nOK'
+        self.replies('', '', self.metadata, name, '1', 'Success', name, '1', 'Status: ok')
+        self.assertEqual(run_cli('emulator', '--offline')[0], 0)
+        self.assertIn('--offline', self.run.call_args_list[0].args[0])
+        self.launch.assert_not_called()
+        self.sleep.assert_not_called()
+
+    def test_one_command_does_not_fall_back_to_stale_build_or_wrong_guest(self):
+        self.auto_run(running=True)
+        self.run.side_effect = subprocess.CalledProcessError(1, 'gradlew')
+        self.assertEqual(run_cli('emulator')[0], 2)
+        self.run.assert_called_once()
+        self.replies('', '', 'invalid package')
+        self.assertEqual(run_cli('emulator')[0], 2)
+        self.console.assert_not_called()
+        self.replies('', '', self.metadata, 'private guest')
+        code, out, err = run_cli('emulator')
+        self.assertEqual(code, 2)
+        self.assertNotIn('private', out + err)
+        self.assertEqual(self.run.call_count, 4)
+        self.launch.assert_not_called()
+        self.sleep.assert_not_called()
+
+    def test_one_command_stops_on_early_exit_or_boot_timeout(self):
+        self.auto_run()
+        self.launch.return_value.poll.return_value = 1
+        self.replies('', '', self.metadata)
+        code, _, err = run_cli('emulator')
+        self.assertEqual(code, 2)
+        self.assertIn('luna emulator start', err)
+        self.assertEqual(self.run.call_count, 3)
+        self.launch.return_value.poll.return_value = None
+        self.replies('', '', self.metadata, 'Luna_API_36', '0')
+        with patch('station.time.monotonic', side_effect=[0, 1, 181]):
+            code, _, err = run_cli('emulator')
+        self.assertEqual(code, 2)
+        self.assertIn('Timed out', err)
+        self.assertEqual(self.run.call_count, 5)
 
     def test_install_checks_debug_signature_variant_and_launcher_before_adb(self):
         apk = self.debug_build()

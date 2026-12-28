@@ -115,9 +115,17 @@ The phone reads [Luna Link reports](architecture.md#contact-and-fix-age) over US
 
 On x86-64 Linux with KVM, run `luna setup emulator` after Android setup. This prepares the Android 16 AOSP x86-64 image and `Luna_API_36` without wiping an existing guest. `luna status emulator --offline` checks files only. `luna status emulator` also checks KVM, display and optional raw USB access.
 
-1. Build with `luna apk`. Run `luna emulator start` for a window without USB. For a headless guest use `luna emulator start --headless` (SwiftShader by default; `--host-gpu` requires render-node access).
-2. After boot, run `luna emulator install` in another development shell. It verifies the debug APK and targets only `Luna_API_36` on `emulator-5560`. It does not grant permissions or fall back to a phone.
-3. Check navigation, missing-Receiver handling and map import. The app does not use emulator phone location or supply test positions.
+From the development shell, run:
+
+```sh
+luna emulator
+```
+
+This builds and verifies the current checkout’s debug APK, opens an Android window if needed, waits for boot, then installs and opens Luna Tracker. The terminal is free to use again. Run the same command after edits to update the app in the running emulator without clearing its data. Close the emulator window to stop Android. Use `luna emulator --offline` to build from the Gradle cache.
+
+Only `Luna_API_36` on `emulator-5560` is accepted. The command does not pass through USB devices, grant permissions or fall back to a phone. You can check navigation, missing-Receiver handling and map import. The app does not use emulator phone location or supply test positions.
+
+For startup logs or manual control, `luna emulator start` runs only Android in the foreground. Use `luna emulator start --headless` without a desktop (SwiftShader by default; `--host-gpu` requires render-node access). In a second development shell, `luna emulator install` installs and opens an existing debug APK built with `luna apk` once Android has booted.
 
 ### Isolated USB host image (experimental)
 

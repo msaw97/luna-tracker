@@ -21,7 +21,7 @@ nix develop .#link --command bash -ec '
   ctest --test-dir firmware/build/host --output-on-failure'
 ```
 
-Use `nix flake check` for the Setup Station and USB rules. For Android, run `luna setup android` once, then `luna apk` in the default development shell. The app has no simulated tracking source. Automated tests use synthetic fixtures.
+Use `nix flake check` for the Setup Station and USB rules. For Android, run `luna setup android` once, then `luna apk` in the default development shell. To try the app on the [Android emulator](docs/installation.md#android-emulator), run `luna setup emulator` once, then `luna emulator` to build and open the app. The app has no simulated tracking source. Automated tests use synthetic fixtures.
 
 **Try Map → Settings** (Polish: **Ustawienia**) in the branch APK. Compare GPS sampling, LoRa reporting and speed vs range (SF7–10) offline. Moving the sliders sends nothing; **0.2 s is preview-only** for both intervals.
 

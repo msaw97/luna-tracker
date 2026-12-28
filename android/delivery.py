@@ -116,8 +116,18 @@ def setup_signing():
     print('Release key created. Back it up securely offline and store the password separately. No upload.')
 
 
-def verify(tools, apk, debug):
-    subprocess.run([tools / 'apksigner', 'verify', '--verbose', apk], check=True)
+def assemble(variant, offline, *, cwd=None, quiet=False):
+    command = ['sh', './gradlew', '--console=plain', f':app:assemble{variant}']
+    if offline:
+        command.append('--offline')
+    if quiet:
+        command.append('--quiet')
+    subprocess.run(command, cwd=cwd, check=True)
+
+
+def verify(tools, apk, debug, *, verbose=True):
+    options = ['--verbose'] if verbose else []
+    subprocess.run([tools / 'apksigner', 'verify', *options, apk], check=True)
     metadata = subprocess.check_output([tools / 'aapt2', 'dump', 'badging', apk], text=True)
     package = PACKAGE + ('.debug' if debug else '')
     # Match the entire package line, allowing aapt2's trailing SDK attributes, not a truncated name.
@@ -255,11 +265,7 @@ def main():
         require(key.is_file(), 'No release key. Restore the original key or run luna setup signing for a new app.')
         require(key.stat().st_mode & 0o077 == 0, 'Release key is accessible to other users. Restrict its permissions first.')
         require_terminal()
-    variant = 'Debug' if debug else 'Release'
-    command = ['sh', './gradlew', '--console=plain', f':app:assemble{variant}']
-    if args.offline:
-        command.append('--offline')
-    subprocess.run(command, check=True)
+    assemble('Debug' if debug else 'Release', args.offline)
     outputs = Path('app/build/outputs/apk')
     if debug:
         apk = outputs / 'debug/app-debug.apk'
