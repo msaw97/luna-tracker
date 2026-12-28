@@ -44,9 +44,10 @@ int hex(char c) {
     return -1;
 }
 
-bool checked_rmc(string_view line) {
-    if (line.size() < 9 || line.substr(2, 4) != "RMC,") return false;
-    for (char c : line.substr(0, 2)) {
+bool checked_nmea(string_view line) {
+    // Standard two-letter talker and three-letter formatter, not a PCAS echo.
+    if (line.size() < 9 || line[5] != ',') return false;
+    for (char c : line.substr(0, 5)) {
         if (c < 'A' || c > 'Z') return false;
     }
     const auto star = line.size() - 3;
@@ -138,7 +139,15 @@ void Gnss::feed(char c, uint64_t now_ms) {
 
 void Gnss::finish(uint64_t now_ms) {
     string_view body(line_ + 1, used_ - 1); // Exclude '$'.
-    if (!checked_rmc(body)) return;
+    if (!checked_nmea(body)) return;
+    if (body.substr(2, 3) != "RMC") {
+        // Keep measuring RMC cadence for configuration and legacy 1 Hz. For
+        // fast verification the entire proof (up to four 500 ms gaps) must
+        // follow this sentence, even if a PCAS03 retry was just enqueued.
+        mixed_ = true;
+        fast_after_ = now_ms + 4 * 500 + tolerance_ms;
+        return;
+    }
     body.remove_suffix(3); // *HH
     string_view fields[14]{};
     size_t count = 0;
@@ -187,6 +196,8 @@ void Gnss::finish(uint64_t now_ms) {
 void Gnss::sample(uint64_t now_ms, uint64_t utc_ms) {
     probe_at_ = now_ms + silence_ms;
     dwell_ms_ = probe_ms;
+    // A retained fast configuration may still emit other sentences at 1 Hz.
+    if (!fast_after_) fast_after_ = now_ms + 1000 + tolerance_ms;
     auto &c = cadence_;
     if (!c.started || now_ms <= c.last_ms || now_ms - c.last_ms >= silence_ms) {
         c = {.last_ms = now_ms, .utc_ms = utc_ms, .steady_since = now_ms, .started = true};
@@ -242,7 +253,8 @@ unsigned Gnss::observed(uint64_t now_ms) const {
 }
 
 bool Gnss::verified(uint64_t now_ms, unsigned target_ms) const {
-    return !pending_baud_ && baud_ == desired_baud(target_ms) && observed(now_ms) == target_ms;
+    return !pending_baud_ && baud_ == desired_baud(target_ms) && observed(now_ms) == target_ms &&
+           (target_ms == 1000 || cadence_.last_ms > fast_after_);
 }
 
 void Gnss::discard() {
@@ -255,7 +267,8 @@ void Gnss::reset() {
     discard();
     retry_ = {};
     pending_baud_ = 0;
-    rmc_selected_ = false;
+    rmc_sent_ = mixed_ = false;
+    fast_after_ = 0;
     probe_at_ = 0;
     dwell_ms_ = probe_ms;
     // Keep baud_, fix_.unix_ms and the TX drain deadline of any queued command.
@@ -265,6 +278,8 @@ void Gnss::listen(GnssPort &port, uint64_t now_ms, unsigned baud) {
     if (port.baud(baud)) baud_ = baud;
     used_ = 0;
     cadence_ = {};
+    mixed_ = false;
+    fast_after_ = 0;
     probe_at_ = now_ms + dwell_ms_;
 }
 
@@ -279,7 +294,7 @@ void Gnss::poll(GnssPort &port, uint64_t now_ms, unsigned target_ms) {
     if (!probe_at_) probe_at_ = now_ms + dwell_ms_;
     if (now_ms >= probe_at_) {
         // Passive discovery also recovers a missed baud command or a module reboot.
-        rmc_selected_ = false;
+        rmc_sent_ = false;
         listen(port, now_ms, baud_ == 9600 ? 115200 : 9600);
         dwell_ms_ = std::min(dwell_ms_ + probe_ms, 3 * probe_ms);
         return;
@@ -289,7 +304,7 @@ void Gnss::poll(GnssPort &port, uint64_t now_ms, unsigned target_ms) {
     if (!wanted || !cadence_.started) return;
     if (verified(now_ms, target_ms)) {
         retry_ = {};
-        rmc_selected_ = false;
+        rmc_sent_ = false;
         return;
     }
 
@@ -299,7 +314,11 @@ void Gnss::poll(GnssPort &port, uint64_t now_ms, unsigned target_ms) {
     const bool fast = wanted == 115200;
     const unsigned rate = observed(now_ms);
     const bool off_rate = !cadence_.confirmed && cadence_.last_ms - cadence_.steady_since >= off_rate_ms;
-    if (!rate && !off_rate && !(fast && (baud_ == 9600 || rmc_selected_))) return;
+    // With baud and cadence already correct, only retry PCAS03 if we saw
+    // other output. Waiting for clean evidence alone calls for no writes.
+    const bool select_only = fast && baud_ == wanted && rate == target_ms;
+    if (select_only && !mixed_) return;
+    if (!rate && !off_rate && !(fast && (baud_ == 9600 || rmc_sent_))) return;
     if (now_ms < cadence_.last_ms || now_ms - cadence_.last_ms > 1000 + tolerance_ms) return;
     const bool change_baud = baud_ != wanted && (fast || rate == 1000);
     if (retry_.target_ms != target_ms || retry_.changing_baud != change_baud) {
@@ -309,7 +328,7 @@ void Gnss::poll(GnssPort &port, uint64_t now_ms, unsigned target_ms) {
 
     // At most one port operation per poll. A successful enqueue is not an ACK.
     string_view command;
-    if (fast && !rmc_selected_) command = rmc_only;
+    if (fast && (!rmc_sent_ || select_only)) command = rmc_only;
     else if (change_baud) command = fast ? baud_115200 : baud_9600;
     else command = target_ms == 200 ? rate_200 : target_ms == 500 ? rate_500 : rate_1000;
     restore_ = true;
@@ -318,12 +337,14 @@ void Gnss::poll(GnssPort &port, uint64_t now_ms, unsigned target_ms) {
     } else {
         quiet_until_ = now_ms + guard_ms;
         if (command == rmc_only) {
-            rmc_selected_ = true;
-            return;
+            mixed_ = false;
+            rmc_sent_ = !select_only;
+            if (rmc_sent_) return; // Continue with the baud or rate command after the guard.
+        } else {
+            cadence_ = {};
+            if (change_baud) pending_baud_ = wanted;
+            else rmc_sent_ = false;
         }
-        cadence_ = {};
-        if (change_baud) pending_baud_ = wanted;
-        else rmc_selected_ = false;
     }
     // Back off both rejected writes and commands silently ignored by the module.
     retry_.at_ms = now_ms + retry_.delay_ms;

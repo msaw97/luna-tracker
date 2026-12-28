@@ -236,7 +236,8 @@ struct Port : luna::GnssPort {
     unsigned now = 0, due = 20, busy_until = 0;
     unsigned host = 9600, module = 9600, period = 1000;
     unsigned switches = 0, samples = 0, fail_baud = 0;
-    bool silent = false, void_rmc = false, selected = false;
+    bool silent = false, void_rmc = false, selection_sent = false;
+    unsigned gga_every = 0; // Emit GGA after every Nth RMC until PCAS03 takes effect.
     string_view reject, ignore;
     std::vector<std::string> writes;
 
@@ -261,11 +262,12 @@ struct Port : luna::GnssPort {
         writes.emplace_back(cmd);
         if (cmd == reject) return false;
         busy_until = now + 60;
-        if (cmd == up) CHECK(host == 9600 && selected);
+        if (cmd == up) CHECK(host == 9600 && selection_sent);
         if (cmd == down) CHECK(host == 115200 && period == 1000 && samples >= 3);
-        if (cmd == hz2 || cmd == hz5) CHECK(host == 115200 && selected);
+        if (cmd == hz2 || cmd == hz5) CHECK(host == 115200 && selection_sent);
+        if (cmd == select_rmc) selection_sent = true;
         if (cmd == ignore) return true;
-        if (cmd == select_rmc) selected = true;
+        if (cmd == select_rmc) gga_every = 0;
         else if (cmd == up || cmd == down) module = cmd == up ? 115200 : 9600;
         else {
             period = cmd == hz1 ? 1000 : cmd == hz2 ? 500 : 200;
@@ -285,6 +287,9 @@ struct Port : luna::GnssPort {
                     if (void_rmc) sentence(g, now, no_fix);
                     else position(g, now, due);
                     ++samples;
+                    if (gga_every && samples % gga_every == 0) {
+                        sentence(g, now, "GPGGA,120000.00,5000.0,N,01000.0,E,1,08,1.0,12.0,M,0.0,M,,");
+                    }
                 }
                 due += period;
             }
@@ -293,6 +298,14 @@ struct Port : luna::GnssPort {
     }
 
     bool verified(unsigned target) const { return g.verified(now, target); }
+
+    void run_unverified(unsigned duration, unsigned target) {
+        const auto end = now + duration;
+        while (now < end) {
+            run(2, target);
+            CHECK(!verified(target)); // Not even transiently between GGA sentences.
+        }
+    }
 };
 
 void measurement_vs_delivery() {
@@ -406,7 +419,7 @@ void recovery() {
     CHECK(p.verified(200));
     p.module = 9600;
     p.period = 1000;
-    p.selected = false;
+    p.selection_sent = false;
     p.run(10000, 200); // Unexpected reboot, no reset notification.
     CHECK(p.verified(200));
 
@@ -453,6 +466,58 @@ void unsupported() {
     ignored.run(60000, 1000, true);
     CHECK(ignored.g.needs_restore() && !ignored.verified(1000));
     CHECK(ignored.writes.size() >= 2 && ignored.writes.size() <= 6);
+}
+
+void mixed_output() {
+    for (unsigned target : {200u, 500u}) {
+        Port p;
+        p.gga_every = 1;
+        p.ignore = select_rmc;
+        p.run(4000, 1000);
+        CHECK(p.verified(1000) && !p.g.needs_restore() && p.writes.empty());
+        // Both the baud and the rate commands work, but PCAS03 is silently ignored.
+        p.run_unverified(15000, target);
+        Fix fix{};
+        CHECK(p.host == 115200 && p.period == target && p.g.latest(p.now, fix));
+        CHECK(p.g.needs_restore() && p.writes.size() >= 4 && p.writes.size() <= 7);
+        for (size_t i = 3; i < p.writes.size(); ++i) CHECK(p.writes[i] == select_rmc);
+        p.run(12000, 1000); // Restore without requiring RMC-only output at 1 Hz.
+        CHECK(p.verified(1000) && !p.g.needs_restore() && p.gga_every == 1);
+
+        Port retained;
+        retained.module = 115200;
+        retained.period = target;
+        retained.void_rmc = target == 500;
+        retained.gga_every = 1000 / target; // Sparse GGA even on a 5 Hz stream.
+        retained.ignore = select_rmc;
+        retained.run_unverified(5000, target);
+        retained.ignore = {};
+        retained.run(9800, target, true); // Retry and verify within the 15 s deadline.
+        CHECK(retained.verified(target) && !retained.gga_every);
+        CHECK(retained.writes.size() >= 2 && retained.writes.size() <= 4);
+        for (const auto &cmd : retained.writes) CHECK(cmd == select_rmc);
+    }
+}
+
+void clean_evidence() {
+    Port p;
+    p.run(5000, 200);
+    CHECK(p.verified(200));
+    p.writes.clear();
+    bytes(p.g, p.now, "$GNGGA,120000*00\r\n"); // Incorrect checksum.
+    sentence(p.g, p.now, "G1GGA,120000");
+    sentence(p.g, p.now, select_rmc); // Command echo, not a talker sentence.
+    CHECK(p.verified(200));
+
+    Fix fix{};
+    CHECK(p.g.latest(p.now, fix));
+    const auto utc = fix.unix_ms;
+    sentence(p.g, p.now, "GLGSV,1,1,04,65,41,194,41,66,34,136,28,67,13,277,25,68,07,310,21");
+    CHECK(!p.verified(200) && p.g.latest(p.now, fix) && fix.unix_ms == utc);
+    p.run(400, 200);
+    CHECK(!p.verified(200)); // A successful write and the old cadence are not proof.
+    p.run(2500, 200);
+    CHECK(p.verified(200) && p.writes.size() == 1 && p.writes.front() == select_rmc);
 }
 
 void failures() {
@@ -527,6 +592,8 @@ int main() {
     changes();
     recovery();
     unsupported();
+    mixed_output();
+    clean_evidence();
     failures();
     retarget();
     std::puts("GNSS tests passed");

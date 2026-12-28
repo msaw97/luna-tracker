@@ -37,6 +37,8 @@ bool Node::begin(const SleepPlan* resume) {
     allowed_at_ = now + timings(sf_).holdoff_ms;
     next_sample_ = next_report_ = allowed_at_;
     if (state_.role == Role::Tracker) {
+        awaiting_fix_ = true;
+        woke_at_ = now;
         if (!board_.listen(false)) {
             fault_ = true;
             return false;
@@ -46,12 +48,15 @@ bool Node::begin(const SleepPlan* resume) {
             acquisition_ = resume->acquisition;
             next_sample_ = next_report_ = std::max(allowed_at_, board_.now() + remaining);
             measuring_ = true;
-            woke_at_ = now;
         } else if (const auto g = settings(state_.profile).gps_ms; g >= intermittent_gps) {
             cold_until_ = now + std::min(g, Acquisition::cold);
         }
     }
-    if (state_.candidate != Profile::None) scan_at_ = board_.now() + dwell(state_.profile);
+    if (state_.candidate != Profile::None) {
+        recovering_ = true;
+        recovery_at_ = now;
+        scan_at_ = now + dwell(state_.profile);
+    }
     return true;
 }
 
@@ -116,13 +121,19 @@ bool Node::send(Message& m, uint64_t deadline) {
         m.counter = 0;
         return false;
     }
+    const auto started = board_.now();
     const auto result = board_.transmit(bytes, deadline);
     if (result == TxResult::Skipped) {
+        // Unlike a missed deadline before transmit(), SPI staging left RX.
+        if (state_.role == Role::Receiver && !board_.listen(true)) fault_ = true;
         m.counter = 0;
         return false;
     }
     // Account for the SF actually used, including commands, replies and failed attempts.
-    allowed_at_ = board_.now() + timings(sf_).holdoff_ms;
+    const auto finished = board_.now();
+    allowed_at_ = finished + timings(sf_).holdoff_ms;
+    board_.stats.tx.record(finished - started);
+    if (result != TxResult::Done) ++board_.stats.tx_errors;
     return result == TxResult::Done;
 }
 
@@ -143,15 +154,16 @@ void Node::report(const Gnss& gps, bool sample) {
 }
 
 void Node::fail_request() {
-    output("LL1 FAILED %s", session_);
-    request_ = {};
+    if (request_.kind == Kind::Set) ++board_.stats.failed;
+    finish_request("FAILED");
 }
 
 void Node::tick(const Gnss& gps) {
     if (fault_ || !state_.armed) return;
     if (state_.role == Role::Receiver) {
         receiver_tick(board_.now());
-        if (!fault_) flush_report(); // RX is rearmed and any command slot has priority.
+        if (!fault_) flush_result();
+        if (!fault_ && !result_.expires) flush_report(); // control replies take priority
     } else tracker_tick(gps, board_.now());
 }
 
@@ -180,13 +192,17 @@ void Node::receiver_tick(uint64_t now) {
                 request_.sent = cmd.counter;
                 const bool verify = request_.kind != Kind::Probe && (fast(state_.profile) || fast(request_.desired));
                 request_.due = board_.now() + timings(sf_).holdoff_ms + 900 + (verify ? verification_ms : 0);
-                if (changing) scan_at_ = request_.due;
+                if (changing) {
+                    scan_at_ = request_.due;
+                    recovering_ = true;
+                    recovery_at_ = board_.now();
+                }
                 if (!board_.listen(true)) fault_ = true;
             } else if (!fault_) {
-                // The driver can miss the slot during SPI preparation, after leaving RX.
-                if (!board_.listen(true) || (changing && !save(state_.profile))) fault_ = true;
+                ++board_.stats.missed_slots;
+                if (changing && !save(state_.profile)) fault_ = true;
             }
-        }
+        } else ++board_.stats.missed_slots;
         request_.report = 0;
     }
 }
@@ -233,6 +249,7 @@ void Node::tracker_tick(const Gnss& gps, uint64_t now) {
         if (!board_.gps_power(true)) fault_ = true;
         gps_awake_ = true;
         measuring_ = !verifying_.command;
+        awaiting_fix_ = true;
         woke_at_ = now;
         first_fix_at_ = 0;
     }
@@ -247,7 +264,11 @@ void Node::tracker_tick(const Gnss& gps, uint64_t now) {
     if (fault_) return;
     Fix fix{};
     const bool fresh = gps_awake_ && gps.latest(now, fix) && fix.unix_ms > last_fix_;
-    if (measuring_ && fresh && !first_fix_at_) first_fix_at_ = now;
+    if (awaiting_fix_ && fresh) {
+        board_.stats.fix.record(now - woke_at_);
+        awaiting_fix_ = false;
+        if (measuring_) first_fix_at_ = now;
+    }
     const bool due = now >= next_report_;
     if (due && (response_.reply_to || board_.now() < allowed_at_)) return;
     // Only the very first long-period report may wait for a cold fix. A
@@ -379,16 +400,15 @@ void Node::handle_report(const Message& m, int rssi, int snr10, uint64_t receive
             fail_request();
         } else if (request_.kind == Kind::Probe && m.kind == Kind::Peer && settings(m.profile).sf == sf_) {
             peer_cfg2_ = true;
-            output("LL1 PEER %s CFG2", session_);
-            request_ = {};
+            finish_request("PEER", "CFG2");
         } else if (m.kind != Kind::Applied || request_.kind == Kind::Probe ||
             (request_.kind == Kind::Set && m.profile != request_.desired) ||
             !save(m.profile) || !retune(settings(m.profile).sf)) {
             fail_request();
         } else {
             telemetry_.status = {}; // Drop provisional status, but retain a same-profile fix on GET.
-            output("LL1 APPLIED %s %s", session_, token);
-            request_ = {};
+            if (request_.kind == Kind::Set) ++board_.stats.applied;
+            finish_request("APPLIED", token);
         }
         return;
     }
@@ -399,6 +419,10 @@ void Node::handle_report(const Message& m, int rssi, int snr10, uint64_t receive
     if (!configuring && !save(m.profile)) {
         fault_ = true;
         return;
+    }
+    if (!configuring && recovering_ && received_at >= recovery_at_) {
+        board_.stats.recovery.record(received_at - recovery_at_);
+        recovering_ = false;
     }
     if (!session_[0]) return;
     // Anchor deadlines before any flash or USB latency. Skip a missed slot.

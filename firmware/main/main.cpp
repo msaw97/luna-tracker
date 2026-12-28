@@ -8,6 +8,7 @@ extern "C" const uint8_t luna_owner_pub[65];
 #endif
 #include <RadioLib.h>
 #include "events.hpp"
+#include "radio_rx.hpp"
 #include <esp_pm.h>
 #include <sys/time.h>
 #include <driver/gpio.h>
@@ -111,7 +112,10 @@ class Xiao final : public Board, public GnssPort {
     }
 
     void wait_events(unsigned ms) {
-        if (!events_.wait(ms)) reset_gps_ = true;
+        if (!events_.wait(ms)) {
+            ++stats.discards;
+            reset_gps_ = true;
+        }
     }
 
     bool idle(Node& node) {
@@ -191,6 +195,14 @@ public:
     }
 
     bool persist(Field field, uint64_t value) override {
+        const auto start = now();
+        const bool ok = store(field, value);
+        stats.save.record(now() - start);
+        if (!ok) ++stats.save_errors;
+        return ok;
+    }
+
+    bool store(Field field, uint64_t value) {
         uint64_t actual{};
         if (field == Field::Extension && !value) {
             return nvs_erase_key(nvs_, "settings2") == ESP_OK && nvs_commit(nvs_) == ESP_OK &&
@@ -256,13 +268,17 @@ public:
             // A long TX/flash stall may queue several fixes. Drop the backlog;
             // never turn a batch into a stream of apparently new measurements.
             if (reset_gps_) gps.reset();
-            else gps.discard();
+            else {
+                ++stats.discards;
+                gps.discard();
+            }
             reset_gps_ = uart_flush_input(gnss_port) != ESP_OK;
         } else if (pending) {
             char data[256];
             const int count = uart_read_bytes(gnss_port, data, pending, 0);
             if (count != static_cast<int>(pending)) {
                 // A short drain can omit the newest RMC. Invalidate before this tick's report.
+                ++stats.discards;
                 gps.discard();
                 reset_gps_ = true;
             } else {
@@ -354,26 +370,27 @@ public:
         return radio_.finishTransmit() == RADIOLIB_ERR_NONE && done ? TxResult::Done : TxResult::Failed;
     }
 
-    static bool write_line(std::string_view line, TickType_t wait) {
+    static bool write_line(std::string_view line) {
         char bytes[129];
         if (line.size() + 1 > sizeof(bytes)) return false;
         std::memcpy(bytes, line.data(), line.size());
         bytes[line.size()] = '\n';
         // ESP-IDF 5.5.2 enqueues the entire buffer or returns zero.
-        const auto written = usb_serial_jtag_write_bytes(bytes, line.size() + 1, wait);
+        const auto written = usb_serial_jtag_write_bytes(bytes, line.size() + 1, 0);
         mbedtls_platform_zeroize(bytes, sizeof(bytes));
         return written == static_cast<int>(line.size() + 1);
     }
 
-    void usb(std::string_view line) override { write_line(line, pdMS_TO_TICKS(10)); }
+    bool usb(std::string_view line) override { return write_line(line); }
 
     bool try_report(std::string_view line) override {
         // Do not fill the driver's FIFO with old reports while the host is busy.
-        return usb_serial_jtag_wait_tx_done(0) == ESP_OK && write_line(line, 0);
+        return usb_serial_jtag_wait_tx_done(0) == ESP_OK && write_line(line);
     }
 
     bool poll(Node& node) {
-        char buf[128];
+        // Bound parser work per RF pass, including bursts of malformed lines.
+        char buf[64];
         int n = usb_serial_jtag_read_bytes(buf, sizeof(buf), 0);
         for (int i = 0; i < n; ++i) node.input(buf[i]);
         mbedtls_platform_zeroize(buf, sizeof(buf));
@@ -395,17 +412,13 @@ public:
 #endif
         target_ms_ = node.gps_target_ms();
         if (tracker_ && gps_awake_) poll_gps(gps_, target_ms_);
-        if (listening_ && gpio_get_level(dio1)) {
-            const auto rx_done = events_.take_edge_ms();
-            Frame frame{};
-            if (radio_.getPacketLength() == frame.size() &&
-                radio_.readData(frame.data(), frame.size()) == RADIOLIB_ERR_NONE) {
-                // A missing edge is not a timestamp at boot. Clear/rearm the
-                // radio but don't authorize a command window of unknown age.
-                if (rx_done) node.receive(frame, std::lround(radio_.getRSSI()), std::lround(radio_.getSNR() * 10), rx_done);
-            }
-            if (listening_ && !listen(true)) return false;
-        }
+        auto rx_stamp = [this] {
+            // A task can see DIO1 high just before the GPIO ISR runs.
+            if (const auto stamp = events_.take_edge_ms()) return stamp;
+            wait_events(1);
+            return events_.take_edge_ms();
+        };
+        if (!drain_radio(node, *this, radio_, [this] { return listening_ && gpio_get_level(dio1); }, rx_stamp)) return false;
         node.tick(gps_);
         if (node.fault()) return false;
         if (tracker_) return idle(node);

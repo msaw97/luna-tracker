@@ -48,14 +48,53 @@ Profile parse_period(std::string_view value) {
 }
 }  // namespace
 
-void Node::output(const char* fmt, ...) {
+bool Node::output(const char* fmt, ...) {
     char buf[128];
     va_list ap;
     va_start(ap, fmt);
     int n = vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    if (n > 0 && static_cast<size_t>(n) < sizeof(buf)) board_.usb({buf, static_cast<size_t>(n)});
+    const bool ok = n > 0 && static_cast<size_t>(n) < sizeof(buf) && board_.usb({buf, static_cast<size_t>(n)});
     mbedtls_platform_zeroize(buf, sizeof(buf));
+    return ok;
+}
+
+bool Node::stats(std::string_view nonce, std::string_view metric) {
+    const auto& d = board_.stats;
+    if (metric == " LINK") {
+        return output("LL1 STATS %.16s LINK %u %u %u %u %u", nonce.data(), unsigned(d.missed_slots),
+                      unsigned(d.applied), unsigned(d.failed), unsigned(d.refused_usb), unsigned(d.expired_usb));
+    }
+    auto timing = [&](const char* name, const Duration& sample, uint32_t errors) {
+        return output("LL1 STATS %.16s %s %u %llu %u %u", nonce.data(), name, unsigned(sample.count),
+                      static_cast<unsigned long long>(sample.total_ms), unsigned(sample.peak_ms), unsigned(errors));
+    };
+    if (metric == " GNSS") return timing("GNSS", d.fix, d.discards);
+    if (metric == " TX") return timing("TX", d.tx, d.tx_errors);
+    if (metric == " SAVE") return timing("SAVE", d.save, d.save_errors);
+    if (metric == " RECOVERY") return timing("RECOVERY", d.recovery, recovering_);
+    return false;
+}
+
+void Node::finish_request(const char* verb, const char* token) {
+    const int n = std::snprintf(result_.text, sizeof(result_.text), "LL1 %s %s%s%s", verb, session_,
+                                token ? " " : "", token ? token : "");
+    request_ = {};
+    if (n <= 0 || static_cast<size_t>(n) >= sizeof(result_.text)) {
+        fault_ = true;
+        return;
+    }
+    result_.expires = board_.now() + 2500;
+    flush_result();
+}
+
+void Node::flush_result() {
+    if (!result_.expires) return;
+    if (board_.now() >= result_.expires) {
+        ++board_.stats.expired_usb;
+        peer_cfg2_ = false;
+    } else if (!board_.usb(result_.text)) return;
+    result_ = {};
 }
 
 void Node::input(char byte) {
@@ -83,6 +122,7 @@ bool Node::command(std::string_view line) {
     if (!valid_hex(nonce, 16)) return false;
     const auto args = line.substr(16);
     const char* status = state_.armed ? "ARMED" : state_.role == Role::New ? "NEW" : "STAGED";
+    if (verb == "STATS" && state_.armed) return stats(nonce, args);
     if (verb == "VERSION" && args.empty()) {
         output("LL1 VERSION %.16s %c %s %u %d", nonce.data(), static_cast<char>(state_.role), status,
                static_cast<unsigned>(LUNA_BUILD), maintenance_ ? 1 : 0);
@@ -93,12 +133,16 @@ bool Node::command(std::string_view line) {
         char expected[16];
         std::snprintf(expected, sizeof(expected), " %c %u", static_cast<char>(state_.role), static_cast<unsigned>(LUNA_BUILD));
         if (args != expected || !maintenance_->request_usb(nonce, board_.now())) return false;
+        if (!output("LL1 WAIT %s", maintenance_->nonce())) {
+            maintenance_->cancel_usb();
+            return false;
+        }
         telemetry_ = {};
-        output("LL1 WAIT %s", maintenance_->nonce());
         return true;
     }
     if (verb == "INFO" && args.empty()) {
         session_[0] = 0;
+        result_ = {};
         telemetry_ = {};
         peer_cfg2_ = false;
         request_ = {};
@@ -112,8 +156,9 @@ bool Node::command(std::string_view line) {
                 proof[i*2 + 1] = hex[hmac[i] & 15];
             }
         }
-        output("LL1 INFO %s %c %s %s", setup_, static_cast<char>(state_.role), status, proof);
-        return true;
+        if (output("LL1 INFO %s %c %s %s", setup_, static_cast<char>(state_.role), status, proof)) return true;
+        setup_[0] = 0;
+        return false;
     }
     if (verb == "STAGE" && nonce == setup_ && state_.role == Role::New &&
         args.size() == 67 && (args.starts_with(" T ") || args.starts_with(" R "))) {
@@ -149,31 +194,38 @@ bool Node::command(std::string_view line) {
     if (!state_.armed || state_.role != Role::Receiver) return false;
     if (verb == "HELLO" && args.empty()) {
         setup_[0] = 0;
+        result_ = {};
         telemetry_ = {};
         peer_cfg2_ = false;
         request_ = {};
         std::memcpy(session_, nonce.data(), 16);
-        output("LL1 READY %s", session_);
-        output("LL1 CAPS %s CFG1", session_);
-        output("LL1 CAPS %s CFG2", session_);
-        return true;
+        // One driver write: a partial handshake would advertise a dead session.
+        if (output("LL1 READY %s\nLL1 CAPS %s CFG1\nLL1 CAPS %s CFG2", session_, session_, session_)) return true;
+        session_[0] = 0;
+        return false;
     }
-    if (nonce != session_ || request_.kind != Kind{}) return false;
+    if (nonce != session_ || request_.kind != Kind{} || result_.expires) return false;
+    Request next{};
     if (verb == "GET" && args.empty()) {
-        request_.kind = Kind::Get;
+        next.kind = Kind::Get;
     } else if (verb == "PROBE" && args.empty()) {
         peer_cfg2_ = false;
-        request_.kind = Kind::Probe;
+        next.kind = Kind::Probe;
     } else if ((verb == "SET" || verb == "CONFIG" || (verb == "CONFIG2" && peer_cfg2_)) && args.starts_with(' ')) {
         const auto desired = verb == "SET" ? parse_period(args.substr(1)) : parse_settings(args.substr(1), verb == "CONFIG2");
         if (desired == Profile::None) return false;
-        request_.kind = Kind::Set;
-        request_.desired = desired;
+        next.kind = Kind::Set;
+        next.desired = desired;
     } else {
         return false;
     }
-    request_.expires = board_.now() + 930000;
-    output("LL1 QUEUED %s", session_);
+    // A full driver FIFO must not turn a rejected USB request into an RF write.
+    if (!output("LL1 QUEUED %s", session_)) {
+        ++board_.stats.refused_usb;
+        return false;
+    }
+    next.expires = board_.now() + 930000;
+    request_ = next;
     return true;
 }
 }  // namespace luna

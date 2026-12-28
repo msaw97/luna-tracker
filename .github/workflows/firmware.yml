@@ -1,0 +1,36 @@
+name: Firmware
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-24.04
+    container: debian:trixie-slim
+    timeout-minutes: 10
+    steps:
+      - name: Install host test dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git cmake g++ ninja-build libmbedtls-dev python3 python3-cryptography
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and run firmware host tests
+        run: |
+          cmake -S firmware/tests -B firmware/build/host -G Ninja
+          cmake --build firmware/build/host
+          ctest --test-dir firmware/build/host --output-on-failure --no-tests=error
+      - name: Run firmware packaging tests
+        run: python3 -B -m unittest discover -s firmware/tests -v

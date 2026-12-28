@@ -1,5 +1,6 @@
 #pragma once
 
+#include "diagnostics.hpp"
 #include "link.hpp"
 #include "maintenance.hpp"
 #include "power.hpp"
@@ -31,6 +32,7 @@ inline bool load_settings(State& s, uint64_t value, bool extension) {
 
 // One owner, one clock. Successful writes mean committed AND read back.
 struct Board {
+    Diagnostics stats{};
     virtual uint64_t now() = 0;
     virtual uint64_t rtc_ms() = 0; // across timer sleep only
     virtual bool stage(Role role, const Key& key) = 0;
@@ -42,7 +44,7 @@ struct Board {
     virtual bool gps_power(bool awake) = 0;
     virtual TxResult transmit(const Frame&, uint64_t deadline) = 0;
     virtual bool listen(bool enabled) = 0;
-    virtual void usb(std::string_view line) = 0;
+    virtual bool usb(std::string_view lines) = 0; // nonblocking, complete batch or nothing; append final LF
     virtual bool try_report(std::string_view line) = 0; // nonblocking, complete line or nothing
 };
 
@@ -66,7 +68,8 @@ private:
     Key radio_key_{};
     bool fault_{};
     uint64_t sent_, allowed_at_{}, next_report_{}, last_fix_{};
-    uint64_t window_end_{}, next_sample_{}, scan_at_{};
+    uint64_t window_end_{}, next_sample_{}, scan_at_{}, recovery_at_{};
+    bool recovering_{}, awaiting_fix_{};
     unsigned sf_{};
     bool gps_awake_{true}, peer_cfg2_{}, restoring_{};
     Acquisition acquisition_{};
@@ -93,11 +96,15 @@ private:
         LiveLine position, status;
         uint64_t fix_ms{};
     } telemetry_;
+    LiveLine result_{}; // single terminal reply, ahead of any pending telemetry
     char line_[127]{}, setup_[17]{}, session_[17]{};
     size_t used_{};
 
     bool command(std::string_view line);
-    void output(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
+    bool output(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
+    bool stats(std::string_view nonce, std::string_view metric);
+    void finish_request(const char* verb, const char* token = nullptr);
+    void flush_result();
     void flush_report();
     bool reserve();
     bool send(Message& msg, uint64_t deadline = UINT64_MAX);

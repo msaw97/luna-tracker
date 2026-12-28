@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "radio_rx.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -62,7 +63,8 @@ struct Fake : Board {
     unsigned sf{};
     bool awake{true}, fail_tune{}, fail_settings{}, use_airtime{};
     unsigned stall{}, reserve_stall{}, boosts{};
-    bool receiver{}, boosted{}, fail_boost{}, usb_busy{};
+    bool receiver{}, boosted{}, fail_boost{}, usb_busy{}, control_busy{};
+    unsigned starts{};
     uint64_t legacy{}, extension{};
     std::vector<unsigned> sent_sf;
     bool save_wifi_password(std::string_view) override { ++credentials; return !fail_write; }
@@ -113,15 +115,23 @@ struct Fake : Board {
     }
     bool listen(bool on) override {
         CHECK(!on || receiver == boosted);
+        if (on) ++starts;
         listening = on;
         return true;
     }
-    void usb(std::string_view line) override { lines.emplace_back(line); }
+    size_t control_capacity{128};
+    bool usb(std::string_view line) override {
+        if (control_busy || line.size() + 1 > control_capacity) return false;
+        while (true) {
+            const auto nl = line.find('\n');
+            lines.emplace_back(line.substr(0, nl));
+            if (nl == line.npos) return true;
+            line.remove_prefix(nl + 1);
+        }
+    }
     bool try_report(std::string_view line) override {
         CHECK(receiver && listening && line.size() <= 126);
-        if (usb_busy) return false;
-        usb(line);
-        return true;
+        return !usb_busy && usb(line);
     }
 };
 
@@ -1107,6 +1117,15 @@ void refusal_and_delays() {
     deliver(20600);
     CHECK(p.b.candidate == Profile::None && p.rx.lines.back().starts_with("LL1 S "));
 
+    Pair stalled(fastest);
+    input(stalled.r, probe_command);
+    stalled.tick(173);
+    stalled.deliver();
+    stalled.rx.reserve_stall = 100; // expires before SPI; RX can already have a pending IRQ
+    stalled.tick(218);
+    CHECK(stalled.rx.packets.empty() && stalled.rx.listening && stalled.rx.starts == 1);
+    CHECK(stalled.rx.stats.missed_slots == 1);
+
     Pair late(fastest);
     input(late.r, probe_command);
     late.tick(173);
@@ -1119,7 +1138,7 @@ void refusal_and_delays() {
     late.deliver();
     late.rx.preparation = 46; // miss even if the task was on time
     late.tick(418);
-    CHECK(late.rx.packets.empty() && late.rx.listening);
+    CHECK(late.rx.packets.empty() && late.rx.listening && late.rx.starts == 2);
     late.rx.preparation = 0;
     late.tick(573);
     late.deliver();
@@ -1156,6 +1175,124 @@ void restore_guard() {
         reboot.tick(gps);
         CHECK(p.a.restore == (now < 21000));
     }
+}
+
+void continuous_rx() {
+    Pair p(fastest);
+    p.tick(173);
+    p.tick(373);
+    p.tick(573);
+    struct Radio {
+        Pair& pair;
+        unsigned reads{};
+        int error{};
+        size_t getPacketLength() const { return Frame{}.size(); }
+        int readData(uint8_t* out, size_t size) {
+            CHECK(size == Frame{}.size());
+            if (error) return error;
+            const auto& bytes = pair.tx.packets.at(reads++);
+            std::copy(bytes.begin(), bytes.end(), out);
+            return 0;
+        }
+        int getRSSI() const { return -85; }
+        float getSNR() const { return 7.5f; }
+    } radio{p};
+    p.rx.time = 188;
+    p.rx.stall = 203;
+    auto edge = [&] { return 188 + radio.reads * 200; };
+    auto ready = [&] { return p.rx.listening && radio.reads < 3 && p.rx.time >= edge(); };
+    // While persisting the first frame a second DIO1 edge occurs. A third
+    // is waiting by the second commit. Bound the pass without rearming RX.
+    CHECK(drain_radio(p.r, p.rx, radio, ready, edge));
+    CHECK(p.b.received == 2 && p.rx.starts == 1 && ready());
+    p.rx.stall = 0;
+    CHECK(drain_radio(p.r, p.rx, radio, ready, edge));
+    p.r.tick({});
+    CHECK(p.b.received == 3 && p.rx.starts == 1 && !ready());
+    CHECK(p.rx.lines.back().ends_with(" 3 -85 75"));
+    radio.error = -1;
+    CHECK(drain_radio(p.r, p.rx, radio, [] { return true; }, edge));
+    CHECK(p.b.received == 3 && p.rx.starts == 2);
+    radio.error = 0;
+    CHECK(drain_radio(p.r, p.rx, radio, [] { return true; }, [] { return 0u; }));
+    CHECK(radio.reads == 3 && p.rx.starts == 3);
+}
+
+void busy_control() {
+    Pair partial;
+    partial.rx.control_capacity = 40; // enough for READY alone, not READY and both CAPS
+    input(partial.r, "LL1 HELLO 1234567890abcdef");
+    CHECK(partial.rx.lines.size() == 4 && partial.rx.lines.back() == "LL1 ERROR");
+    input(partial.r, "LL1 GET 1234567890abcdef");
+    CHECK(partial.rx.lines.back() == "LL1 ERROR");
+
+    Pair p;
+    p.rx.control_busy = true;
+    input(p.r, "LL1 CONFIG 0123456789abcdef 1000:5:9");
+    p.rx.control_busy = false;
+    p.tick(600);
+    p.deliver();
+    p.tick(700);
+    CHECK(p.rx.stats.refused_usb == 1 && p.rx.packets.empty() && p.b.candidate == Profile::None);
+    input(p.r, "LL1 SET 0123456789abcdef 1");
+    CHECK(p.rx.lines.back().starts_with("LL1 QUEUED "));
+    p.tick(10600);
+    p.deliver();
+    p.tick(10700);
+    p.command();
+    p.rx.control_busy = true;
+    p.tick(11200);
+    p.deliver();
+    p.tick(11800);
+    p.deliver();
+    CHECK(p.rx.stats.applied == 1 && p.rx.packets.size() == 1);
+    const auto count = p.rx.lines.size();
+    p.rx.control_busy = false;
+    p.tick(11802);
+    CHECK(p.rx.lines.size() == count + 2 && p.rx.lines[count] == "LL1 APPLIED 0123456789abcdef 1");
+    CHECK(p.rx.lines.back().starts_with("LL1 S "));
+    p.tick(11804);
+    CHECK(p.rx.lines.size() == count + 2);
+
+    for (bool reset : {true, false}) {
+        Pair q;
+        input(q.r, probe_command);
+        q.tick(600);
+        q.deliver();
+        q.tick(700);
+        q.command();
+        q.rx.control_busy = true;
+        q.tick(1200);
+        q.deliver();
+        q.rx.control_busy = false;
+        if (reset) input(q.r, "LL1 HELLO 1234567890abcdef");
+        q.tick(reset ? 1202 : 3700);
+        CHECK(q.rx.stats.expired_usb == (reset ? 0u : 1u));
+        for (const auto& line : q.rx.lines) CHECK(!line.starts_with("LL1 PEER "));
+        input(q.r, fast_command);
+        CHECK(q.rx.lines.back() == "LL1 ERROR");
+    }
+}
+
+void diagnostics() {
+    Pair p;
+    const auto query = std::string("LL1 STATS 1234567890abcdef ");
+    p.tx.use_airtime = true;
+    position(p.gps, 600, 600);
+    p.tick(600);
+    input(p.t, query + "GNSS");
+    CHECK(p.tx.lines.back() == query + "GNSS 1 600 600 0");
+    input(p.t, query + "TX");
+    CHECK(p.tx.lines.back() == query + "TX 1 50 50 0");
+    input(p.r, "LL1 GET 0123456789abcdef");
+    input(p.r, query + "LINK");
+    CHECK(p.rx.lines.back() == query + "LINK 0 0 0 0 0");
+    input(p.r, query + "UNKNOWN");
+    CHECK(p.rx.lines.back() == "LL1 ERROR");
+    p.rx.time = p.tx.time;
+    p.deliver();
+    p.tick(750);
+    CHECK(p.rx.packets.size() == 1 && p.tx.packets.size() == 1); // GET not cancelled
 }
 
 void failures() {
@@ -1222,5 +1359,8 @@ int main() {
     deadlines();
     refusal_and_delays();
     restore_guard();
+    continuous_rx();
+    busy_control();
+    diagnostics();
     failures();
 }

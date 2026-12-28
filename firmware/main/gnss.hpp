@@ -25,7 +25,7 @@ public:
     // Use one monotonic millisecond clock. Feed RX before each poll; start at 9600.
     void feed(char c, uint64_t now_ms);
     void poll(GnssPort &port, uint64_t now_ms, unsigned target_ms);
-    // Observed cadence and baud, not necessarily a fix. Targets: 1000, 500, 200.
+    // Observed cadence and baud, plus RMC-only output at 500/200 ms. No fix required.
     bool verified(uint64_t now_ms, unsigned target_ms) const;
     // Evidence of non-default settings or a configuration attempt. Sticky across
     // discard/reset until 1 Hz at 9600 is measured; passive probing alone is not evidence.
@@ -55,8 +55,8 @@ private:
         uint64_t at_ms{};
     } retry_;
     unsigned baud_ = 9600, pending_baud_ = 0;
-    bool rmc_selected_ = false, restore_ = false;
-    uint64_t quiet_until_ = 0, probe_at_ = 0;
+    bool rmc_sent_ = false, mixed_ = false, restore_ = false;
+    uint64_t quiet_until_ = 0, probe_at_ = 0, fast_after_ = 0;
     static constexpr unsigned probe_ms = 1500;
     unsigned dwell_ms_ = probe_ms;
 
