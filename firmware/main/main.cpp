@@ -200,9 +200,14 @@ public:
         } else if (pending) {
             char data[256];
             const int count = uart_read_bytes(gnss_port, data, pending, 0);
-            // The oldest possible receipt is the preceding drain, not the end of a blocking TX.
-            for (int i = 0; i < count; ++i) gps.feed(data[i], drained_at_);
-            if (count != static_cast<int>(pending)) reset_gps_ = true;
+            if (count != static_cast<int>(pending)) {
+                // A short drain can omit the newest RMC. Invalidate before this tick's report.
+                gps.discard();
+                reset_gps_ = true;
+            } else {
+                // The oldest possible receipt is the preceding drain, not the end of a blocking TX.
+                for (int i = 0; i < count; ++i) gps.feed(data[i], drained_at_);
+            }
         }
         drained_at_ = stamp;
         if (!reset_gps_) gps.poll(*this, stamp, target_ms);
@@ -239,7 +244,13 @@ public:
         if (radio_.begin(cfg) != RADIOLIB_ERR_NONE || radio_.setDio2AsRfSwitch(true) != RADIOLIB_ERR_NONE ||
             radio_.setCRC(2) != RADIOLIB_ERR_NONE) return false;
         radio_.setRfSwitchPins(38, RADIOLIB_NC);
-        return tune(sf) && (tracker_ || listen(true));
+        return tune(sf);
+    }
+
+    bool boost_rx() override {
+        // RadioLib 8.0.0's writeRegister returns success even without readback.
+        return !tracker_ && radio_.setRxBoostedGainMode(true, true) == RADIOLIB_ERR_NONE &&
+               module_.SPIreadRegister(RADIOLIB_SX126X_REG_RX_GAIN) == RADIOLIB_SX126X_RX_GAIN_BOOSTED;
     }
 
     bool listen(bool enabled) override {
@@ -252,13 +263,22 @@ public:
         return radio_.transmit(frame.data(), frame.size()) == RADIOLIB_ERR_NONE;
     }
 
-    void usb(std::string_view line) override {
+    static bool write_line(std::string_view line, TickType_t wait) {
         char bytes[129];
-        if (line.size() + 1 > sizeof(bytes)) return;
+        if (line.size() + 1 > sizeof(bytes)) return false;
         std::memcpy(bytes, line.data(), line.size());
         bytes[line.size()] = '\n';
-        usb_serial_jtag_write_bytes(bytes, line.size() + 1, pdMS_TO_TICKS(10));
+        // ESP-IDF 5.5.2 enqueues the entire buffer or returns zero.
+        const auto written = usb_serial_jtag_write_bytes(bytes, line.size() + 1, wait);
         mbedtls_platform_zeroize(bytes, sizeof(bytes));
+        return written == static_cast<int>(line.size() + 1);
+    }
+
+    void usb(std::string_view line) override { write_line(line, pdMS_TO_TICKS(10)); }
+
+    bool try_report(std::string_view line) override {
+        // Do not fill the driver's FIFO with old reports while the host is busy.
+        return usb_serial_jtag_wait_tx_done(0) == ESP_OK && write_line(line, 0);
     }
 
     bool poll(Node& node, Gnss& gps) {

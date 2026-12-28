@@ -112,6 +112,13 @@ At report time a due sample uses only the latest valid [RMC](../firmware/main/gn
 
 The Transmitter sleeps the radio outside exchanges. With more than 25 s until the next sample it lowers the GNSS wake pin and raises it about 20 s before sampling. Timer deep sleep requires **G = T = 300 s** at any SF, no USB connection, no open window or pending reply and more than 25 s until the next report. It wakes about 20 s early for startup and GNSS acquisition. Neither a fresh fix nor exact cadence is guaranteed.
 
+### Latest-position priority
+
+- **Transmitter:** if reserving counters takes time, poll GNSS again before selecting the report. An incomplete UART drain invalidates the fix and cadence immediately. Missed intervals do not build a queue; there is no position retransmission or catch-up burst.
+- **Receiver:** [boosted gain](radio-evidence.md#rx-boosted-gain) applies only to R. Authenticate and persist every accepted counter, even when USB is busy. After rearming RX and servicing command deadlines, offer telemetry only to an idle USB driver, without waiting. Keep at most one unsent position and the latest subsequent status. A newer measurement supersedes both. A non-advancing measurement while a newer one is pending counts only as status. Send the position first, never decreasing USB counters.
+- **Backpressure:** unsent reports expire at `min(2 × T, 2500 ms)` from radio reception. Session replacement and settings confirmation discard superseded data. Control replies are separate. A line already handed to USB cannot be recalled. Missing telemetry is possible even with excellent RF reception.
+- **Android:** the reader processes every received line. If the main thread falls behind, the map and notification receive the newest cumulative snapshot instead of replaying intermediate updates. The opt-in history still receives every fix accepted by Android, not reports lost before delivery. Status cannot reset the [age of a fix](architecture.md#contact-and-fix-age).
+
 ## Local USB interface
 
 ASCII, one space between tokens, LF terminated, at most 127 bytes including LF. Use 115200 baud without modem-line resets. A nonce `n` is 16 lowercase hex digits, nonzero. No spontaneous position export before HELLO. An unrecognized command returns `LL1 ERROR`; a restart may emit `LL1 BOOT`. Do not log streams. Raw USB access is trusted; a nonce binds the session, **not** the physical identity of the attached device.

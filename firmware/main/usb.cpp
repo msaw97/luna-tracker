@@ -93,11 +93,13 @@ bool Node::command(std::string_view line) {
         char expected[16];
         std::snprintf(expected, sizeof(expected), " %c %u", static_cast<char>(state_.role), static_cast<unsigned>(LUNA_BUILD));
         if (args != expected || !maintenance_->request_usb(nonce, board_.now())) return false;
+        telemetry_ = {};
         output("LL1 WAIT %s", maintenance_->nonce());
         return true;
     }
     if (verb == "INFO" && args.empty()) {
         session_[0] = 0;
+        telemetry_ = {};
         peer_cfg2_ = false;
         request_ = {};
         std::memcpy(setup_, nonce.data(), 16);
@@ -147,6 +149,7 @@ bool Node::command(std::string_view line) {
     if (!state_.armed || state_.role != Role::Receiver) return false;
     if (verb == "HELLO" && args.empty()) {
         setup_[0] = 0;
+        telemetry_ = {};
         peer_cfg2_ = false;
         request_ = {};
         std::memcpy(session_, nonce.data(), 16);

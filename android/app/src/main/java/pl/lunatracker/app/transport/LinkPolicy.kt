@@ -12,6 +12,19 @@ data class LinkState(
     val radio: Snapshot = Snapshot(),
 )
 
+/** One outstanding UI callback per USB attempt. The reader still processes every line. */
+internal class LiveUpdates {
+    data class Update(val state: LinkState, val handoff: Boolean)
+    private val pending = AtomicReference<Update?>()
+
+    // Snapshots are cumulative, but the settings mailbox release belongs to the whole batch.
+    fun offer(state: LinkState, handoff: Boolean): Boolean = pending.getAndUpdate { previous ->
+        Update(state, handoff || previous?.handoff == true)
+    } == null
+
+    fun take(): Update = checkNotNull(pending.getAndSet(null))
+}
+
 internal fun Snapshot.disconnected(): Snapshot = copy(
     readyAtMs = null, settings = null, gpsRateUnverified = false, configSupported = false,
     receiverCfg2 = false, probe = ProbeState.UNCHECKED, change = ChangeState.IDLE, requested = null,

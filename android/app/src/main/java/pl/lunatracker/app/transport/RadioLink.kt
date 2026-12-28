@@ -81,11 +81,15 @@ object RadioLink {
 
     internal fun find(token: String?): Attempt? = current?.takeIf { it.token == token }
 
-    internal fun publish(attempt: Attempt, value: LinkState, handoff: Boolean = false) = onMain {
-        if (current === attempt) {
-            if (handoff) attempt.commands.handoffPublished()
-            updates.value = value
-            attempt.service?.updateNotification(attempt, value)
+    internal fun publish(attempt: Attempt, value: LinkState, handoff: Boolean = false) {
+        if (!attempt.live.offer(value, handoff)) return
+        onMain {
+            val latest = attempt.live.take()
+            if (current === attempt) {
+                if (latest.handoff) attempt.commands.handoffPublished()
+                updates.value = latest.state
+                attempt.service?.updateNotification(attempt, latest.state)
+            }
         }
     }
 
@@ -110,6 +114,7 @@ internal class Attempt(
 ) : BroadcastReceiver() {
     val token = UUID.randomUUID().toString()
     val commands = SettingsMailbox()
+    val live = LiveUpdates()
     private val grantAction = "${app.packageName}.USB_PERMISSION.$token"
     private val stopAction = "${app.packageName}.USB_STOP.$token"
     private var registered = false

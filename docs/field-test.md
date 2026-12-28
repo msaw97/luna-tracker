@@ -30,6 +30,12 @@ Use an authorized [test pair](#1-prepare-the-pair) with **both boards updated**.
 - [ ] Verify startup from the legacy `profile` when `settings1` is absent, then persistence of custom settings across reset. With the phone disconnected, check `luna watch receiver` and `luna profile get` show custom values. Confirm a preset `SET` restores all three values.
 - [ ] Check GNSS standby with G = 60 s, T = 10 s. At G = T = 300 s, test deep sleep without USB, wake about 20 s early and operation with USB attached. Restore `walk` before the field trial.
 
+## Reception and latest position
+
+- [ ] On an authorized bench pair, compare otherwise identical Receiver builds with normal and boosted RX gain. Keep the Transmitter, antennas, mounting, settings and path fixed. Repeat at weak signal. Compare reports received against reports actually sent, longest outage, p95 fix age and phone current. Check reverse commands separately. Verify boosted gain after reset, command TX and SF changes.
+- [ ] Pause USB reads for several reports, then resume. Allow for data already in transit. Check that the Receiver does not replay a queue, unsent reports expire and no earlier position follows a newer one. Repeat across `HELLO` and a confirmed profile change. Check for no catch-up RF burst at a counter reservation boundary.
+- [ ] With USB reading normally, stall just the Android UI. Verify the newest accepted point and actual age on resume, the full accepted count in enabled history, and no lost command result. Repeat with status after a fix and with the Receiver unplugged.
+
 ## Field checklist
 
 Use a person to carry the Transmitter, not Luna. Start with `walk` (10 s). Keep a second person with the stationary Receiver. Stop at the first failure and change one thing at a time.

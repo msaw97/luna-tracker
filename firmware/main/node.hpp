@@ -32,12 +32,14 @@ struct Board {
     virtual bool stage(Role role, const Key& key) = 0;
     virtual bool save_wifi_password(std::string_view password) = 0;
     virtual bool persist(Field field, uint64_t value) = 0;
-    virtual bool start(Role role, unsigned sf) = 0;
+    virtual bool start(Role role, unsigned sf) = 0; // leave in standby
     virtual bool tune(unsigned sf) = 0; // leave in standby
+    virtual bool boost_rx() = 0; // set and verify while in standby
     virtual bool gps_power(bool awake) = 0;
     virtual bool transmit(const Frame&) = 0;
     virtual bool listen(bool enabled) = 0;
     virtual void usb(std::string_view line) = 0;
+    virtual bool try_report(std::string_view line) = 0; // nonblocking, complete line or nothing
 };
 
 class Node {
@@ -73,13 +75,24 @@ private:
         unsigned tries{};
         uint64_t due{}, window{}, report{}, sent{}, expires{};
     } request_;
+    struct LiveLine {
+        char text[127]{};
+        uint64_t expires{};
+    };
+    struct Telemetry {
+        LiveLine position, status;
+        uint64_t fix_ms{};
+    } telemetry_;
     char line_[127]{}, setup_[17]{}, session_[17]{};
     size_t used_{};
 
     bool command(std::string_view line);
     void output(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
+    void flush_report();
+    bool reserve();
     bool send(Message& msg, uint64_t deadline = UINT64_MAX);
     bool save(Profile current, Profile candidate = Profile::None);
+    bool start_receiver();
     bool retune(unsigned sf);
     void receiver_tick(uint64_t now);
     void tracker_tick(const Gnss& gps, uint64_t now);

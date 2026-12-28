@@ -11,7 +11,7 @@ L76K ◄── PCAS / RMC ──► Transmitter ── LoRa reports ──► Re
 Both ends use a Seeed XIAO ESP32S3 with a Wio-SX1262 and **the same firmware image**: native C++20 on ESP-IDF 5.5.x with RadioLib 8.0.0. [Android USB setup](phone-setup.md) or the Setup Station assigns the roles, not the build.
 
 - The **Transmitter** reads the L76K over UART. When a sample and report are due together, it sends the latest fix if fresh and new. Otherwise it sends status at report time, including between slow GPS samples.
-- The **Receiver** checks the authenticity and counter of incoming datagrams before forwarding reports to the USB host. The radio link is direct, with no mesh or relays. See [radio settings and airtime](radio-evidence.md).
+- The **Receiver** uses [RX Boosted Gain](radio-evidence.md#rx-boosted-gain) and checks the authenticity and counter of incoming datagrams before forwarding reports to the USB host. The radio link is direct, with no mesh or relays.
 - The **Android phone** powers the Receiver in USB host mode. Its own location and heading help the walker find the last reported point. They never substitute for the Transmitter’s position.
 
 ## Provisioning
@@ -33,6 +33,8 @@ The station can query settings and select [three presets](pairing.md#setup-stati
 1. On resume or attachment while the app is visible, Android looks for exactly one USB Serial/JTAG CDC ACM device (`303a:1001`). This ID alone does not identify a Receiver. The app needs Android USB permission.
 2. A foreground service opens the port and sends `LL1 HELLO` with a fresh nonce. Only a provisioned, armed Luna RadioLink Receiver returns `LL1 READY` with that nonce. This starts a USB session, not a radio contact. The nonce ties replies to the session; it does not authenticate USB hardware.
 3. The app accepts `P` (position) and `S` (status) reports for that session with increasing counters. Both carry G, T and SF from the authenticated radio packet. Android waits for a report rather than assuming the preview values.
+
+[Latest-position priority](luna-radiolink.md#latest-position-priority) limits the backlog at the Receiver and on the phone. A busy UI skips obsolete screen updates without discarding accepted fixes from the live trail or enabled history. Neither can recover a point lost on the radio or USB link.
 
 ### Contact and fix age
 

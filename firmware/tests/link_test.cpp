@@ -61,7 +61,8 @@ struct Fake : Board {
     int saves{}, credentials{};
     unsigned sf{};
     bool awake{true}, fail_tune{}, fail_settings{}, use_airtime{};
-    unsigned stall{};
+    unsigned stall{}, reserve_stall{}, boosts{};
+    bool receiver{}, boosted{}, fail_boost{}, usb_busy{};
     uint64_t legacy{}, extension{};
     std::vector<unsigned> sent_sf;
     bool save_wifi_password(std::string_view) override { ++credentials; return !fail_write; }
@@ -70,6 +71,7 @@ struct Fake : Board {
     bool persist(Field f, uint64_t value) override {
         if (fail_write) return false;
         if (f == Field::Received) time += stall;
+        if (f == Field::Reserved) time += reserve_stall;
         if (f == Field::Settings || f == Field::Extension) {
             if (fail_settings) return false;
             State test{Role::Receiver};
@@ -81,11 +83,20 @@ struct Fake : Board {
     }
     bool start(Role role, unsigned factor) override {
         started = true;
-        sf = factor;
-        listening = role == Role::Receiver;
-        return true;
+        receiver = role == Role::Receiver;
+        return tune(factor);
     }
-    bool tune(unsigned factor) override { sf = factor; return !fail_tune; }
+    bool tune(unsigned factor) override {
+        sf = factor;
+        listening = boosted = false;
+        return !fail_tune;
+    }
+    bool boost_rx() override {
+        CHECK(started && receiver && !listening);
+        ++boosts;
+        boosted = !fail_boost;
+        return boosted;
+    }
     bool gps_power(bool on) override { awake = on; return true; }
     bool transmit(const Frame& f) override {
         CHECK(started);
@@ -94,8 +105,18 @@ struct Fake : Board {
         if (use_airtime) time += timings(sf).max_ms;
         return !fail_tx;
     }
-    bool listen(bool on) override { listening = on; return true; }
+    bool listen(bool on) override {
+        CHECK(!on || receiver == boosted);
+        listening = on;
+        return true;
+    }
     void usb(std::string_view line) override { lines.emplace_back(line); }
+    bool try_report(std::string_view line) override {
+        CHECK(receiver && listening && line.size() <= 126);
+        if (usb_busy) return false;
+        usb(line);
+        return true;
+    }
 };
 
 void input(Node& node, const std::string& line) {
@@ -241,9 +262,42 @@ struct Pair {
         t.tick(gps);
         r.tick({});
     }
-    void deliver() { CHECK(rx.sf == tx.sent_sf.back()); r.receive(tx.packets.back(), -80, 72); }
+    void deliver() {
+        CHECK(rx.sf == tx.sent_sf.back());
+        r.receive(tx.packets.back(), -80, 72);
+        r.tick({});
+    }
     void command() { CHECK(tx.sf == rx.sent_sf.back()); t.receive(rx.packets.back(), -87, 30); }
 };
+
+void receiver_gain() {
+    Pair p;
+    CHECK(p.rx.boosts == 1 && p.rx.listening && !p.tx.boosts);
+    input(p.r, "LL1 CONFIG 0123456789abcdef 1000:5:9");
+    p.tick(600);
+    p.deliver();
+    p.tick(700);
+    p.command();
+    p.tick(1200);
+    p.deliver();
+    CHECK(p.rx.sf == 9 && p.rx.boosts == 2 && p.rx.listening && !p.tx.boosts);
+
+    Fake bad;
+    bad.fail_boost = true;
+    State state{Role::Receiver, key(), true};
+    Node rx(bad, state);
+    CHECK(!rx.begin() && rx.fault() && bad.boosts == 1 && !bad.listening);
+    // A failed readback during handover cannot be reported as a successful change.
+    input(p.r, "LL1 SET 0123456789abcdef 10");
+    p.tick(5700);
+    p.deliver();
+    p.tick(5800);
+    p.command();
+    p.rx.fail_boost = true;
+    p.tick(7740);
+    p.deliver();
+    CHECK(p.r.fault() && !p.rx.listening && p.rx.lines.back() == "LL1 FAILED 0123456789abcdef");
+}
 
 void reports() {
     Pair p;
@@ -272,6 +326,7 @@ void reports() {
     p.tx.time += 600;
     tx.tick({});
     rx.receive(p.tx.packets.back(), -80, 72);
+    rx.tick({});
     CHECK(p.rx.lines.back() == "LL1 S 0123456789abcdef 10 257 -80 72");
 }
 
@@ -572,6 +627,141 @@ struct Stream : GnssPort {
     }
 };
 
+void latest_after_flash() {
+    Pair p(Profile::Active);
+    Stream stream;
+    stream.poll(p, 0);
+    p.tx.reserve_stall = 500;
+    p.tick(600); // first reservation overlaps a newer sentence
+    CHECK(p.a.reserved == 256 && p.tx.time == 1100 && p.tx.packets.empty());
+    stream.poll(p, 1000);
+    p.tick(1102);
+    p.deliver();
+    CHECK(p.rx.lines.back() == "LL1 P 0123456789abcdef 1 1 1709208001000 481173000 115166667 -80 72");
+    p.tick(2101);
+    CHECK(p.tx.packets.size() == 1); // no catch-up
+    p.tick(2102);
+    p.deliver();
+    CHECK(p.rx.lines.back() == "LL1 S 0123456789abcdef 1 2 -80 72");
+
+    // At 5 Hz cross another reservation boundary. Re-evaluate the measured rate,
+    // not just the coordinates: a flushed UART backlog cannot supply a position.
+    Pair f(fastest);
+    Stream rapid;
+    for (unsigned now = 0; now <= 51374; now += 2) {
+        rapid.poll(f, now);
+        if (f.tx.packets.size() == 256) f.tx.reserve_stall = 300;
+        f.tick(now);
+    }
+    CHECK(f.tx.packets.size() == 256 && f.a.reserved == 512 && f.tx.time == 51674);
+    CHECK(f.gps.verified(51374, 200));
+    f.gps.discard();
+    f.tick(51676);
+    f.deliver();
+    CHECK(f.rx.lines.back() == "LL1 S 0123456789abcdef U200:200:5 257 -80 72");
+    f.tick(51875);
+    CHECK(f.tx.packets.size() == 257);
+}
+
+void latest_over_usb() {
+    Pair p(fastest);
+    Key radio{};
+    CHECK(mac(key(), "Luna Link v1 radio", radio));
+    auto offer = [&](unsigned counter, uint64_t stamp) {
+        Frame frame{};
+        Message m{stamp ? Kind::Position : Kind::Status, fastest, counter};
+        if (stamp) m.fix = {123, 456, stamp};
+        CHECK(seal(radio, Role::Tracker, m, frame));
+        p.r.receive(frame, -80, 72);
+        p.r.tick({});
+    };
+    p.rx.usb_busy = true;
+    for (unsigned i = 1; i <= 50; ++i) {
+        p.rx.time = 200 * i;
+        offer(i, 1709208000000 + p.rx.time);
+        CHECK(p.b.received == i && p.rx.lines.size() == 3);
+    }
+    offer(49, 1709208010200); // late frame, even a newer timestamp cannot rescue the counter
+    p.rx.time += 200;
+    offer(51, 0); // status cannot displace or overtake the newest unsent position
+    p.rx.usb_busy = false;
+    p.r.tick({});
+    CHECK(p.rx.lines.size() == 5);
+    CHECK(p.rx.lines[3] == "LL1 P 0123456789abcdef M200:200:5 50 1709208010000 123 456 -80 72");
+    CHECK(p.rx.lines[4] == "LL1 S 0123456789abcdef M200:200:5 51 -80 72");
+    p.rx.usb_busy = true;
+    p.rx.time += 200;
+    offer(52, 1709208010400);
+    p.rx.time += 200;
+    offer(53, 1709208010000); // higher counter but regressed GNSS time
+    p.rx.usb_busy = false;
+    p.r.tick({});
+    CHECK(p.rx.lines.size() == 7 && p.rx.lines[5].find(" 52 1709208010400 ") != std::string::npos);
+    CHECK(p.rx.lines[6] == "LL1 S 0123456789abcdef M200:200:5 53 -80 72");
+    p.rx.usb_busy = true;
+    offer(54, 1709208010800);
+    p.rx.time += 400;
+    p.rx.usb_busy = false;
+    p.r.tick({});
+    CHECK(p.rx.lines.size() == 7); // expired at 2T
+    p.rx.usb_busy = true;
+    offer(55, 1709208011000);
+    input(p.r, "LL1 HELLO 1234567890abcdef");
+    p.rx.usb_busy = false;
+    p.r.tick({});
+    CHECK(p.rx.lines.size() == 10 && p.rx.lines.back() == "LL1 CAPS 1234567890abcdef CFG2");
+    p.rx.usb_busy = true;
+    offer(56, 1709208011200);
+    input(p.r, "LL1 INFO 1234567890abcdef");
+    p.rx.usb_busy = false;
+    p.r.tick({});
+    CHECK(p.rx.lines.size() == 11 && p.rx.lines.back().starts_with("LL1 INFO "));
+}
+
+void command_during_backpressure() {
+    Pair p;
+    Stream stream;
+    stream.poll(p, 0);
+    input(p.r, "LL1 SET 0123456789abcdef 1");
+    p.rx.usb_busy = true;
+    p.tick(600);
+    p.deliver();
+    CHECK(p.rx.lines.back() == "LL1 QUEUED 0123456789abcdef");
+    p.tick(700);
+    p.command();
+    p.tick(1200);
+    p.deliver();
+    p.rx.usb_busy = false;
+    p.tick(1202);
+    CHECK(p.rx.lines.size() == 5 && p.rx.lines.back() == "LL1 APPLIED 0123456789abcdef 1");
+    stream.poll(p, 1000);
+    p.tick(1800);
+    p.deliver();
+    CHECK(p.rx.lines.back().starts_with("LL1 P 0123456789abcdef 1 3 "));
+
+    Pair read;
+    stream.poll(read, 0);
+    input(read.r, "LL1 GET 0123456789abcdef");
+    read.rx.usb_busy = true;
+    read.tick(600);
+    read.deliver();
+    read.tick(700);
+    read.command();
+    read.tick(1200);
+    read.deliver();
+    CHECK(read.rx.lines.back() == "LL1 APPLIED 0123456789abcdef 10");
+    read.rx.usb_busy = false;
+    read.tick(1202);
+    CHECK(read.rx.lines.back().starts_with("LL1 P 0123456789abcdef 10 1 "));
+    // Long-period reports still expire after 2.5 seconds, not two walk periods.
+    read.rx.usb_busy = true;
+    read.tick(10600);
+    read.deliver();
+    read.rx.usb_busy = false;
+    read.tick(13100);
+    CHECK(read.rx.lines.size() == 6);
+}
+
 void fast_transition(bool lose_ack) {
     Pair p(Profile::Active);
     fast_request(p);
@@ -612,6 +802,7 @@ void fast_transition(bool lose_ack) {
         t.tick({});
         CHECK(p.rx.sf == 5);
         r.receive(p.tx.packets.back(), -80, 72);
+        r.tick({});
         CHECK(rx.candidate == Profile::None && rx.profile == fastest);
         CHECK(p.rx.lines.back().starts_with("LL1 S 0123456789abcdef U200:200:5 "));
         return;
@@ -735,6 +926,10 @@ int main() {
     codec();
     usb_service();
     provision();
+    receiver_gain();
+    latest_after_flash();
+    latest_over_usb();
+    command_during_backpressure();
     reports();
     active_and_query();
     lost_ack();

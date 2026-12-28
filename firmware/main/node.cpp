@@ -28,7 +28,8 @@ bool Node::begin(uint64_t warmup_ms) {
         !period_ms(state_.profile) || state_.received > max_counter || sent_ > max_counter ||
         (state_.candidate != Profile::None && (state_.role != Role::Receiver ||
           !period_ms(state_.candidate) || settings(state_.candidate).sf == sf_)) ||
-        !mac(state_.master, "Luna Link v1 radio", radio_key_) || !board_.start(state_.role, sf_)) {
+        !mac(state_.master, "Luna Link v1 radio", radio_key_) || !board_.start(state_.role, sf_) ||
+        !start_receiver()) {
         fault_ = true;
         return false;
     }
@@ -51,14 +52,21 @@ bool Node::save(Profile current, Profile candidate) {
         if (!board_.persist(Field::Settings, value)) return false;
         if ((fast(state_.profile) || fast(state_.candidate)) && !board_.persist(Field::Extension, 0)) return false;
     }
+    // A report from the previous profile must not undo new settings on the phone.
+    if (state_.profile != current) telemetry_ = {};
     state_.profile = current;
     state_.candidate = candidate;
     return true;
 }
 
+bool Node::start_receiver() {
+    // Only the USB-powered Receiver uses boosted gain. Keep T's command windows unchanged.
+    return state_.role != Role::Receiver || (board_.boost_rx() && board_.listen(true));
+}
+
 bool Node::retune(unsigned sf) {
     if (sf == sf_) return true;
-    if (!board_.tune(sf) || (state_.role == Role::Receiver && !board_.listen(true))) {
+    if (!board_.tune(sf) || !start_receiver()) {
         fault_ = true;
         return false;
     }
@@ -66,17 +74,20 @@ bool Node::retune(unsigned sf) {
     return true;
 }
 
-bool Node::send(Message& m, uint64_t deadline) {
-    if (fault_ || !state_.armed || board_.now() < allowed_at_) return false;
-    // Reserve BEFORE encryption. A reset skips the rest of the block, never reusing an IV.
-    if (sent_ == state_.reserved) {
-        auto end = std::min(max_counter, sent_ + reservation);
-        if (end <= sent_ || !board_.persist(Field::Reserved, end)) {
-            fault_ = true;
-            return false;
-        }
-        state_.reserved = end;
+// Reserve BEFORE encryption. A reset skips the rest of the block, never reusing an IV.
+bool Node::reserve() {
+    if (sent_ != state_.reserved) return true;
+    const auto end = std::min(max_counter, sent_ + reservation);
+    if (end <= sent_ || !board_.persist(Field::Reserved, end)) {
+        fault_ = true;
+        return false;
     }
+    state_.reserved = end;
+    return true;
+}
+
+bool Node::send(Message& m, uint64_t deadline) {
+    if (fault_ || !state_.armed || board_.now() < allowed_at_ || !reserve()) return false;
     m.counter = ++sent_;
     Frame bytes{};
     if (!seal(radio_key_, state_.role, m, bytes)) {
@@ -118,8 +129,10 @@ void Node::fail_request() {
 
 void Node::tick(const Gnss& gps) {
     if (fault_ || !state_.armed) return;
-    if (state_.role == Role::Receiver) receiver_tick(board_.now());
-    else tracker_tick(gps, board_.now());
+    if (state_.role == Role::Receiver) {
+        receiver_tick(board_.now());
+        if (!fault_) flush_report(); // RX is rearmed and any command slot has priority.
+    } else tracker_tick(gps, board_.now());
 }
 
 void Node::receiver_tick(uint64_t now) {
@@ -194,6 +207,9 @@ void Node::tracker_tick(const Gnss& gps, uint64_t now) {
     if (fault_) return;
     const bool due = now >= next_report_;
     if (due && (response_.reply_to || board_.now() < allowed_at_)) return;
+    // A flash write can outlast a GPS interval. Poll UART again before selecting
+    // a fix if reservation took time; neither deadline nor sample is consumed.
+    if (due && sent_ == state_.reserved && (!reserve() || board_.now() != now)) return;
     // A slow sample belongs to a report. Scheduler jitter must not consume
     // it on an idle tick just before the radio becomes eligible to send.
     const bool faster = config.gps_ms < config.radio_ms;
@@ -277,6 +293,7 @@ void Node::handle_report(const Message& m, int rssi, int snr10, uint64_t receive
             !save(m.profile) || !retune(settings(m.profile).sf)) {
             fail_request();
         } else {
+            telemetry_.status = {}; // Drop provisional status, but retain a same-profile fix on GET.
             output("LL1 APPLIED %s %s", session_, token);
             request_ = {};
         }
@@ -297,14 +314,40 @@ void Node::handle_report(const Message& m, int rssi, int snr10, uint64_t receive
         request_.due = received_at + timings(sf_).turnaround_ms;
         request_.window = received_at + timings(sf_).deadline_ms;
     }
+    // A newer position supersedes both slots. A later status must not evict
+    // a pending fix or overtake it (USB counters must strictly increase).
     const auto count = static_cast<unsigned long long>(m.counter);
-    if (m.kind == Kind::Position) {
-        output("LL1 P %s %s %llu %llu %d %d %d %d", session_, token, count,
-               static_cast<unsigned long long>(m.fix.unix_ms), static_cast<int>(m.fix.lat_e7),
-               static_cast<int>(m.fix.lon_e7), rssi, snr10);
+    const bool newer = m.kind == Kind::Position &&
+                       (received_at >= telemetry_.position.expires || m.fix.unix_ms > telemetry_.fix_ms);
+    auto& line = newer ? telemetry_.position : telemetry_.status;
+    int length;
+    if (newer) {
+        telemetry_.status = {};
+        telemetry_.fix_ms = m.fix.unix_ms;
+        length = std::snprintf(line.text, sizeof line.text, "LL1 P %s %s %llu %llu %d %d %d %d", session_, token,
+                               count, static_cast<unsigned long long>(m.fix.unix_ms), static_cast<int>(m.fix.lat_e7),
+                               static_cast<int>(m.fix.lon_e7), rssi, snr10);
     } else {
-        output("LL1 S %s %s %llu %d %d", session_, token, count, rssi, snr10);
+        length = std::snprintf(line.text, sizeof line.text, "LL1 S %s %s %llu %d %d", session_, token, count, rssi, snr10);
     }
+    if (length <= 0 || static_cast<size_t>(length) >= sizeof line.text) {
+        fault_ = true;
+        return;
+    }
+    line.expires = received_at + std::min(2500u, 2 * period_ms(m.profile));
+}
+
+void Node::flush_report() {
+    if (!telemetry_.position.expires && !telemetry_.status.expires) return;
+    const auto now = board_.now();
+    auto& position = telemetry_.position;
+    if (position.expires) {
+        if (now < position.expires && !board_.try_report(position.text)) return;
+        position = {};
+        telemetry_.fix_ms = 0;
+    }
+    auto& status = telemetry_.status;
+    if (status.expires && (now >= status.expires || board_.try_report(status.text))) status = {};
 }
 
 uint64_t Node::eco_sleep_ms() const {

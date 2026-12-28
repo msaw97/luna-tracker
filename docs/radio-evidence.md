@@ -16,6 +16,12 @@ Both Wio-SX1262 radios use the same [Luna RadioLink firmware](luna-radiolink.md)
 
 This is a direct link. There are no relays. Before arming, check local frequency, bandwidth, radiated power and duty-cycle rules for the installation. Account for antenna gain and losses. A power setting is not a measurement of radiated power, and a holdoff is not a compliance test.
 
+## RX Boosted Gain
+
+The USB-powered Receiver enables boosted gain in standby before listening, at startup and after each SF change. [RadioLib 8.0.0](https://github.com/jgromes/RadioLib/blob/8.0.0/src/modules/SX126x/SX126x_config.cpp#L297-L313) requests warm-start retention. The [board driver](../firmware/main/main.cpp) also reads back SX1262 register `0x08AC` and requires `0x96`. A mismatch fails startup or retuning rather than reporting success. This is a local hardware setting, not a new radio profile or a phone command.
+
+The aim is better reception of weak reports, potentially at a higher cost to the phone battery. It does **not** boost the battery-powered Transmitter's receive windows for commands. TX power, frame size, duty-cycle limits and listening windows are unchanged. Register readback is not a measurement of sensitivity or range. See the [comparison plan](field-test.md#reception-and-latest-position).
+
 ## Airtime budget
 
 Android and firmware limit regular reports to **8%** of T. At SF7 one symbol lasts `2^7 / 250000 = 0.512 ms`; 68 payload symbols plus `16 + 4.25` preamble symbols give **45.184 ms**. Minimum T below is the shortest [available interval](luna-radiolink.md#settings-and-persistence) within budget, before alignment with G.

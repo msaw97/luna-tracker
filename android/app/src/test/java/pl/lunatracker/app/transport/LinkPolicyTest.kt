@@ -53,6 +53,54 @@ class LinkPolicyTest {
         assertNull(heard.copy(status = "DETACHED").timerBaseMs())
     }
 
+    @Test fun blockedUiReceivesNewestFixOnceWithoutLosingHistoryOrReplayingStatus() {
+        val session = LunaRadioLinkSession { 3 }
+        val nonce = session.hello().decodeToString().substringAfterLast(' ').trimEnd()
+        val live = LiveUpdates()
+        val recorded = mutableListOf<Long>()
+        var callbacks = 0
+        fun read(line: String, now: Long) {
+            session.feed("LL1 $line\n".toByteArray(), now, now) { recorded += it.unixMs }
+            if (live.offer(session.snapshot.linkState(now), false)) callbacks++
+        }
+        read("READY $nonce", 0)
+        read("CAPS $nonce CFG1", 1)
+        read("CAPS $nonce CFG2", 2)
+        for (i in 1..100) {
+            read("P $nonce M200:200:5 $i ${i * 200} 100 $i -80 20", i * 200L + 60)
+        }
+        read("P $nonce M200:200:5 101 19800 100 1 -82 10", 20260)
+        read("S $nonce U200:200:5 102 -85 0", 20460)
+        assertEquals(1, callbacks)
+        val shown = live.take().state.radio
+        assertEquals(102, shown.packets)
+        assertEquals(100, shown.measurements)
+        assertEquals(20000L, shown.fix?.unixMs)
+        assertEquals(460L, shown.fix?.ageMs(20460))
+        assertTrue(shown.gpsRateUnverified)
+        assertEquals((1..100).map { it * 200L }, recorded)
+        assertEquals(recorded.takeLast(3), shown.recentFixes.map { it.unixMs })
+        read("P $nonce M200:200:5 103 20600 100 103 -80 20", 20660)
+        assertEquals(2, callbacks)
+        assertEquals(20600L, live.take().state.radio.fix?.unixMs)
+    }
+
+    @Test fun coalescingCarriesCommandHandoffOnceAndNeverAcrossAttempts() {
+        val first = LiveUpdates()
+        val second = LiveUpdates()
+        val ready = LinkState("READY", Snapshot(readyAtMs = 50))
+        val pending = ready.copy(radio = ready.radio.copy(probe = ProbeState.PENDING))
+        val resolved = ready.copy(radio = ready.radio.copy(probe = ProbeState.COMPATIBLE))
+        assertTrue(first.offer(ready, false))
+        assertFalse(first.offer(pending, true))
+        assertFalse(first.offer(resolved, false))
+        assertTrue(second.offer(ready, false))
+        assertEquals(LiveUpdates.Update(ready, false), second.take())
+        assertEquals(LiveUpdates.Update(resolved, true), first.take())
+        assertTrue(first.offer(resolved, false))
+        assertFalse(first.take().handoff)
+    }
+
     @Test fun oneHandoffUntilPendingIsPublishedAndResolved() {
         val commands = SettingsMailbox()
         val settings = LinkSettings(5000, 15000, 9)
