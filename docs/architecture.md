@@ -16,7 +16,7 @@ Both boards use a Seeed XIAO ESP32S3 with a Wio-SX1262 and **the same firmware i
 | Receiver | Uses [RX Boosted Gain](radio-evidence.md#rx-boosted-gain), checks each radio packet’s authenticity and counter, then forwards accepted reports over USB using LL1. |
 | Android phone | Powers the Receiver in USB host mode. The phone’s location and heading guide the walker to Luna’s last reported point. They never substitute for Luna’s position. |
 
-**The APK’s [signed 0.1.0 radio bundle](bundled-firmware.md) predates the current source.** It lacks [CFG2 fast tracking](faster-tracking.md), boosted reception, [latest-position priority](luna-radiolink.md#latest-position-priority) and [adaptive power management](tracker-power.md). At slower sampling rates, the current Transmitter firmware learns how early to wake the GNSS module without changing the selected intervals, spreading factor or transmit power.
+**The [0.1.0 bootstrap in local and PR builds](bundled-firmware.md) predates the current source.** It lacks [CFG2 fast tracking](faster-tracking.md), boosted reception, [latest-position priority](luna-radiolink.md#latest-position-priority) and [adaptive power management](tracker-power.md). At slower sampling rates, the current Transmitter firmware learns how early to wake the GNSS module without changing the selected intervals, spreading factor or transmit power.
 
 ## Provisioning
 

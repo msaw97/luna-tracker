@@ -2,7 +2,7 @@
 
 [Documentation](../README.md#documentation) · [Tracker settings](architecture.md#tracker-settings) · [Radio timing](radio-evidence.md) · [Bench sequence](#bench-sequence)
 
-**Source only.** Both radios need compatible firmware. The signed 0.1.0 image in the APK cannot enable CFG2. The default **1 s GPS / 10 s LoRa / SF7** and all 188 CFG1 combinations remain unchanged.
+**Both radios need compatible firmware.** The 0.1.0 bootstrap in local and PR builds cannot enable CFG2. Check [the bundled version](bundled-firmware.md) before installation. The default **1 s GPS / 10 s LoRa / SF7** and all 188 CFG1 combinations remain unchanged.
 
 Start with **0.2 s GPS / 1 s LoRa / SF7**. This samples five times a second but sends at most one new point per second under normal conditions. Faster sampling can improve freshness, not necessarily accuracy. These are targets, not hardware measurements.
 

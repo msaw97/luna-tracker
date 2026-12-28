@@ -17,7 +17,7 @@ flowchart LR
 | What you want to test | What to use |
 |---|---|
 | Android UI, maps or offline previews | [Build the branch APK](docs/installation.md#android-apk). The emulator has no simulated tracking source. |
-| First installation from the APK | The [bundled radio image](docs/bundled-firmware.md) is signed **0.1.0**, not the firmware in this checkout. |
+| First installation from the APK | Check **Equipment → Firmware**. Local and PR builds default to **0.1.0**. [Published APKs](docs/bundled-firmware.md#github-actions-and-local-approval) use approved firmware. |
 | Fast tracking, adaptive power, boosted reception or USB diagnostics | Use the branch APK and the **same [source build](docs/luna-radiolink.md#build-and-installation-boundary) on both boards**. Do not mix in an older radio installation. |
 
 ## Documentation
@@ -77,4 +77,4 @@ nix develop .#link --command bash -ec '
   ctest --test-dir firmware/build/host --output-on-failure'
 ```
 
-The [firmware workflow](.github/workflows/firmware.yml) also runs the Python packaging tests. Neither suite establishes range, runtime or safe installation on hardware.
+The [Android workflow](.github/workflows/android.yml) calls the [firmware workflow](.github/workflows/firmware.yml) for host tests, Python packaging tests and both ESP32-S3 builds (with and without OTA). Changed firmware requires [local approval](docs/bundled-firmware.md#github-actions-and-local-approval) before APK publication. CI does not establish range, runtime or safe installation on hardware.

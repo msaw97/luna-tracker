@@ -1,9 +1,15 @@
 name: Firmware
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  # Android calls this for PRs and main so publication can depend on all checks.
+  workflow_call:
+    inputs:
+      build:
+        type: string
+        required: true
+      candidate:
+        type: boolean
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -34,3 +40,45 @@ jobs:
           ctest --test-dir firmware/build/host --output-on-failure --no-tests=error
       - name: Run firmware packaging tests
         run: python3 -B -m unittest discover -s firmware/tests -v
+
+  esp32s3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [plain, ota]
+    env:
+      RADIO_BUILD: ${{ inputs.build || '1' }}
+      CANDIDATE: ${{ inputs.candidate && github.repository == 'msaw97/luna-tracker' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile ${{ matrix.variant }} on ESP-IDF v5.5.2
+        run: |
+          # Read-only sources; no GitHub token, private key or host device in the build.
+          mkdir "$RUNNER_TEMP/radio-output"
+          docker run --rm --volume "$GITHUB_WORKSPACE:/project:ro" --workdir /project \
+            --volume "$RUNNER_TEMP/radio-output:/output" --env CANDIDATE_DIR=/output/candidate \
+            --env RADIO_BUILD --env CANDIDATE \
+            espressif/idf@sha256:88a65f412e730fdbe134cd7427dd840eb1a6923479499c9c233699f804a3096b \
+            bash firmware/ci_build.sh '${{ matrix.variant }}'
+      - name: Save unsigned main candidate for local approval
+        if: matrix.variant == 'ota' && env.CANDIDATE == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: radio-candidate-${{ env.RADIO_BUILD }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/radio-output/candidate/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Show local approval command
+        if: matrix.variant == 'ota' && env.CANDIDATE == 'true'
+        run: |
+          {
+            echo '### Android publication paused — unsigned radio candidate'
+            echo "LL1 build $RADIO_BUILD for main commit $GITHUB_SHA. Do not install the candidate."
+            echo 'After all checks pass, review the commit and run on the trusted signing station:'
+            echo
+            echo '    bash firmware/approve_release.sh' "$GITHUB_RUN_ID" "$GITHUB_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"

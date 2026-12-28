@@ -4,7 +4,7 @@
 
 **Experimental. Not validated on physical boards.** Use a trusted APK from this branch and an Android 8+ USB host (OTG). No PC is needed. The phone cannot build or sign firmware. **Keep the private signing key off Android.**
 
-The bundled signed **0.1.0** radio image predates the current source and does **not** include CFG2.
+Check **Equipment → Firmware**. The **0.1.0** bootstrap in local and PR APKs does **not** include CFG2. [CI releases](bundled-firmware.md) may contain a newer approved image.
 
 ## Choose the operation
 

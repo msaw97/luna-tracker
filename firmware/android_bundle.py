@@ -8,7 +8,8 @@ from pathlib import Path
 from cryptography.exceptions import UnsupportedAlgorithm
 
 if __package__:
-    from . import factory_package as factory, ota_package as ota
+    from . import factory_package as factory
+    from . import ota_package as ota
 else:
     import factory_package as factory
     import ota_package as ota
@@ -25,10 +26,14 @@ def bundle(build_dir: Path, public: Path, key) -> tuple[bytes, str]:
     update = ota.sign_package(image, key)
     if ota.verify_package(update, point) != build:
         raise ota.OtaError("Mismatched OTA and factory builds.")
+    return package, metadata(package, update[:ota.HEADER_SIZE])
+
+
+def metadata(package: bytes, header: bytes) -> str:
     # The remainder of the .luna is exactly the last `size` bytes of the factory package.
-    return package, (f"build={build}\n"
-                     f"factorySha256={sha256(package).hexdigest()}\n"
-                     f"otaHeader={update[:ota.HEADER_SIZE].hex()}\n")
+    return (f"build={factory.HEADER.unpack_from(package)[1]}\n"
+            f"factorySha256={sha256(package).hexdigest()}\n"
+            f"otaHeader={header.hex()}\n")
 
 
 def write_bundle(out: Path, package: bytes, metadata: str) -> None:

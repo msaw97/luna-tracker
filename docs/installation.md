@@ -6,7 +6,7 @@ Set up the Linux CLI and install Luna Tracker on a phone or emulator. If you onl
 
 **Experimental, not field-validated.** Build the APK from this checkout. The public [QR code](install.png) follows GitHub **Latest**, not the checked-out branch. Do not use it to test these changes.
 
-**Building the APK does not rebuild the radio firmware.** The [signed 0.1.0 bundle](bundled-firmware.md) is not this branch's firmware. To test fast tracking (CFG2), build the branch firmware for both radios.
+**Gradle alone does not rebuild the radio firmware.** Local and PR APKs default to 0.1.0. [CI releases](bundled-firmware.md#github-actions-and-local-approval) use approved firmware. Check the bundled and running versions separately. Fast tracking needs compatible firmware on both radios.
 
 [Linux tools](#nix-environment) · [USB access](#identify-the-sockets) · [Firmware build](luna-radiolink.md) · [Provisioning](pairing.md) · [Android tools](#android-tools) · [Android APK](#android-apk) · [Emulator](#android-emulator) · [Delivery](#public-android-releases)
 
@@ -278,7 +278,8 @@ The [Android workflow](../.github/workflows/android.yml) runs lint, unit tests a
 | Event | Result |
 |---|---|
 | Pull request | `luna-debug` and `luna-unsigned` artifacts for seven days. No publication. |
-| Push or manual workflow run at the current `main` tip in `msaw97/luna-tracker` | Only these runs can publish. A separate runner signs the APK, publishes `android-N` and, for a public repository, checks the public download against the signed APK. |
+| Current `main`, new firmware inputs | Unsigned candidate for [local approval](bundled-firmware.md#github-actions-and-local-approval). No APK publication until approval. |
+| Push or manual Android run at current `main` in `msaw97/luna-tracker`, approved firmware | Both ESP32-S3 builds and all tests must pass. A separate runner signs the APK, publishes `android-N` and checks the public download for a public repository. |
 
 Before enabling publication:
 
