@@ -110,7 +110,7 @@ object RadioLink {
 internal class Attempt(
     private val app: Context,
     val usb: UsbManager,
-    val device: UsbDevice,
+    private val device: UsbDevice,
 ) : BroadcastReceiver() {
     val token = UUID.randomUUID().toString()
     val commands = SettingsMailbox()

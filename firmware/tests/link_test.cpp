@@ -61,7 +61,7 @@ struct Fake : Board {
     bool started{}, listening{}, fail_write{}, fail_tx{};
     int saves{}, credentials{};
     unsigned sf{};
-    bool awake{true}, fail_tune{}, fail_settings{}, use_airtime{};
+    bool awake{true}, fail_settings{}, use_airtime{};
     unsigned stall{}, reserve_stall{}, boosts{};
     bool receiver{}, boosted{}, fail_boost{}, usb_busy{}, control_busy{};
     unsigned starts{};
@@ -94,7 +94,7 @@ struct Fake : Board {
     bool tune(unsigned factor) override {
         sf = factor;
         listening = boosted = false;
-        return !fail_tune;
+        return true;
     }
     bool boost_rx() override {
         CHECK(started && receiver && !listening);
@@ -280,10 +280,13 @@ struct Pair {
     }
     void deliver() {
         CHECK(rx.sf == tx.sent_sf.back());
-        r.receive(tx.packets.back(), -80, 72);
+        r.receive(tx.packets.back(), -80, 72, rx.time);
         r.tick({});
     }
-    void command() { CHECK(tx.sf == rx.sent_sf.back()); t.receive(rx.packets.back(), -87, 30); }
+    void command() {
+        CHECK(tx.sf == rx.sent_sf.back());
+        t.receive(rx.packets.back(), -87, 30, tx.time);
+    }
 };
 
 void receiver_gain() {
@@ -336,12 +339,12 @@ void reports() {
     Node rx(p.rx, p.b), tx(p.tx, p.a);
     CHECK(tx.begin() && rx.begin());
     input(rx, "LL1 HELLO 0123456789abcdef");
-    rx.receive(p.tx.packets.front(), -80, 72);
-    rx.receive(p.tx.packets.back(), -80, 72);
+    rx.receive(p.tx.packets.front(), -80, 72, p.rx.time);
+    rx.receive(p.tx.packets.back(), -80, 72, p.rx.time);
     CHECK(p.rx.lines.size() == 8);
     p.tx.time += 600;
     tx.tick({});
-    rx.receive(p.tx.packets.back(), -80, 72);
+    rx.receive(p.tx.packets.back(), -80, 72, p.rx.time);
     rx.tick({});
     CHECK(p.rx.lines.back() == "LL1 S 0123456789abcdef 10 257 -80 72");
 }
@@ -394,7 +397,7 @@ void lost_ack() {
     p.deliver();
     p.tick(300800);
     CHECK(p.rx.packets.size() == 2);
-    p.t.receive(p.rx.packets[0], -87, 30); // delayed command bound to previous window
+    p.t.receive(p.rx.packets[0], -87, 30, p.tx.time); // delayed command bound to previous window
     CHECK(p.tx.listening);
     p.command();
     p.tick(301300);
@@ -530,7 +533,7 @@ void handover() {
     CHECK(dropped.rx.sf == 8);
     dropped.tx.time = dropped.rx.time;
     dropped.t.tick({});
-    reboot.receive(dropped.tx.packets.back(), -80, 72);
+    reboot.receive(dropped.tx.packets.back(), -80, 72, dropped.rx.time);
     CHECK(dropped.b.profile == dropped.a.profile && dropped.b.candidate == Profile::None);
     CHECK(dropped.rx.packets.size() == 2); // reboot does not repeat the write
 
@@ -689,7 +692,7 @@ void latest_over_usb() {
         Message m{stamp ? Kind::Position : Kind::Status, fastest, counter};
         if (stamp) m.fix = {123, 456, stamp};
         CHECK(seal(radio, Role::Tracker, m, frame));
-        p.r.receive(frame, -80, 72);
+        p.r.receive(frame, -80, 72, p.rx.time);
         p.r.tick({});
     };
     p.rx.usb_busy = true;
@@ -818,7 +821,7 @@ void fast_transition(bool lose_ack) {
         r.tick({});
         t.tick({});
         CHECK(p.rx.sf == 5);
-        r.receive(p.tx.packets.back(), -80, 72);
+        r.receive(p.tx.packets.back(), -80, 72, p.rx.time);
         r.tick({});
         CHECK(rx.candidate == Profile::None && rx.profile == fastest);
         CHECK(p.rx.lines.back().starts_with("LL1 S 0123456789abcdef U200:200:5 "));

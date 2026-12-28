@@ -90,7 +90,7 @@ internal enum class Region(
     SZCZECIN("Szczecin", 9, "PL", CITY, "Szczecin"),
     WARSAW("Warsaw", 57, "PL", CITY, "Warszawa"),
     WROCLAW("Wroclaw", 16, "PL", CITY, "Wrocław"),
-    KYIV("Kiew", 15, "UA", CITY, "Kyiv");
+    KYIV("Kiew", 15, "UA", CITY);
 
     fun title(locale: Locale): String = when (this) {
         KYIV -> if (locale.language == "pl") "Kijów (Київ)" else "Kyiv (Київ)"

@@ -122,7 +122,7 @@ class LunaRadioLinkSessionTest {
         assertNull(session.snapshot.fix)
         feed("LL1 P $nonce 300 4294967296 $START 1 2 -77 0\n", 25)
         val fixed = session.snapshot
-        assertEquals(300000, fixed.reportMs)
+        assertEquals(300000, fixed.settings?.radioMs)
         assertEquals(LinkSettings(300000, 300000), fixed.settings)
         assertEquals(2, fixed.packets)
         assertEquals(1, fixed.measurements)
@@ -223,13 +223,13 @@ class LunaRadioLinkSessionTest {
     @Test fun compositeReportsAreStrictAndDoNotImplyCommandSupport() {
         feed(ready + "LL1 P $nonce 5000:15:9 1 $START 1 2 -90 0\n")
         assertEquals(custom, session.snapshot.settings)
-        assertEquals(15000, session.snapshot.reportMs)
+        assertEquals(15000, session.snapshot.settings?.radioMs)
         assertEquals(1, session.snapshot.measurements)
         assertFalse(session.snapshot.configSupported)
         assertNull(session.configure(custom, 100))
         feed("LL1 S $nonce 300000:300:10 2 -80 1\n", 200)
         assertEquals(LinkSettings(300000, 300000, 10), session.snapshot.settings)
-        assertEquals(300000, session.snapshot.reportMs)
+        assertEquals(300000, session.snapshot.settings?.radioMs)
         assertEquals(2, session.snapshot.packets)
     }
 
@@ -352,10 +352,10 @@ class LunaRadioLinkSessionTest {
         feed("LL1 S $nonce U200:800:7 1 -80 1\n")
         assertEquals(fast, session.snapshot.settings)
         assertTrue(session.snapshot.gpsRateUnverified)
-        assertEquals(800, session.snapshot.reportMs)
+        assertEquals(800, session.snapshot.settings?.radioMs)
         assertEquals(ChangeState.IDLE, session.snapshot.change)
         feed("LL1 P $nonce M200:200:5 2 $START 1 2 -80 1\n", 20)
-        assertEquals(200, session.snapshot.reportMs)
+        assertEquals(200, session.snapshot.settings?.radioMs)
         assertFalse(session.snapshot.gpsRateUnverified)
         assertEquals(20L, session.snapshot.fix?.ageAtReceiptMs)
         feed("LL1 P $nonce M200:200:5 3 ${START + 200} 1 2 -80 1\n", 220)
@@ -449,7 +449,7 @@ class LunaRadioLinkSessionTest {
         assertNull(session.probe(930_101))
         assertNull(session.configure(fast, 930_101))
         feed("LL1 S $nonce M200:400:5 2 -80 1\n", 930_002)
-        assertEquals(400, session.snapshot.reportMs)
+        assertEquals(400, session.snapshot.settings?.radioMs)
     }
 
     @Test fun unverifiedReportAndLateAckCannotConfirmOrEnableRetryAfterConfig2Timeout() {

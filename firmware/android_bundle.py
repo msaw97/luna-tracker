@@ -1,7 +1,6 @@
 """Prepare the two public inputs for a Luna RadioLink Android release, offline."""
 
 import getpass
-import struct
 import sys
 from hashlib import sha256
 from pathlib import Path
@@ -49,7 +48,7 @@ def main(argv=None) -> int:
     try:
         package, metadata = bundle(args.build_dir, args.public, ota._load_private(args.private))
         write_bundle(args.out, package, metadata)
-        print(f"Verified factory and signed OTA, ll1-{struct.unpack_from('>I', package, 8)[0]}.")
+        print(f"Verified factory and signed OTA, ll1-{factory.HEADER.unpack_from(package)[1]}.")
         print(f"Factory SHA-256: {sha256(package).hexdigest()}")
         return 0
     except ota.OtaError as error:

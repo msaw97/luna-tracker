@@ -57,10 +57,10 @@ internal fun age(ms: Long?): String {
 internal fun timeAgo(ms: Long?): String = if (ms == null) "—" else stringResource(R.string.time_ago, age(ms))
 
 @Composable
-internal fun distance(m: Double?): String = when {
-    m == null -> "—"
-    m < 1000 -> stringResource(R.string.range_m, m.roundToInt())
-    else -> stringResource(R.string.range_km, m / 1000)
+internal fun distance(m: Double): String = if (m < 1000) {
+    stringResource(R.string.range_m, m.roundToInt())
+} else {
+    stringResource(R.string.range_km, m / 1000)
 }
 
 @Composable

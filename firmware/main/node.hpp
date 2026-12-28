@@ -55,7 +55,7 @@ public:
     bool begin(const SleepPlan* resume = nullptr);
     void input(char byte);
     void tick(const Gnss& gps);
-    void receive(const Frame& frame, int rssi, int snr10, uint64_t rx_done_ms = UINT64_MAX);
+    void receive(const Frame& frame, int rssi, int snr10, uint64_t received_at);
     bool fault() const { return fault_; }
     uint64_t deep_sleep_ms(SleepPlan& plan) const;
     unsigned idle_ms() const;

@@ -78,7 +78,6 @@ constexpr Settings settings(Profile p) {
     if (fast(p)) return fast_settings[static_cast<unsigned>(p) - fast_base];
     const unsigned i = static_cast<unsigned>(p) - custom_base;
     const auto g = i / 4 / radio_periods.size();
-    if (g >= gps_periods.size()) return {};
     const Settings s{gps_periods[g], radio_periods[(i / 4) % radio_periods.size()], 7 + i % 4};
     return profile_for(s) == p ? s : Settings{}; // reject holes, aliases and illegal timings
 }

@@ -39,8 +39,6 @@ data class Snapshot(
 ) {
     val fix: Fix? = recentFixes.lastOrNull()
     val ready: Boolean get() = readyAtMs != null && !rebooted
-
-    val reportMs: Int? get() = settings?.radioMs
     internal val pending: Boolean get() = change == ChangeState.PENDING || probe == ProbeState.PENDING
     internal val canProbe: Boolean get() = ready && configSupported && receiverCfg2 && !pending &&
         (probe == ProbeState.UNCHECKED || probe == ProbeState.FAILED)

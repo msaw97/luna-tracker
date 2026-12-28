@@ -153,7 +153,7 @@ internal class EspRom(private val port: ServicePort) {
         }
     }
 
-    private fun checkHardware(image: FactoryImage? = null) {
+    private fun checkHardware(image: FactoryImage?) {
         // FLASH_CAP is 0 for external flash, 1 for embedded 8 MiB. Never infer the
         // size from SPI_SET_PARAMS (a host assertion), an image header or USB IDs.
         val sys3 = readReg(0x60007050)

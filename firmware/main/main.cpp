@@ -21,7 +21,6 @@ extern "C" const uint8_t luna_owner_pub[65];
 #include <mbedtls/platform_util.h>
 #include <nvs_flash.h>
 #include <algorithm>
-#include <cmath>
 #include <cstring>
 
 namespace luna {
@@ -185,7 +184,7 @@ public:
         uint64_t saved{};
         const auto result = nvs_get_u64(nvs_, "settings1", &saved);
         if (result == ESP_ERR_NVS_NOT_FOUND) saved = profile;
-        else if (result != ESP_OK || saved > 0xffff) return false;
+        else if (result != ESP_OK) return false;
         if (!load_settings(s, saved, false)) return false;
         const auto restore = nvs_get_u64(nvs_, "restore1", &saved);
         if (restore == ESP_OK && saved <= 1) s.restore = saved;
@@ -260,17 +259,17 @@ public:
                uart_tx_chars(gnss_port, sentence.data(), sentence.size()) == static_cast<int>(sentence.size());
     }
 
-    void poll_gps(Gnss& gps, unsigned target_ms, bool drain_only = false) {
+    void poll_gps(bool drain_only = false) {
         const auto stamp = now();
         size_t pending{};
-        if (reset_gps_ || stamp - drained_at_ >= target_ms ||
+        if (reset_gps_ || stamp - drained_at_ >= target_ms_ ||
             uart_get_buffered_data_len(gnss_port, &pending) != ESP_OK || pending > 256) {
             // A long TX/flash stall may queue several fixes. Drop the backlog;
             // never turn a batch into a stream of apparently new measurements.
-            if (reset_gps_) gps.reset();
+            if (reset_gps_) gps_.reset();
             else {
                 ++stats.discards;
-                gps.discard();
+                gps_.discard();
             }
             reset_gps_ = uart_flush_input(gnss_port) != ESP_OK;
         } else if (pending) {
@@ -279,17 +278,17 @@ public:
             if (count != static_cast<int>(pending)) {
                 // A short drain can omit the newest RMC. Invalidate before this tick's report.
                 ++stats.discards;
-                gps.discard();
+                gps_.discard();
                 reset_gps_ = true;
             } else {
                 // The oldest possible receipt is the preceding drain, not the end of a blocking TX.
-                for (int i = 0; i < count; ++i) gps.feed(data[i], drained_at_);
+                for (int i = 0; i < count; ++i) gps_.feed(data[i], drained_at_);
             }
         }
         drained_at_ = stamp;
         // Node may have changed the target on this tick (including timeout).
         // During TX only drain; wait for its current target before writing PCAS.
-        if (!reset_gps_ && !drain_only) gps.poll(*this, stamp, target_ms);
+        if (!reset_gps_ && !drain_only) gps_.poll(*this, stamp, target_ms_);
     }
 
     bool tune(unsigned sf) override {
@@ -364,7 +363,7 @@ public:
             const auto stamp = now();
             if (stamp >= end) break;
             wait_events(std::min<uint64_t>(end - stamp, gps_awake_ ? 10 : timeout));
-            if (gps_awake_ && !gpio_get_level(dio1)) poll_gps(gps_, target_ms_, true);
+            if (gps_awake_ && !gpio_get_level(dio1)) poll_gps(/*drain_only=*/true);
         }
         const bool done = gpio_get_level(dio1) && (radio_.getIrqFlags() & RADIOLIB_SX126X_IRQ_TX_DONE);
         return radio_.finishTransmit() == RADIOLIB_ERR_NONE && done ? TxResult::Done : TxResult::Failed;
@@ -410,8 +409,10 @@ public:
             }
         }
 #endif
-        target_ms_ = node.gps_target_ms();
-        if (tracker_ && gps_awake_) poll_gps(gps_, target_ms_);
+        if (tracker_) {
+            target_ms_ = node.gps_target_ms();
+            if (gps_awake_) poll_gps();
+        }
         auto rx_stamp = [this] {
             // A task can see DIO1 high just before the GPIO ISR runs.
             if (const auto stamp = events_.take_edge_ms()) return stamp;

@@ -17,9 +17,10 @@ internal class RouteOverlay(path: List<Pair<Double, Double>>) : MapOverlay {
     val single = path.size == 1
     val start = path.first()
     val end = path.last()
-    private val southWest = path.minOf { it.first } to path.minOf { it.second }
-    private val northEast = path.maxOf { it.first } to path.maxOf { it.second }
-    override val points = listOf(southWest, northEast).distinct()
+    override val points = listOf(
+        path.minOf { it.first } to path.minOf { it.second },
+        path.maxOf { it.first } to path.maxOf { it.second },
+    ).distinct()
     val line: FeatureCollection = if (points.size == 1) FeatureCollection.fromFeatures(emptyList()) else {
         val vertices = path.map { Point.fromLngLat(it.second, it.first) }
         FeatureCollection.fromFeature(Feature.fromGeometry(LineString.fromLngLats(vertices)))

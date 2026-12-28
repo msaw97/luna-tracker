@@ -319,13 +319,10 @@ void Node::sample_done(uint64_t now, bool fresh) {
     measuring_ = false;
 }
 
-void Node::receive(const Frame& frame, int rssi, int snr10, uint64_t rx_done_ms) {
-    if (fault_ || !state_.armed) return;
+void Node::receive(const Frame& frame, int rssi, int snr10, uint64_t received_at) {
+    if (fault_ || !state_.armed || received_at > board_.now()) return;
     const bool tracker = state_.role == Role::Tracker;
-    const auto now = board_.now();
-    const auto received_at = rx_done_ms == UINT64_MAX ? now : rx_done_ms;
-    if (received_at > now) return;
-    if (tracker && (!window_end_ || received_at >= window_end_ || verifying_.command || response_.reply_to)) return;
+    if (tracker && (received_at >= window_end_ || verifying_.command || response_.reply_to)) return;
     Message m{};
     if (!open(radio_key_, tracker ? Role::Receiver : Role::Tracker, frame, m) ||
         m.counter <= state_.received || (tracker && m.reply_to != sent_)) return;
@@ -461,7 +458,6 @@ void Node::flush_report() {
     if (position.expires) {
         if (now < position.expires && !board_.try_report(position.text)) return;
         position = {};
-        telemetry_.fix_ms = 0;
     }
     auto& status = telemetry_.status;
     if (status.expires && (now >= status.expires || board_.try_report(status.text))) status = {};

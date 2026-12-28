@@ -17,7 +17,7 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 
 internal data class MapPack(
-    val file: File, val coverage: Coverage, val size: Long, val installed: Long, val bundled: Boolean = false,
+    val file: File, val coverage: Coverage, val installed: Long, val bundled: Boolean = false,
 )
 
 internal data class MapCatalog(
@@ -76,7 +76,7 @@ internal class LocalMaps(private val context: Context) {
     private fun validate(file: File): MapPack {
         val archive = inspectArchive(file)
         checkShortbread(archive.metadata)
-        return MapPack(file, archive.coverage, file.length(), file.lastModified())
+        return MapPack(file, archive.coverage, file.lastModified())
     }
 
     suspend fun open(): MapPack? {
@@ -145,7 +145,7 @@ internal class LocalMaps(private val context: Context) {
         expectedSize?.let { require(it in 127..limit) }
         val file = library.stage(region)
         try {
-            val digest = MessageDigest.getInstance("SHA-256")
+            val digest = expectedDigest?.let { MessageDigest.getInstance("SHA-256") }
             open().use { input ->
                 file.outputStream().use { output ->
                     val buffer = ByteArray(128 * 1024)
@@ -156,15 +156,15 @@ internal class LocalMaps(private val context: Context) {
                         if (count < 0) break
                         total += count
                         require(total <= limit)
-                        digest.update(buffer, 0, count)
+                        digest?.update(buffer, 0, count)
                         output.write(buffer, 0, count)
                     }
                     require(expectedSize == null || total == expectedSize)
                     output.fd.sync()
                 }
             }
-            expectedDigest?.let { expected ->
-                require(digest.digest().joinToString("") { "%02x".format(it) }.equals(expected, ignoreCase = true))
+            digest?.let { sha256 ->
+                require(sha256.digest().joinToString("") { "%02x".format(it) }.equals(expectedDigest, ignoreCase = true))
             }
             return validate(file)
         } catch (failure: Exception) {

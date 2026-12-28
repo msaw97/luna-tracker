@@ -92,7 +92,7 @@ class RegionDownloadTest {
             Response(url, body, length, status).also { response = it }
         }
         try {
-            return runBlocking { downloadRegion(open, region, directory, freeBytes, progress, extract) }
+            return runBlocking { downloadRegion(region, directory, freeBytes, progress, open, extract) }
         } finally {
             response?.let { assertTrue(it.disconnected) }
             assertTrue(directory.listFiles()!!.isEmpty())

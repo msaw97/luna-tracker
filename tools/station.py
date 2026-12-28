@@ -61,8 +61,6 @@ def parser():
     }
     for name, description in descriptions.items():
         sub = cmds.add_parser(name, help=description, description=description, allow_abbrev=False)
-        if name == 'install':
-            continue
         if name in ('apk', 'deploy', 'qr'):
             if name != 'qr':
                 sub.add_argument('--offline', action='store_true', help='use the Gradle cache for the build')
@@ -106,7 +104,7 @@ def parser():
             sub.add_argument('--seconds', default=300, type=int, help='observation window, 1–86400 (default: 300)')
         if name == 'profile':
             sub.set_defaults(role='receiver', profile=None)
-            actions = sub.add_subparsers(dest='action', required=True)
+            actions = sub.add_subparsers(required=True)
             actions.add_parser('get', help='ask the tracker for its current report period')
             change = actions.add_parser('set', help='request a tracker report period change')
             change.add_argument('profile', choices=monitor.PROFILES)
@@ -648,8 +646,6 @@ def execute(args):
                     row['state'] = 'read OK'
                 except Refuse as exc:
                     row['state'] = str(exc)
-                except BlockingIOError:
-                    row['state'] = 'port busy; close other serial clients'
                 except (Exception, SystemExit):  # noqa: BLE001 - upstream exceptions can contain private packets
                     row['state'] = 'read failed; check cable, permissions and Luna RadioLink firmware'
         if args.json:
