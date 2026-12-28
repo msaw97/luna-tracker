@@ -1,8 +1,8 @@
 <resources>
     <string name="transport_channel">Odbiornik USB</string>
     <string name="transport_active">Sprawdzanie odbiornika USB…</string>
-    <string name="transport_packets">Pakiety: %1$d</string>
-    <string name="transport_first">Oczekiwanie na pierwszy sygnał</string>
-    <string name="transport_since">Czas od ostatniego sygnału</string>
+    <string name="transport_packets">Pakiety LoRa: %1$d</string>
+    <string name="transport_first">Czekam na pierwszy pakiet LoRa</string>
+    <string name="transport_since">Czas od ostatniego pakietu</string>
     <string name="transport_disconnect">Rozłącz USB</string>
 </resources>

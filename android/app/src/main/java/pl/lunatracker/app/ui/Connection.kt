@@ -28,7 +28,7 @@ private fun LinkState.message(reception: Reception): Pair<Int, Int?> = when (rec
         "MISSING" -> R.string.disconnected to R.string.idle_hint
         "MULTIPLE" -> R.string.ambiguous to R.string.ambiguous_hint
         "PERMISSION" -> R.string.permission_usb to R.string.permission_hint
-        "DENIED" -> R.string.denied_usb to R.string.idle_hint
+        "DENIED" -> R.string.denied_usb to R.string.permission_hint
         "HANDSHAKE", "CONNECTING" -> R.string.checking_usb to null
         "DETACHED" -> R.string.removed_usb to R.string.usb_retry
         "TIMEOUT" -> R.string.timeout_usb to R.string.timeout_hint
@@ -82,7 +82,7 @@ internal fun ConnectionCard(
         color = background, contentColor = Color(0xFF0B3735)) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
-            if (historical) Text(stringResource(R.string.historical_fix))
+            if (historical && reception != Reception.STALE) Text(stringResource(R.string.historical_fix))
             if (hint != null) Text(stringResource(hint), style = MaterialTheme.typography.bodyMedium)
             if (link.radio.contactMs != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

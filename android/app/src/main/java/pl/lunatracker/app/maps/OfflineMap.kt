@@ -159,14 +159,18 @@ internal fun OfflineMap(
             Column(Modifier.align(Alignment.Center).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.maps_empty), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.maps_empty_hint), textAlign = TextAlign.Center)
-                Button(onClick = { showInfo = true }) { Text(stringResource(R.string.maps_import)) }
+                Button(onClick = { showInfo = true }) { Text(stringResource(R.string.maps_menu)) }
             }
         }
         if (pack != null || fixes.points.isNotEmpty()) {
-            Surface(Modifier.align(Alignment.TopEnd).padding(6.dp), shape = MaterialTheme.shapes.medium) {
-                TextButton(onClick = { showInfo = true }, enabled = !busy) { Text(stringResource(R.string.maps_import)) }
+            Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.weight(1f)) {
+                    if (fixes is Fixes && fixes.points.isNotEmpty()) Legend(fixes)
+                }
+                Surface(shape = MaterialTheme.shapes.medium) {
+                    TextButton(onClick = { showInfo = true }, enabled = !busy) { Text(stringResource(R.string.maps_menu)) }
+                }
             }
-            if (fixes is Fixes && fixes.points.isNotEmpty()) Legend(fixes, Modifier.align(Alignment.TopStart).padding(6.dp))
         }
         Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
             val note = when {
@@ -218,8 +222,8 @@ internal fun OfflineMap(
 }
 
 @Composable
-private fun Legend(fixes: Fixes, modifier: Modifier) {
-    Surface(modifier, shape = MaterialTheme.shapes.medium) {
+private fun Legend(fixes: Fixes) {
+    Surface(shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
             if (fixes.tracker != null) LegendItem(fixes.trackerColor, if (fixes.stale) R.string.maps_stale else R.string.maps_tracker)
             if (fixes.owner != null) LegendItem(OWNER_COLOR, R.string.maps_owner)

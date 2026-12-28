@@ -4,18 +4,18 @@
     <string name="bundle_invalid">The firmware in this app failed validation and cannot be used. Check the source of the app.</string>
     <string name="bundle_manual">Choose another package from a file</string>
     <string name="bundle_use">Use the version in the app</string>
-    <string name="firmware_available">Update available</string>
-    <string name="firmware_current">Firmware is up to date.</string>
-    <string name="firmware_ahead">The radio is newer. Downgrades are not allowed.</string>
+    <string name="firmware_available">The package contains a newer build.</string>
+    <string name="firmware_current">The device and package have the same build number.</string>
+    <string name="firmware_ahead">The device has a newer build. Downgrades are not allowed.</string>
     <string name="ota_changed">The reported build changed. Nothing was sent. Check the radio again.</string>
-    <string name="ota_intro">Choose a signed .luna file on this phone to update the radio, not the Android app. The phone checks the file format and checksum. Only the radio verifies the signature using the key chosen when its first firmware was built.</string>
+    <string name="ota_intro">Use a signed .luna file. The phone checks the file format and checksum. Only the device verifies the signature using the owner key.</string>
     <string name="ota_choose">Choose local .luna file</string>
     <string name="ota_selected">Selected firmware: build %1$d</string>
-    <string name="ota_target">Which radio do you want to check or update?</string>
+    <string name="ota_target">Choose a device</string>
     <string name="ota_transmitter">Transmitter (T)</string>
     <string name="ota_receiver">Receiver (R)</string>
-    <string name="ota_safety">OTA stops tracking. Remove the unit from your pet first. Keep the LoRa and Wi-Fi antennas attached and power stable until the radio restarts.</string>
-    <string name="ota_activate">Activate only one radio at a time. While it is awake and ARMED, hold BOOT for about 4 seconds, then release. You have 3 minutes to join Wi-Fi and upload the file.</string>
+    <string name="ota_safety">Updating stops tracking. Remove the transmitter from Luna first. Keep the LoRa and Wi-Fi antennas attached and power stable until the device restarts.</string>
+    <string name="ota_activate">Enable Wi-Fi on only one device at a time. While it is awake and ARMED, hold BOOT for about 4 seconds, then release. You have 3 minutes to join Wi-Fi and upload the file.</string>
     <string name="ota_join">In phone settings, join your Luna-Link-%1$s network with the WPA2 password configured over USB. Stay connected without Internet and return here.</string>
     <string name="ota_settings">Open Wi-Fi settings</string>
     <string name="ota_check">Check current build (read only)</string>
@@ -32,7 +32,7 @@
     <string name="ota_wrong_role">The radio reported a different role. Nothing was sent. Check the target and Wi-Fi network.</string>
     <string name="ota_not_newer">The radio reported build %1$d. Nothing was sent. Choose a newer build.</string>
     <string name="ota_check_failed">Could not read the build number. Check the access point and Wi-Fi connection.</string>
-    <string name="ota_current">Last check: the radio reported build %1$d.</string>
+    <string name="ota_current">Device build at last check: %1$d</string>
     <string name="ota_trial">Selected for trial boot: build %1$d. Startup is not confirmed. After restart, activate the access point again, rejoin Wi-Fi and check the current build.</string>
     <string name="ota_unknown">Update outcome unknown. Keep power on. Once the radio is ready, activate the access point again, rejoin Wi-Fi and check the build before another upload.</string>
 </resources>

@@ -93,7 +93,7 @@ Run `luna apk` to build and check the debug APK’s signature, package and launc
 
 Optionally [generate Pomorskie](offline-maps.md) **before** building. Local builds include `android/build/bundled/maps/pomorskie.pmtiles` if present (about 88 MB). CI omits it.
 
-On **Map → Import map**, choose **Download** for a BBBike pack, **Use** for a saved or bundled map, or **From file** for an extracted Shortbread `.pmtiles` archive. Maps stay in app-private storage. Tracking works without a map. Only explicit pack downloads and [app updates](#in-app-updates) need internet. Neither tracking nor tile rendering needs a network.
+On **Map → Offline maps**, choose **Download** for a BBBike pack, **Use** for a saved or bundled map, or **From file** for an extracted Shortbread `.pmtiles` archive. Maps stay in app-private storage. Tracking works without a map. Only explicit pack downloads and [app updates](#in-app-updates) need internet. Neither tracking nor tile rendering needs a network.
 
 ### Install on a phone over USB
 

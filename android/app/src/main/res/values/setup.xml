@@ -1,10 +1,10 @@
 <resources>
     <string name="setup_title">Luna Link · USB</string>
-    <string name="setup_intro">Install, pair or update your radios. USB setup stops tracking and disables automatic connection until you leave.</string>
+    <string name="setup_intro">Install or update Luna Link, pair devices or set a Wi-Fi password. Opening USB setup stops tracking and automatic connection to the receiver.</string>
     <string name="setup_open">Open USB setup</string>
     <string name="setup_exit">Exit USB setup</string>
     <string name="setup_back">Back</string>
-    <string name="setup_precautions">Experimental. Work off the animal, with antennas attached and stable power. Connect only one trusted XIAO ESP32-S3 via USB OTG. Do not disconnect during a write.</string>
+    <string name="setup_precautions">Experimental. Remove the transmitter from Luna. Keep antennas attached and power stable. Connect only one trusted XIAO ESP32-S3 via USB OTG. Do not disconnect during a write.</string>
     <string name="setup_actions">Setup and maintenance</string>
     <string name="setup_factory">Install Luna Link · erase flash</string>
     <string name="setup_update">Update over USB</string>
@@ -19,22 +19,23 @@
     <string name="setup_verify_r">2 of 2 · Check the Receiver</string>
     <string name="setup_restart">Check after restart</string>
     <string name="setup_check_r">Before pairing · Check the Receiver</string>
-    <string name="setup_pair_intro">Install the same firmware on both radios. Connect the Receiver (without GPS) for a read-only check. Finish pairing within 10 minutes. Stopping after a write may require a clean installation on both radios.</string>
+    <string name="setup_pair_intro">Both devices must have the same firmware build. Connect the receiver (without GPS) for a read-only check. Finish pairing within 10 minutes. Stopping during or after a write may require a clean installation on both devices.</string>
     <string name="setup_connect_t">Disconnect the Receiver and connect the Transmitter with GPS. Check its label and read it before writing. USB cannot distinguish two unassigned boards.</string>
     <string name="setup_rf">Confirm only if antennas are fitted and operation in the EU868 band is allowed. Activation enables real radio transmissions, including positions.</string>
     <string name="setup_wifi_hint">Use a separate random password for each radio: 16–63 ASCII letters or digits. USB transfer and storage on the board are not encrypted. This replaces any previous password.</string>
-    <string name="setup_factory_intro">First installation or recovery only. This erases all 8 MiB of flash. Back up your previous setup first. Both radios will need pairing again.</string>
+    <string name="setup_factory_intro">First installation or recovery only. Note any settings you need. This erases all 8 MiB of flash. You will need to pair the devices again.</string>
     <string name="manual_factory_hint">Obtain the .lunafactory package and its SHA-256 separately from a trusted source.</string>
     <string name="setup_update_intro">Read the radio in normal mode to compare versions. Updates keep pairing and settings. Requires an ARMED radio with USB update support and a matching owner key.</string>
     <string name="setup_update_confirm">Keep the radio powered. When prompted, press BOOT for 1–2 seconds to allow the update. Verify the running version after restart.</string>
     <string name="setup_pin">Trusted SHA-256 · 64 hex digits</string>
     <string name="setup_choose_factory">Choose .lunafactory package</string>
-    <string name="setup_rom_hint">Hold BOOT, press and release RESET, then release BOOT. Test the board without writing flash. Check that this is the intended XIAO; USB cannot identify its wiring.</string>
+    <string name="setup_rom_hint">Hold BOOT, press and release RESET, then release BOOT. Check that this is the intended XIAO; USB cannot identify its wiring.</string>
     <string name="setup_rom_test">Test ROM without writing flash</string>
     <string name="setup_rom_ok">ESP32-S3 ROM check passed. Verify the physical board before continuing.</string>
     <string name="setup_probe">Read radio over USB</string>
     <string name="setup_reading">Checking USB… Allow access only to your board.</string>
     <string name="setup_review">Review changes</string>
+    <string name="setup_enter_password">Enter new password</string>
     <string name="setup_new">Unassigned</string>
     <string name="setup_keyed">owner key present</string>
     <string name="setup_unkeyed">no owner key</string>
@@ -53,7 +54,7 @@
     <string name="setup_reset">Flash verified. Press RESET without BOOT, wait for startup and check the same radio.</string>
     <string name="setup_trial">Trial boot selected. Keep power connected. After restart check the same radio.</string>
     <string name="setup_running">The radio reports the expected build and state. This does not confirm radio reception or GPS.</string>
-    <string name="setup_staged">Role and pairing key verified. Follow the next step above.</string>
+    <string name="setup_staged">Role and pairing key verified.</string>
     <string name="setup_armed">Receiver active. Connect the Transmitter.</string>
     <string name="setup_paired">Both roles and keys verified. After restart, check the pair and radio reception.</string>
     <string name="setup_saved">Radio confirmed the new password. Wi-Fi remains off until activated with BOOT.</string>
@@ -71,7 +72,7 @@
     <string name="setup_not_started">Could not start the USB service. No write started.</string>
     <string name="setup_unconfirmed">The expected firmware is not confirmed. Check the same board after restart before doing anything else.</string>
     <string name="setup_expired">Setup session expired. Exit and start again.</string>
-    <string name="setup_unknown">Write not confirmed. Keep power connected. Check the board before any further operation. Do not retry blindly.</string>
+    <string name="setup_unknown">Write not confirmed. Keep power connected. Check the board before trying again or doing anything else.</string>
     <string name="setup_partial">Stopping mid-pairing discards the temporary key. Treat both radios as potentially active. Do not retry or reuse the key. Both need supervised clean recovery before new pairing.</string>
     <string name="setup_leave">Stop setup?</string>
 </resources>

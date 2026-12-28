@@ -1,10 +1,10 @@
 <resources>
     <string name="setup_title">Luna Link · USB</string>
-    <string name="setup_intro">Zainstaluj oprogramowanie, sparuj urządzenia lub zaktualizuj radio. Na czas konfiguracji wstrzymamy śledzenie i automatyczne łączenie.</string>
+    <string name="setup_intro">Zainstaluj lub zaktualizuj Luna Link, sparuj urządzenia albo ustaw hasło Wi-Fi. Otwarcie konfiguracji zatrzyma śledzenie i automatyczne łączenie z odbiornikiem.</string>
     <string name="setup_open">Konfiguruj przez USB</string>
     <string name="setup_exit">Zakończ konfigurację USB</string>
     <string name="setup_back">Wróć</string>
-    <string name="setup_precautions">Funkcja eksperymentalna. Zdejmij urządzenie ze zwierzęcia. Podłącz anteny i zapewnij stabilne zasilanie. Podłącz przez USB OTG tylko jedną własną płytkę XIAO ESP32-S3. Nie odłączaj kabla podczas zapisu.</string>
+    <string name="setup_precautions">Funkcja eksperymentalna. Zdejmij nadajnik z Luny. Podłącz anteny i zapewnij stabilne zasilanie. Do USB OTG podłącz tylko jedną własną płytkę XIAO ESP32-S3. Nie odłączaj kabla podczas zapisu.</string>
     <string name="setup_actions">Konfiguracja i obsługa</string>
     <string name="setup_factory">Zainstaluj Luna Link · wyczyść pamięć</string>
     <string name="setup_update">Aktualizuj przez USB</string>
@@ -19,22 +19,23 @@
     <string name="setup_verify_r">2 z 2 · Sprawdź odbiornik</string>
     <string name="setup_restart">Sprawdź po restarcie</string>
     <string name="setup_check_r">Przed parowaniem · Sprawdź odbiornik</string>
-    <string name="setup_pair_intro">Zainstaluj to samo oprogramowanie na obu płytkach. Podłącz odbiornik (bez GPS) do sprawdzenia bez zapisu. Zakończ parowanie w ciągu 10 minut. Po przerwaniu parowania w trakcie lub po zapisie może być potrzebna ponowna instalacja na obu płytkach.</string>
+    <string name="setup_pair_intro">Obie płytki muszą mieć tę samą wersję oprogramowania. Najpierw podłącz odbiornik (bez GPS). Ten krok niczego nie zapisuje. Na parowanie masz 10 minut. Jeśli przerwiesz je w trakcie zapisu lub później, obie płytki mogą wymagać ponownej instalacji.</string>
     <string name="setup_connect_t">Odłącz odbiornik i podłącz nadajnik z GPS. Sprawdź oznaczenie i odczytaj urządzenie przed zapisem. USB nie odróżnia dwóch płytek bez przypisanej roli.</string>
     <string name="setup_rf">Potwierdź tylko wtedy, gdy anteny są podłączone i możesz korzystać z pasma EU868. Aktywacja umożliwia nadawanie, w tym przesyłanie pozycji.</string>
     <string name="setup_wifi_hint">Ustaw inne losowe hasło dla każdej płytki: 16–63 litery alfabetu angielskiego lub cyfry. Przesyłanie przez USB i zapis na płytce nie są szyfrowane. Nowe hasło zastąpi dotychczasowe.</string>
-    <string name="setup_factory_intro">Tylko pierwsza instalacja lub naprawa. Instalacja kasuje całą pamięć (8 MiB). Zrób kopię dotychczasowej konfiguracji. Obie płytki trzeba będzie sparować od nowa.</string>
+    <string name="setup_factory_intro">Tylko do pierwszej instalacji lub naprawy. Zanotuj potrzebne ustawienia. Instalacja kasuje całą pamięć płytki (8 MiB). Urządzenia trzeba będzie sparować od nowa.</string>
     <string name="manual_factory_hint">Przygotuj pakiet .lunafactory i uzyskaj osobno jego sumę SHA-256 z zaufanego źródła.</string>
-    <string name="setup_update_intro">Odczytaj radio w zwykłym trybie pracy, aby porównać wersje. Aktualizacja zachowa parowanie i ustawienia. Wymaga stanu ARMED, obsługi aktualizacji przez USB i zgodnego klucza właściciela.</string>
+    <string name="setup_update_intro">Aby porównać wersje, odczytaj urządzenie w zwykłym trybie pracy. Aktualizacja zachowa parowanie i ustawienia. Wymaga aktywnego urządzenia (ARMED) z obsługą aktualizacji przez USB i zgodnym kluczem właściciela.</string>
     <string name="setup_update_confirm">Nie odłączaj zasilania. Po wyświetleniu prośby przytrzymaj BOOT przez 1–2 sekundy, aby zezwolić na aktualizację. Po restarcie sprawdź wersję.</string>
     <string name="setup_pin">Zaufana suma SHA-256 · 64 znaki</string>
     <string name="setup_choose_factory">Wybierz pakiet .lunafactory</string>
-    <string name="setup_rom_hint">Przytrzymaj BOOT, naciśnij i zwolnij RESET, potem puść BOOT. Wykonaj test bez zapisu. Upewnij się, że podłączasz właściwą płytkę XIAO — USB nie rozpozna jej okablowania.</string>
-    <string name="setup_rom_test">Test ROM bez zapisu w pamięci flash</string>
+    <string name="setup_rom_hint">Przytrzymaj BOOT, naciśnij i zwolnij RESET, a potem puść BOOT. Sprawdź, czy to właściwa płytka XIAO. Przez USB nie można rozpoznać jej okablowania.</string>
+    <string name="setup_rom_test">Test ROM bez zapisu</string>
     <string name="setup_rom_ok">Test ROM ESP32-S3 zakończony pomyślnie. Przed zapisem sprawdź, czy to właściwa płytka.</string>
     <string name="setup_probe">Odczytaj urządzenie przez USB</string>
     <string name="setup_reading">Sprawdzam połączenie USB… Zezwól na dostęp tylko do własnej płytki.</string>
     <string name="setup_review">Przejrzyj zmiany</string>
+    <string name="setup_enter_password">Wprowadź nowe hasło</string>
     <string name="setup_new">Bez przypisanej roli</string>
     <string name="setup_keyed">z kluczem właściciela</string>
     <string name="setup_unkeyed">bez klucza właściciela</string>
@@ -53,7 +54,7 @@
     <string name="setup_reset">Zapis zweryfikowany. Naciśnij RESET bez BOOT, poczekaj na uruchomienie i sprawdź tę samą płytkę.</string>
     <string name="setup_trial">Wybrano wersję do próbnego uruchomienia. Nie odłączaj zasilania. Po restarcie sprawdź tę samą płytkę.</string>
     <string name="setup_running">Urządzenie zgłasza oczekiwaną wersję i stan. Nie potwierdza to odbioru radiowego ani działania GPS.</string>
-    <string name="setup_staged">Rola i klucz pary zweryfikowane. Przejdź do kroku wskazanego powyżej.</string>
+    <string name="setup_staged">Rola i klucz pary zweryfikowane.</string>
     <string name="setup_armed">Odbiornik aktywny. Podłącz nadajnik.</string>
     <string name="setup_paired">Role i klucze obu urządzeń zweryfikowane. Po restarcie sprawdź parę i odbiór radiowy.</string>
     <string name="setup_saved">Urządzenie potwierdziło nowe hasło. Wi-Fi pozostaje wyłączone do momentu aktywacji przyciskiem BOOT.</string>
@@ -71,7 +72,7 @@
     <string name="setup_not_started">Nie udało się uruchomić usługi USB. Zapis się nie rozpoczął.</string>
     <string name="setup_unconfirmed">Nie potwierdzono oczekiwanej wersji. Przed kolejną czynnością sprawdź tę samą płytkę po restarcie.</string>
     <string name="setup_expired">Sesja wygasła. Zakończ konfigurację i rozpocznij ją ponownie.</string>
-    <string name="setup_unknown">Nie potwierdzono zapisu. Nie odłączaj zasilania. Przed kolejną czynnością sprawdź urządzenie. Nie ponawiaj zapisu bez sprawdzenia.</string>
+    <string name="setup_unknown">Nie potwierdzono zapisu. Nie odłączaj zasilania. Sprawdź urządzenie, zanim ponowisz zapis lub wykonasz inną czynność.</string>
     <string name="setup_partial">Przerwanie parowania usuwa klucz z pamięci telefonu. Oba urządzenia mogą być aktywne. Nie ponawiaj zapisu ani nie przywracaj klucza. Przed nowym parowaniem trzeba przygotować obie płytki od początku pod nadzorem.</string>
     <string name="setup_leave">Przerwać konfigurację?</string>
 </resources>

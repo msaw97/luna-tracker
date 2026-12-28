@@ -81,7 +81,7 @@ internal fun AppSettingsPanel(trail: TrailSettings, save: (TrailSettings) -> Uni
         }
     }
     if (trail.enabled) {
-        Text(stringResource(if (trail.connected) R.string.settings_path_hint else R.string.settings_trail_hint),
+        Text(stringResource(R.string.settings_trail_hint),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

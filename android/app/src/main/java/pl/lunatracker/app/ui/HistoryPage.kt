@@ -131,11 +131,9 @@ internal fun HistoryPage(routeId: Long?, connected: Boolean, current: Boolean, s
         }
         if (saved.isEmpty()) item {
             CardBlock(R.string.history_empty) {
-                Text(stringResource(when {
-                    !status.enabled -> R.string.history_empty_off
-                    !connected -> R.string.history_empty_offline
-                    else -> R.string.history_empty_on
-                }))
+                if (status.enabled && !status.writeFailed) {
+                    Text(stringResource(if (connected) R.string.history_empty_on else R.string.history_empty_offline))
+                }
             }
         }
         groups.forEach { (day, walks) ->
@@ -152,7 +150,7 @@ internal fun HistoryPage(routeId: Long?, connected: Boolean, current: Boolean, s
                 }) { select(route.id) }
             }
         }
-        if (status.enabled) item {
+        if (status.enabled && saved.isNotEmpty()) item {
             Text(stringResource(R.string.history_new), Modifier.padding(6.dp), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -167,7 +165,7 @@ private fun SavingSwitch(enabled: Boolean, change: (Boolean) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.history_save), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(if (enabled) R.string.history_local_on else R.string.history_local),
+                Text(stringResource(R.string.history_local),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = enabled, onCheckedChange = null)
@@ -315,8 +313,7 @@ private fun RouteDetail(history: RouteHistory, route: RouteSummary, dates: Route
                         Text(stringResource(if (single) R.string.history_fit_point else R.string.history_fit))
                     }
                 }
-                if (single) Text(stringResource(R.string.history_single), Modifier.padding(horizontal = 8.dp))
-                else RouteMetrics(route, compact)
+                if (!single) RouteMetrics(route, compact)
                 DeleteRoute(history, route, dates, recording, back)
             }
         }

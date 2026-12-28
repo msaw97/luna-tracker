@@ -121,7 +121,13 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                         Page.HISTORY -> HistoryPage(routeId, link.receiverReady, reception == Reception.CURRENT) { routeId = it }
                         Page.KIT -> {
                             CardBlock(R.string.hardware_live) {
-                                Text(stringResource(if (link.receiverReady) R.string.hardware_ready else R.string.hardware_unknown))
+                                Text(stringResource(when {
+                                    link.receiverReady -> R.string.hardware_ready
+                                    link.status == "UNSUPPORTED" -> R.string.missing_host
+                                    link.status == "PERMISSION" -> R.string.permission_hint
+                                    link.status == "CONNECTING" || link.status == "HANDSHAKE" -> R.string.checking_usb
+                                    else -> R.string.hardware_unknown
+                                }))
                                 Text(stringResource(R.string.hardware_hint), style = MaterialTheme.typography.bodyMedium)
                             }
                             if (link.receiverReady) ReceptionDetails(link.radio)
@@ -129,7 +135,6 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                             val ota by firmware.state.collectAsStateWithLifecycle()
                             CardBlock(R.string.setup_title) {
                                 Text(stringResource(R.string.setup_intro), style = MaterialTheme.typography.bodyMedium)
-                                ota.bundle?.let { Text(stringResource(R.string.bundle_build, it.factory.build)) }
                                 Button(onClick = firmware::openUsb,
                                     enabled = !ota.busy, modifier = Modifier.fillMaxWidth()) {
                                     Text(stringResource(R.string.setup_open))

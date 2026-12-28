@@ -85,11 +85,7 @@ private fun TrackerSettingsPanel(link: LinkState, edits: SettingsDraft?, onEdit:
 
 @Composable
 private fun Review(draft: SettingsDraft, review: SettingsReview, adjust: () -> Unit) {
-    if (review.applicable != null) {
-        Text(stringResource(R.string.settings_listen, interval(draft.radioMs)),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        return
-    }
+    if (review.applicable != null) return
     val warning = Color(0xFF854414)
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
         color = Color(0xFFFFF0D4), contentColor = warning) {

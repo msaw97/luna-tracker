@@ -193,11 +193,11 @@ private fun SelectPackage(state: SetupState) {
 private fun ConfirmWrite(state: SetupState) {
     // Never use saveable state for approval, password or the wipe challenge.
     var open by remember(state) { mutableStateOf(false) }
+    val wifi = state.step == SetupStep.PASSWORD
     Button(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.setup_review))
+        Text(stringResource(if (wifi) R.string.setup_enter_password else R.string.setup_review))
     }
     if (!open) return
-    val wifi = state.step == SetupStep.PASSWORD
     val factory = state.step == SetupStep.FACTORY
     var entry by remember { mutableStateOf("") }
     var repeated by remember { mutableStateOf("") }
