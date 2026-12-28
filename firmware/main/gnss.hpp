@@ -27,6 +27,9 @@ public:
     void poll(GnssPort &port, uint64_t now_ms, unsigned target_ms);
     // Observed cadence and baud, not necessarily a fix. Targets: 1000, 500, 200.
     bool verified(uint64_t now_ms, unsigned target_ms) const;
+    // Evidence of non-default settings or a configuration attempt. Sticky across
+    // discard/reset until 1 Hz at 9600 is measured; passive probing alone is not evidence.
+    bool needs_restore() const { return restore_; }
     // After flushing an RX backlog: drop partial data, fix freshness and cadence only.
     void discard();
     // On wake: also restart discovery. Both retain local baud and UTC high-water mark.
@@ -36,13 +39,13 @@ public:
 
 private:
     void finish(uint64_t now_ms);
-    void sample(uint64_t now_ms);
+    void sample(uint64_t now_ms, uint64_t utc_ms);
     unsigned observed(uint64_t now_ms) const;
     void listen(GnssPort &port, uint64_t now_ms, unsigned baud);
 
     struct Cadence {
-        uint64_t last_ms{}, previous_ms{};
-        unsigned interval_ms{};
+        uint64_t last_ms{}, utc_ms{}, steady_since{};
+        unsigned gaps[3]{}, utc_gap{}, interval_ms{}, streak{};
         bool started{}, confirmed{};
     } cadence_;
     struct Retry {
@@ -52,7 +55,7 @@ private:
         uint64_t at_ms{};
     } retry_;
     unsigned baud_ = 9600, pending_baud_ = 0;
-    bool rmc_selected_ = false;
+    bool rmc_selected_ = false, restore_ = false;
     uint64_t quiet_until_ = 0, probe_at_ = 0;
     static constexpr unsigned probe_ms = 1500;
     unsigned dwell_ms_ = probe_ms;

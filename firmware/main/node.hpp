@@ -2,6 +2,7 @@
 
 #include "link.hpp"
 #include "maintenance.hpp"
+#include "power.hpp"
 
 namespace luna {
 struct State {
@@ -11,8 +12,10 @@ struct State {
     Profile profile{Profile::Walk};
     uint64_t reserved{}, received{};
     Profile candidate{}; // Receiver only: durable second listening SF during an SF change.
+    bool restore{}; // T: a physical rate change may have outlived its request.
 };
-enum class Field { Armed, Profile, Reserved, Received, Settings, Extension };
+enum class Field { Armed, Profile, Reserved, Received, Settings, Extension, Restore };
+enum class TxResult { Skipped, Failed, Done };
 
 // Validate *both* records. An active settings2 overrides but never replaces settings1.
 inline bool load_settings(State& s, uint64_t value, bool extension) {
@@ -29,6 +32,7 @@ inline bool load_settings(State& s, uint64_t value, bool extension) {
 // One owner, one clock. Successful writes mean committed AND read back.
 struct Board {
     virtual uint64_t now() = 0;
+    virtual uint64_t rtc_ms() = 0; // across timer sleep only
     virtual bool stage(Role role, const Key& key) = 0;
     virtual bool save_wifi_password(std::string_view password) = 0;
     virtual bool persist(Field field, uint64_t value) = 0;
@@ -36,7 +40,7 @@ struct Board {
     virtual bool tune(unsigned sf) = 0; // leave in standby
     virtual bool boost_rx() = 0; // set and verify while in standby
     virtual bool gps_power(bool awake) = 0;
-    virtual bool transmit(const Frame&) = 0;
+    virtual TxResult transmit(const Frame&, uint64_t deadline) = 0;
     virtual bool listen(bool enabled) = 0;
     virtual void usb(std::string_view line) = 0;
     virtual bool try_report(std::string_view line) = 0; // nonblocking, complete line or nothing
@@ -46,12 +50,13 @@ class Node {
 public:
     Node(Board& board, State& state, MaintenanceButton* maintenance = nullptr)
         : board_(board), state_(state), maintenance_(maintenance), sent_(state.reserved) {}
-    bool begin(uint64_t warmup_ms = 0);
+    bool begin(const SleepPlan* resume = nullptr);
     void input(char byte);
     void tick(const Gnss& gps);
-    void receive(const Frame& frame, int rssi, int snr10);
+    void receive(const Frame& frame, int rssi, int snr10, uint64_t rx_done_ms = UINT64_MAX);
     bool fault() const { return fault_; }
-    uint64_t eco_sleep_ms() const;
+    uint64_t deep_sleep_ms(SleepPlan& plan) const;
+    unsigned idle_ms() const;
     unsigned gps_target_ms() const;
 
 private:
@@ -63,11 +68,16 @@ private:
     uint64_t sent_, allowed_at_{}, next_report_{}, last_fix_{};
     uint64_t window_end_{}, next_sample_{}, scan_at_{};
     unsigned sf_{};
-    bool gps_awake_{true}, peer_cfg2_{};
+    bool gps_awake_{true}, peer_cfg2_{}, restoring_{};
+    Acquisition acquisition_{};
+    uint64_t cold_until_{}, woke_at_{}, first_fix_at_{};
+    bool measuring_{};
+    unsigned continuous_fixes_{};
     Message response_{};
     struct Verification {
         Profile desired{};
         uint64_t command{}, expires{};
+        bool previously_pending{};
     } verifying_;
     struct Request {
         Kind kind{};
@@ -96,6 +106,8 @@ private:
     bool retune(unsigned sf);
     void receiver_tick(uint64_t now);
     void tracker_tick(const Gnss& gps, uint64_t now);
+    void sample_done(uint64_t now, bool fresh);
+    bool mark_restore(bool pending);
     void report(const Gnss& gps, bool sample);
     void handle_command(const Message& m);
     void apply(Profile desired, uint64_t command);

@@ -7,7 +7,7 @@ namespace {
 constexpr uint64_t reservation = 256;
 constexpr uint64_t verification_ms = 15000;
 constexpr unsigned max_attempts = 3;
-constexpr uint64_t warmup = 20000;
+constexpr unsigned intermittent_gps = 30000;
 
 // One full expected period plus startup/turnaround margin, only while a handover is unresolved.
 uint64_t dwell(Profile profile) { return period_ms(profile) + 6000; }
@@ -20,7 +20,7 @@ void usb_token(char (&token)[16], Profile p, bool unverified) {
 }
 }
 
-bool Node::begin(uint64_t warmup_ms) {
+bool Node::begin(const SleepPlan* resume) {
     if (!state_.armed) return true;
     sf_ = settings(state_.profile).sf;
     // The LL1 key label is a protocol constant shared with deployed images, not a product name.
@@ -33,8 +33,24 @@ bool Node::begin(uint64_t warmup_ms) {
         fault_ = true;
         return false;
     }
-    allowed_at_ = board_.now() + timings(sf_).holdoff_ms;
-    next_sample_ = next_report_ = std::max(allowed_at_, board_.now() + warmup_ms);
+    const auto now = board_.now();
+    allowed_at_ = now + timings(sf_).holdoff_ms;
+    next_sample_ = next_report_ = allowed_at_;
+    if (state_.role == Role::Tracker) {
+        if (!board_.listen(false)) {
+            fault_ = true;
+            return false;
+        }
+        const auto remaining = resume ? resume->remaining(state_.profile, board_.rtc_ms()) : 0;
+        if (remaining) {
+            acquisition_ = resume->acquisition;
+            next_sample_ = next_report_ = std::max(allowed_at_, board_.now() + remaining);
+            measuring_ = true;
+            woke_at_ = now;
+        } else if (const auto g = settings(state_.profile).gps_ms; g >= intermittent_gps) {
+            cold_until_ = now + std::min(g, Acquisition::cold);
+        }
+    }
     if (state_.candidate != Profile::None) scan_at_ = board_.now() + dwell(state_.profile);
     return true;
 }
@@ -100,10 +116,14 @@ bool Node::send(Message& m, uint64_t deadline) {
         m.counter = 0;
         return false;
     }
-    const bool success = board_.transmit(bytes);
+    const auto result = board_.transmit(bytes, deadline);
+    if (result == TxResult::Skipped) {
+        m.counter = 0;
+        return false;
+    }
     // Account for the SF actually used, including commands, replies and failed attempts.
     allowed_at_ = board_.now() + timings(sf_).holdoff_ms;
-    return success;
+    return result == TxResult::Done;
 }
 
 void Node::report(const Gnss& gps, bool sample) {
@@ -162,8 +182,9 @@ void Node::receiver_tick(uint64_t now) {
                 request_.due = board_.now() + timings(sf_).holdoff_ms + 900 + (verify ? verification_ms : 0);
                 if (changing) scan_at_ = request_.due;
                 if (!board_.listen(true)) fault_ = true;
-            } else if (changing && !fault_ && !save(state_.profile)) {
-                fault_ = true; // never start a handover for a missed window
+            } else if (!fault_) {
+                // The driver can miss the slot during SPI preparation, after leaving RX.
+                if (!board_.listen(true) || (changing && !save(state_.profile))) fault_ = true;
             }
         }
         request_.report = 0;
@@ -173,6 +194,13 @@ void Node::receiver_tick(uint64_t now) {
 unsigned Node::gps_target_ms() const {
     const auto p = verifying_.command ? verifying_.desired : state_.profile;
     return fast(p) ? settings(p).gps_ms : 1000;
+}
+
+bool Node::mark_restore(bool pending) {
+    if (state_.restore == pending) return true;
+    if (!board_.persist(Field::Restore, pending)) return false;
+    state_.restore = pending;
+    return true;
 }
 
 void Node::tracker_tick(const Gnss& gps, uint64_t now) {
@@ -185,6 +213,10 @@ void Node::tracker_tick(const Gnss& gps, uint64_t now) {
         // A timeout restores the old target on the next UART poll, without a settings write.
         if (now >= verifying_.expires) {
             response_ = {Kind::Error, state_.profile, 0, verifying_.command};
+            // Silence before the first UART command cannot have changed the
+            // module. Don't strand an otherwise working legacy T in recovery.
+            if (!fast(state_.profile) && !verifying_.previously_pending && !gps.needs_restore() &&
+                !mark_restore(false)) fault_ = true;
             verifying_ = {};
         } else if (gps.verified(now, gps_target_ms())) {
             apply(verifying_.desired, verifying_.command);
@@ -192,9 +224,17 @@ void Node::tracker_tick(const Gnss& gps, uint64_t now) {
         }
     }
     const auto config = settings(state_.profile);
-    if (!gps_awake_ && (verifying_.command || now + warmup >= next_sample_)) {
+    restoring_ = gps.needs_restore();
+    if (!verifying_.command && !fast(state_.profile) && state_.restore && gps.verified(now, 1000)) {
+        if (!mark_restore(false)) fault_ = true;
+    }
+    if (!gps_awake_ && (verifying_.command || config.gps_ms < intermittent_gps ||
+                        now + acquisition_.lead_ms() >= next_sample_)) {
         if (!board_.gps_power(true)) fault_ = true;
         gps_awake_ = true;
+        measuring_ = !verifying_.command;
+        woke_at_ = now;
+        first_fix_at_ = 0;
     }
     if (fault_) return;
     if (response_.reply_to && now >= allowed_at_) {
@@ -205,8 +245,15 @@ void Node::tracker_tick(const Gnss& gps, uint64_t now) {
         if (!fault_ && retune(config.sf) && !board_.listen(false)) fault_ = true;
     }
     if (fault_) return;
+    Fix fix{};
+    const bool fresh = gps_awake_ && gps.latest(now, fix) && fix.unix_ms > last_fix_;
+    if (measuring_ && fresh && !first_fix_at_) first_fix_at_ = now;
     const bool due = now >= next_report_;
     if (due && (response_.reply_to || board_.now() < allowed_at_)) return;
+    // Only the very first long-period report may wait for a cold fix. A
+    // shorter radio period still delivers status and opens command windows.
+    if (due && !fresh && now < cold_until_ &&
+        config.radio_ms >= std::min(config.gps_ms, Acquisition::cold)) return;
     // A flash write can outlast a GPS interval. Poll UART again before selecting
     // a fix if reservation took time; neither deadline nor sample is consumed.
     if (due && sent_ == state_.reserved && (!reserve() || board_.now() != now)) return;
@@ -216,21 +263,47 @@ void Node::tracker_tick(const Gnss& gps, uint64_t now) {
     const bool sample = now >= next_sample_ && (due || faster);
     if (due) report(gps, sample);
     if (sample) {
-        // Short intervals keep the L76K running. Intermediate samples are
-        // superseded by the latest RMC at the next aligned reporting time.
-        next_sample_ = now + config.gps_ms;
-        if (faster) next_sample_ = std::min(next_sample_, next_report_);
+        if (!fresh && now < cold_until_) {
+            next_sample_ = next_report_; // no first position yet; try the next scheduled report
+        } else {
+            if (config.gps_ms >= intermittent_gps && !verifying_.command) sample_done(now, fresh);
+            cold_until_ = 0;
+            // report() reads the clock again; a 1 ms boundary must not split
+            // equal deadlines and disable deep sleep for this whole period.
+            next_sample_ = config.gps_ms == config.radio_ms ? next_report_ : now + config.gps_ms;
+            if (faster) next_sample_ = std::min(next_sample_, next_report_);
+        }
     }
-    if (gps_awake_ && !verifying_.command && next_sample_ > now + warmup + 5000) {
+    // Never cut a UART change short, or cycle the module for a marginal saving.
+    if (gps_awake_ && config.gps_ms >= intermittent_gps && !verifying_.command && !cold_until_ &&
+        !restoring_ && !state_.restore && next_sample_ > board_.now() + acquisition_.lead_ms() + Acquisition::min_standby) {
         if (!board_.gps_power(false)) fault_ = true;
         gps_awake_ = false;
     }
 }
 
-void Node::receive(const Frame& frame, int rssi, int snr10) {
+void Node::sample_done(uint64_t now, bool fresh) {
+    if (!fresh) {
+        acquisition_.miss();
+        continuous_fixes_ = 0;
+    } else if (measuring_) {
+        acquisition_.success((first_fix_at_ ? first_fix_at_ : now) - woke_at_);
+        continuous_fixes_ = 0;
+    } else if (!cold_until_ && ++continuous_fixes_ >= 4) {
+        // If a miss forced continuous operation, retry the conservative lead
+        // only after sustained recovery. Continuous fixes aren't wake samples.
+        acquisition_ = {};
+        continuous_fixes_ = 0;
+    }
+    measuring_ = false;
+}
+
+void Node::receive(const Frame& frame, int rssi, int snr10, uint64_t rx_done_ms) {
     if (fault_ || !state_.armed) return;
     const bool tracker = state_.role == Role::Tracker;
-    const auto received_at = board_.now();
+    const auto now = board_.now();
+    const auto received_at = rx_done_ms == UINT64_MAX ? now : rx_done_ms;
+    if (received_at > now) return;
     if (tracker && (!window_end_ || received_at >= window_end_ || verifying_.command || response_.reply_to)) return;
     Message m{};
     if (!open(radio_key_, tracker ? Role::Receiver : Role::Tracker, frame, m) ||
@@ -257,7 +330,18 @@ void Node::handle_command(const Message& m) {
     }
     const auto desired = m.kind == Kind::Get ? state_.profile : m.profile;
     if (fast(desired) || fast(state_.profile)) {
-        verifying_ = {desired, m.counter, board_.now() + verification_ms};
+        // Write ahead of UART side effects. An interrupted attempt may leave
+        // the module at 115200 even when the committed settings are legacy.
+        const bool previously_pending = state_.restore || restoring_;
+        if (!mark_restore(true)) {
+            response_ = {Kind::Error, state_.profile, 0, m.counter};
+            return;
+        }
+        verifying_ = {desired, m.counter, board_.now() + verification_ms, previously_pending};
+        return;
+    }
+    if (state_.restore || restoring_) {
+        response_ = {Kind::Error, state_.profile, 0, m.counter};
         return;
     }
     apply(desired, m.counter);
@@ -274,6 +358,10 @@ void Node::apply(Profile desired, uint64_t command) {
         const auto now = board_.now();
         next_report_ = now + config.radio_ms;
         next_sample_ = now + std::min(config.gps_ms, config.radio_ms);
+        cold_until_ = 0;
+        measuring_ = false;
+        continuous_fixes_ = 0;
+        acquisition_ = {};
     }
     response_ = {Kind::Applied, state_.profile, 0, command};
 }
@@ -284,7 +372,12 @@ void Node::handle_report(const Message& m, int rssi, int snr10, uint64_t receive
     usb_token(token, m.profile, configuring || m.kind == Kind::Unverified);
     if (m.kind == Kind::Applied || m.kind == Kind::Error || m.kind == Kind::Peer) {
         if (!session_[0] || request_.sent != m.reply_to || received_at >= request_.expires) return;
-        if (request_.kind == Kind::Probe && m.kind == Kind::Peer && settings(m.profile).sf == sf_) {
+        if (m.kind == Kind::Error && m.profile == state_.profile && settings(m.profile).sf == sf_) {
+            // A matched refusal isn't a lost ACK. Give the old SF a full report
+            // to confirm it; retain both hints until then in case a write tore.
+            if (state_.candidate != Profile::None) scan_at_ = received_at + dwell(state_.profile);
+            fail_request();
+        } else if (request_.kind == Kind::Probe && m.kind == Kind::Peer && settings(m.profile).sf == sf_) {
             peer_cfg2_ = true;
             output("LL1 PEER %s CFG2", session_);
             request_ = {};
@@ -350,11 +443,29 @@ void Node::flush_report() {
     if (status.expires && (now >= status.expires || board_.try_report(status.text))) status = {};
 }
 
-uint64_t Node::eco_sleep_ms() const {
+unsigned Node::idle_ms() const {
+    if (!state_.armed || fault_ || state_.role != Role::Tracker) return 2;
     const auto now = board_.now();
-    const auto config = settings(state_.profile);
-    if (!state_.armed || fault_ || state_.role != Role::Tracker || config.radio_ms != 300000 || config.gps_ms != 300000 ||
-        window_end_ || verifying_.command || response_.reply_to || next_report_ <= now + 25000) return 0;
-    return next_report_ - now - 20000; // leave time for reboot and fresh GNSS reception
+    auto due = std::max(next_report_, allowed_at_);
+    if (window_end_) due = std::min(due, window_end_);
+    if (response_.reply_to) due = std::min(due, allowed_at_);
+    if (verifying_.command) due = std::min(due, verifying_.expires);
+    if (!gps_awake_) due = std::min(due, next_sample_ - std::min<uint64_t>(next_sample_, acquisition_.lead_ms()));
+    else if (settings(state_.profile).gps_ms < period_ms(state_.profile)) due = std::min(due, next_sample_);
+    // Bound device discovery, UART freshness accounting and USB attach latency.
+    const unsigned cap = !gps_awake_ ? 100 : gps_target_ms() < 1000 ? 10 : 50;
+    if (due <= now && cold_until_ > now) return std::min<uint64_t>(cap, cold_until_ - now);
+    return due <= now ? 1 : std::min<uint64_t>(cap, due - now);
+}
+
+uint64_t Node::deep_sleep_ms(SleepPlan& plan) const {
+    if (!state_.armed || fault_ || state_.role != Role::Tracker || gps_awake_ || state_.restore ||
+        window_end_ || verifying_.command || response_.reply_to || !SleepPlan::eligible(state_.profile) ||
+        next_report_ != next_sample_) return 0;
+    const auto now = board_.now();
+    const auto lead = acquisition_.lead_ms() + SleepPlan::boot_guard;
+    if (next_report_ <= now + lead + SleepPlan::min_sleep) return 0;
+    plan = {state_.profile, acquisition_, board_.rtc_ms() + (next_report_ - now)};
+    return next_report_ - now - lead;
 }
 }  // namespace luna

@@ -7,6 +7,9 @@
 extern "C" const uint8_t luna_owner_pub[65];
 #endif
 #include <RadioLib.h>
+#include "events.hpp"
+#include <esp_pm.h>
+#include <sys/time.h>
 #include <driver/gpio.h>
 #include <driver/uart.h>
 #include <driver/usb_serial_jtag.h>
@@ -25,7 +28,8 @@ namespace {
 constexpr gpio_num_t gnss_enable = GPIO_NUM_1;
 constexpr gpio_num_t dio1 = GPIO_NUM_39;
 constexpr uart_port_t gnss_port = UART_NUM_1;
-constexpr const char* fields[] = {"armed", "profile", "reserved", "received", "settings1", "settings2"};
+constexpr const char* fields[] = {"armed", "profile", "reserved", "received", "settings1", "settings2", "restore1"};
+RTC_DATA_ATTR constinit SleepPlan resume_plan{};
 
 #ifdef LUNA_HAS_OTA
 class SerialPort final : public UpdatePort {
@@ -50,19 +54,23 @@ class Xiao final : public Board, public GnssPort {
     Module module_{&hal_, 41, dio1, 42, 40}; // NSS, DIO1, reset, busy
     SX1262 radio_{&module_};
     bool listening_{};
-    bool tracker_{}, gps_awake_{}, reset_gps_{};
-    uint64_t drained_at_{};
+    bool tracker_{}, gps_awake_{}, reset_gps_{}, radio_ready_{}, radio_asleep_{};
+    uint64_t drained_at_{}, usb_until_{};
+    Events events_;
+    Gnss gps_;
+    unsigned target_ms_{1000};
+    esp_pm_lock_handle_t stay_awake_{};
+    bool button_ready_{};
 #ifdef LUNA_HAS_OTA
     MaintenanceButton button_;
     Role role_{};
-    bool button_ready_{};
 
     bool maintenance() {
         char password[64]{};
         size_t size = sizeof(password);
         const bool configured = nvs_get_str(nvs_, "wifi", password, &size) == ESP_OK && valid_password(password);
         // No concurrent client, LoRa or Eco sleep while this task owns the AP.
-        if (configured && (!listening_ || listen(false))) {
+        if (configured && quiesce()) {
             usb("LL1 BOOT"); // invalidate the phone's USB session
             wireless_update(role_, password);
         }
@@ -82,18 +90,68 @@ class Xiao final : public Board, public GnssPort {
         cfg.parity = UART_PARITY_DISABLE;
         cfg.stop_bits = UART_STOP_BITS_1;
         cfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
-        cfg.source_clk = UART_SCLK_DEFAULT;
+        cfg.source_clk = UART_SCLK_XTAL; // independent of CPU/APB frequency changes
         gps_awake_ = reset_gps_ = true;
         gpio_deep_sleep_hold_dis();
         return gpio_set_direction(gnss_enable, GPIO_MODE_OUTPUT) == ESP_OK &&
                gpio_set_level(gnss_enable, 1) == ESP_OK && gpio_hold_dis(gnss_enable) == ESP_OK &&
                uart_param_config(gnss_port, &cfg) == ESP_OK &&
                uart_set_pin(gnss_port, 43, 44, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK &&
-               uart_driver_install(gnss_port, 2048, 0, 0, nullptr, 0) == ESP_OK;
+               uart_driver_install(gnss_port, 2048, 0, Events::uart_depth, &events_.uart, 0) == ESP_OK &&
+               uart_disable_rx_intr(gnss_port) == ESP_OK && events_.attach_uart() &&
+               uart_enable_rx_intr(gnss_port) == ESP_OK;
+    }
+
+    bool power_init() {
+        // Never allow automatic Light Sleep inside a UART, USB, flash or RF operation.
+        const esp_pm_config_t cfg{CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ, 80, true};
+        usb_until_ = now() + 1000;
+        return esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "tracker", &stay_awake_) == ESP_OK &&
+               esp_pm_lock_acquire(stay_awake_) == ESP_OK && esp_pm_configure(&cfg) == ESP_OK;
+    }
+
+    void wait_events(unsigned ms) {
+        if (!events_.wait(ms)) reset_gps_ = true;
+    }
+
+    bool idle(Node& node) {
+        const auto start = now();
+        if (usb_serial_jtag_is_connected()) usb_until_ = start + 1000;
+        bool guarded = start < usb_until_;
+#ifdef LUNA_HAS_OTA
+        guarded |= button_.held() || gpio_get_level(GPIO_NUM_0) == 0;
+#endif
+        const bool quiet = !guarded && !gps_awake_ && radio_asleep_;
+        SleepPlan plan;
+        const auto sleep_ms = quiet ? node.deep_sleep_ms(plan) : 0;
+        if (sleep_ms) {
+            resume_plan = plan;
+            if (gpio_set_level(gnss_enable, 0) != ESP_OK || gpio_hold_en(gnss_enable) != ESP_OK ||
+                esp_sleep_enable_timer_wakeup(sleep_ms * 1000) != ESP_OK) return false;
+            gpio_deep_sleep_hold_en();
+            esp_deep_sleep_start();
+        }
+        const unsigned ms = guarded ? std::min(2u, node.idle_ms()) : node.idle_ms();
+        const bool light = quiet && ms >= 20;
+        if (light && esp_pm_lock_release(stay_awake_) != ESP_OK) return false;
+        wait_events(ms);
+        return !light || esp_pm_lock_acquire(stay_awake_) == ESP_OK;
     }
 
 public:
     uint64_t now() override { return esp_timer_get_time() / 1000; }
+    uint64_t rtc_ms() override {
+        // RTC-backed across deep sleep. Only used for a bounded restart delay;
+        // never used to timestamp a fix or relax the per-boot RF holdoff.
+        timeval tv{};
+        gettimeofday(&tv, nullptr);
+        return uint64_t(tv.tv_sec) * 1000 + tv.tv_usec / 1000;
+    }
+
+    bool quiesce() {
+        const bool gps_off = !gps_awake_ || gps_power(false);
+        return (!radio_ready_ || radio_asleep_ || listen(false)) && gps_off;
+    }
 
     MaintenanceButton* maintenance_button() {
 #ifdef LUNA_HAS_OTA
@@ -125,6 +183,9 @@ public:
         if (result == ESP_ERR_NVS_NOT_FOUND) saved = profile;
         else if (result != ESP_OK || saved > 0xffff) return false;
         if (!load_settings(s, saved, false)) return false;
+        const auto restore = nvs_get_u64(nvs_, "restore1", &saved);
+        if (restore == ESP_OK && saved <= 1) s.restore = saved;
+        else if (restore != ESP_ERR_NVS_NOT_FOUND) return false;
         const auto ext = nvs_get_u64(nvs_, "settings2", &saved);
         return ext == ESP_ERR_NVS_NOT_FOUND || (ext == ESP_OK && load_settings(s, saved, true));
     }
@@ -187,7 +248,7 @@ public:
                uart_tx_chars(gnss_port, sentence.data(), sentence.size()) == static_cast<int>(sentence.size());
     }
 
-    void poll_gps(Gnss& gps, unsigned target_ms) {
+    void poll_gps(Gnss& gps, unsigned target_ms, bool drain_only = false) {
         const auto stamp = now();
         size_t pending{};
         if (reset_gps_ || stamp - drained_at_ >= target_ms ||
@@ -210,10 +271,13 @@ public:
             }
         }
         drained_at_ = stamp;
-        if (!reset_gps_) gps.poll(*this, stamp, target_ms);
+        // Node may have changed the target on this tick (including timeout).
+        // During TX only drain; wait for its current target before writing PCAS.
+        if (!reset_gps_ && !drain_only) gps.poll(*this, stamp, target_ms);
     }
 
     bool tune(unsigned sf) override {
+        radio_asleep_ = false;
         if (sf < 5 || sf > 10 || radio_.standby() != RADIOLIB_ERR_NONE ||
             radio_.setSpreadingFactor(sf) != RADIOLIB_ERR_NONE) return false;
         listening_ = false;
@@ -230,7 +294,7 @@ public:
         if (!button_ready_) return false;
 #endif
         tracker_ = role == Role::Tracker;
-        if (tracker_ && !gps_init()) return false;
+        if (!events_.init() || (tracker_ && (!power_init() || !gps_init()))) return false;
         // RadioLib 8 uses integer Hz (not MHz/kHz as in earlier releases).
         ConfigLoRa_t cfg{};
         cfg.frequency = 869525000;
@@ -244,7 +308,15 @@ public:
         if (radio_.begin(cfg) != RADIOLIB_ERR_NONE || radio_.setDio2AsRfSwitch(true) != RADIOLIB_ERR_NONE ||
             radio_.setCRC(2) != RADIOLIB_ERR_NONE) return false;
         radio_.setRfSwitchPins(38, RADIOLIB_NC);
-        return tune(sf);
+        radio_ready_ = true;
+        if (tracker_) {
+            // ESP-IDF may otherwise float all pads during automatic Light Sleep.
+            // Preserve WAKEUP, UART TX, RXEN, NSS, RESET and the BOOT pull-up.
+            for (const auto pin : {gnss_enable, GPIO_NUM_43, GPIO_NUM_38, GPIO_NUM_41, GPIO_NUM_42, GPIO_NUM_0}) {
+                if (gpio_sleep_sel_dis(pin) != ESP_OK) return false;
+            }
+        }
+        return tune(sf) && events_.start(dio1, button_ready_);
     }
 
     bool boost_rx() override {
@@ -254,13 +326,32 @@ public:
     }
 
     bool listen(bool enabled) override {
-        listening_ = enabled;
-        return (enabled ? radio_.startReceive() : radio_.sleep()) == RADIOLIB_ERR_NONE;
+        if (enabled) events_.take_edge_ms();
+        const bool ok = (enabled ? radio_.startReceive() : radio_.sleep()) == RADIOLIB_ERR_NONE;
+        listening_ = enabled && ok;
+        radio_asleep_ = !enabled && ok;
+        return ok;
     }
 
-    bool transmit(const Frame& frame) override {
-        listening_ = false;
-        return radio_.transmit(frame.data(), frame.size()) == RADIOLIB_ERR_NONE;
+    TxResult transmit(const Frame& frame, uint64_t deadline) override {
+        radio_asleep_ = listening_ = false;
+        RadioModeConfig_t cfg{.transmit = {.data = frame.data(), .len = frame.size(), .addr = 0}};
+        if (radio_.standby() != RADIOLIB_ERR_NONE ||
+            radio_.stageMode(RADIOLIB_RADIO_MODE_TX, &cfg) != RADIOLIB_ERR_NONE) return TxResult::Failed;
+        // Charge staging against the reply slot. Leave margin for the launch SPI command.
+        const auto timeout = 5 + radio_.getTimeOnAir(frame.size()) * 5 / 1000;
+        if (now() + 2 >= deadline) return TxResult::Skipped;
+        if (radio_.launchMode() != RADIOLIB_ERR_NONE) return TxResult::Failed;
+        // Keep ownership of the exchange, but service UART while the SX1262 is on air.
+        const auto end = now() + timeout;
+        while (!gpio_get_level(dio1)) {
+            const auto stamp = now();
+            if (stamp >= end) break;
+            wait_events(std::min<uint64_t>(end - stamp, gps_awake_ ? 10 : timeout));
+            if (gps_awake_ && !gpio_get_level(dio1)) poll_gps(gps_, target_ms_, true);
+        }
+        const bool done = gpio_get_level(dio1) && (radio_.getIrqFlags() & RADIOLIB_SX126X_IRQ_TX_DONE);
+        return radio_.finishTransmit() == RADIOLIB_ERR_NONE && done ? TxResult::Done : TxResult::Failed;
     }
 
     static bool write_line(std::string_view line, TickType_t wait) {
@@ -281,7 +372,7 @@ public:
         return usb_serial_jtag_wait_tx_done(0) == ESP_OK && write_line(line, 0);
     }
 
-    bool poll(Node& node, Gnss& gps) {
+    bool poll(Node& node) {
         char buf[128];
         int n = usb_serial_jtag_read_bytes(buf, sizeof(buf), 0);
         for (int i = 0; i < n; ++i) node.input(buf[i]);
@@ -293,7 +384,7 @@ public:
             const auto activation = button_.sample(gpio_get_level(GPIO_NUM_0) == 0, now());
             if (activation == Activation::Wifi && !maintenance()) return false;
             if (activation == Activation::Usb) {
-                if (listening_ && !listen(false)) return false;
+                if (!quiesce()) return false;
                 SerialPort port;
                 usb_update(port, button_.nonce(), role_, LUNA_BUILD, luna_owner_pub);
                 // Restart even on status loss: a slot may already be selected,
@@ -302,27 +393,25 @@ public:
             }
         }
 #endif
-        if (tracker_ && gps_awake_) poll_gps(gps, node.gps_target_ms());
+        target_ms_ = node.gps_target_ms();
+        if (tracker_ && gps_awake_) poll_gps(gps_, target_ms_);
         if (listening_ && gpio_get_level(dio1)) {
+            const auto rx_done = events_.take_edge_ms();
             Frame frame{};
             if (radio_.getPacketLength() == frame.size() &&
                 radio_.readData(frame.data(), frame.size()) == RADIOLIB_ERR_NONE) {
-                node.receive(frame, std::lround(radio_.getRSSI()), std::lround(radio_.getSNR() * 10));
+                // A missing edge is not a timestamp at boot. Clear/rearm the
+                // radio but don't authorize a command window of unknown age.
+                if (rx_done) node.receive(frame, std::lround(radio_.getRSSI()), std::lround(radio_.getSNR() * 10), rx_done);
             }
             if (listening_ && !listen(true)) return false;
         }
-        node.tick(gps);
-#ifdef LUNA_HAS_OTA
-        if (button_.held()) return !node.fault();
-#endif
-        const auto sleep_ms = node.eco_sleep_ms();
-        if (sleep_ms && !usb_serial_jtag_is_connected()) {
-            if (gpio_set_level(gnss_enable, 0) != ESP_OK || gpio_hold_en(gnss_enable) != ESP_OK ||
-                esp_sleep_enable_timer_wakeup(sleep_ms * 1000) != ESP_OK) return false;
-            gpio_deep_sleep_hold_en();
-            esp_deep_sleep_start();
-        }
-        return !node.fault();
+        node.tick(gps_);
+        if (node.fault()) return false;
+        if (tracker_) return idle(node);
+        if (radio_ready_) wait_events(2); // USB-powered Receiver retains fast USB service
+        else vTaskDelay(pdMS_TO_TICKS(2));
+        return true;
     }
 };
 }  // namespace
@@ -338,15 +427,15 @@ extern "C" void app_main() {
     const bool usb_ready = usb_serial_jtag_driver_install(&usb) == ESP_OK;
     static Xiao board;
     static State state;
-    static Gnss gps;
     if (usb_ready) board.usb("LL1 BOOT");
     const bool loaded = usb_ready && image != BootImage::Unknown && board.load(state);
     Node node(board, state, board.maintenance_button()); // Snapshot the reservation only after loading NVS.
     const bool waking = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
     // Run role-specific initialization, but don't process commands, transmit, or
     // enter Eco sleep until the bootloader knows this image is healthy.
-    if (finish_startup(image, loaded && node.begin(waking ? 20000 : 0))) {
-        while (board.poll(node, gps)) vTaskDelay(pdMS_TO_TICKS(2));
+    if (finish_startup(image, loaded && node.begin(waking ? &resume_plan : nullptr))) {
+        while (board.poll(node)) {}
     }
+    board.quiesce();
     if (usb_ready) board.usb("LL1 ERROR"); // no automatic NVS erase or retry
 }

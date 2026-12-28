@@ -61,8 +61,9 @@ void stream() {
     CHECK(gnss.latest(4, fix));
     CHECK(fix.unix_ms == 1709210119125 && fix.lat_e7 == 481173000 && fix.lon_e7 == 115166667);
 
-    sentence(gnss, 5, "GPRMC,000000.5,A,3351.12345,S,15112.98765,W,,,010324,,,A");
-    CHECK(gnss.latest(5, fix));
+    const auto midnight = 4 + (1709251200500 - fix.unix_ms);
+    sentence(gnss, midnight, "GPRMC,000000.5,A,3351.12345,S,15112.98765,W,,,010324,,,A");
+    CHECK(gnss.latest(midnight, fix));
     CHECK(fix.unix_ms == 1709251200500 && fix.lat_e7 == -338520575 && fix.lon_e7 == -1512164608);
 }
 
@@ -84,8 +85,9 @@ void freshness() {
     sentence(gnss, 5000, next);
     CHECK(!gnss.latest(5000, fix));
 
-    sentence(gnss, 6000, "GARMC,235959.9999,A,9000.0000,S,18000.0000,W,,,311299,,,A");
-    CHECK(gnss.latest(6000, fix));
+    Gnss boundary; // Check the upper calendar limit independently of the 2024 stream.
+    sentence(boundary, 6000, "GARMC,235959.9999,A,9000.0000,S,18000.0000,W,,,311299,,,A");
+    CHECK(boundary.latest(6000, fix));
     CHECK(fix.unix_ms == 4102444799999 && fix.lat_e7 == -900000000 && fix.lon_e7 == -1800000000);
 }
 
@@ -156,6 +158,29 @@ void position(Gnss &gnss, uint64_t now, unsigned utc_ms) {
     std::snprintf(payload, sizeof(payload), "GNRMC,12%02u%02u.%03u,A,5000.0,N,01000.0,E,,,010125,,,A,V",
                   utc_ms / 60000 % 60, utc_ms / 1000 % 60, utc_ms % 1000);
     sentence(gnss, now, payload);
+}
+
+void future_date() {
+    Gnss g;
+    Fix fix{};
+    position(g, 100, 0);
+    CHECK(g.latest(100, fix));
+    const auto start = fix.unix_ms;
+    constexpr string_view future = "GNRMC,120001,A,5400.0,N,01000.0,E,,,010135,,,A";
+    sentence(g, 1100, future);
+    CHECK(g.latest(1100, fix) && fix.unix_ms == start);
+    CHECK(!g.latest(2601, fix)); // The bogus date didn't refresh the first fix.
+    position(g, 3100, 3000);
+    CHECK(g.latest(3100, fix) && fix.unix_ms == start + 3000);
+    g.discard();
+    position(g, 4100, 60000); // Even a jump within the same day is implausible.
+    CHECK(!g.latest(4100, fix));
+    g.reset();
+    sentence(g, 60100, future);
+    position(g, 60100, 3000);
+    CHECK(!g.latest(60100, fix));
+    position(g, 60100, 60000); // Genuine elapsed time, including sleep, is allowed.
+    CHECK(g.latest(60100, fix) && fix.unix_ms == start + 60000);
 }
 
 void cadence() {
@@ -270,6 +295,73 @@ struct Port : luna::GnssPort {
     bool verified(unsigned target) const { return g.verified(now, target); }
 };
 
+void measurement_vs_delivery() {
+    Port p;
+    p.silent = true;
+    p.run(1800, 200);
+    CHECK(p.host == 115200 && !p.g.needs_restore()); // Passive probe, no traffic yet.
+    for (bool valid : {true, false}) {
+        p.g.discard();
+        unsigned utc = 0;
+        for (unsigned arrival : {1998, 2248, 2456, 2748, 2998}) {
+            const auto now = valid ? arrival : 3000 + arrival;
+            if (valid) position(p.g, now, utc);
+            else sentence(p.g, now, no_fix);
+            CHECK(!p.g.verified(now, 200));
+            CHECK(p.g.needs_restore());
+            utc += 250;
+        }
+    }
+    p.g.discard();
+    for (unsigned i = 0; i < 6; ++i) {
+        // Both directions matter: neither correct delivery alone nor correct
+        // UTC alone proves that the requested stream is reaching the tracker.
+        position(p.g, 7000 + i * 200, 6000 + i * 250);
+        CHECK(!p.g.verified(7000 + i * 200, 200));
+    }
+    p.g.discard();
+    for (unsigned i = 0; i < 6; ++i) {
+        position(p.g, 9000 + i * 500, 8000 + i * 200);
+        CHECK(!p.g.verified(9000 + i * 500, 200) && !p.g.verified(9000 + i * 500, 500));
+    }
+}
+
+void restore() {
+    Port p;
+    CHECK(!p.g.needs_restore());
+    p.run(500, 1000);
+    CHECK(!p.verified(1000) && !p.g.needs_restore()); // Ordinary legacy boot.
+    p.run(100, 200);
+    CHECK(p.writes.size() == 1 && p.g.needs_restore());
+    p.run(100, 200);
+    CHECK(p.host == 9600 && p.module == 115200 && p.g.needs_restore());
+    p.g.discard();
+    CHECK(p.g.needs_restore());
+    p.run(4000, 200);
+    CHECK(p.verified(200) && p.g.needs_restore());
+    p.g.reset();
+    CHECK(p.g.needs_restore());
+    p.run(4000, 1000);
+    CHECK(p.module == 9600 && p.g.needs_restore()); // No post-switch proof yet.
+    p.run(3000, 1000);
+    CHECK(p.verified(1000) && !p.g.needs_restore());
+    p.g.discard();
+    CHECK(!p.g.needs_restore());
+
+    Gnss detected;
+    for (unsigned now : {0, 500, 1000}) position(detected, now, now);
+    CHECK(detected.needs_restore()); // Wrong measured rate even before poll() attempts a write.
+    for (unsigned now : {2000, 3000, 4000}) sentence(detected, now, no_fix);
+    CHECK(detected.verified(4000, 1000) && !detected.needs_restore());
+
+    Port wrong;
+    wrong.period = 500;
+    wrong.run(1200, 1000);
+    CHECK(wrong.g.needs_restore() && wrong.writes.size() == 1 && wrong.writes.front() == hz1);
+    wrong.run(3000, 1000);
+    CHECK(wrong.verified(1000) && !wrong.g.needs_restore());
+}
+
 void changes() {
     Port p;
     p.run(6000, 1000, true);
@@ -327,13 +419,43 @@ void recovery() {
     CHECK(lost.verified(200));
 }
 
-void failures() {
+void unsupported() {
     Port off_rate;
     off_rate.module = 115200;
     off_rate.period = 250;
     off_rate.run(5000, 200);
-    CHECK(!off_rate.verified(200));
+    CHECK(!off_rate.verified(200) && off_rate.writes.empty());
+    off_rate.run(3000, 200);
+    CHECK(off_rate.verified(200) && off_rate.writes.size() == 2 && off_rate.writes.back() == hz5);
 
+    for (bool no_position : {false, true}) {
+        for (unsigned baud : {9600, 115200}) {
+            Port p;
+            p.module = baud;
+            p.period = 333;
+            p.void_rmc = no_position;
+            p.run(3500, 1000, true);
+            CHECK(p.g.needs_restore() && p.writes.empty());
+            p.run(11000, 1000, true); // Within the legacy verification deadline.
+            CHECK(p.verified(1000) && !p.g.needs_restore());
+            CHECK(p.writes.size() == (baud == 9600 ? 1 : 2) && p.writes.front() == hz1);
+        }
+    }
+
+    Port rapid;
+    rapid.period = 100;
+    rapid.run(8000, 1000, true); // 50/150 ms delivery gaps despite a steady 10 Hz UTC.
+    CHECK(rapid.verified(1000) && rapid.writes.size() == 1);
+
+    Port ignored;
+    ignored.period = 250;
+    ignored.ignore = hz1;
+    ignored.run(60000, 1000, true);
+    CHECK(ignored.g.needs_restore() && !ignored.verified(1000));
+    CHECK(ignored.writes.size() >= 2 && ignored.writes.size() <= 6);
+}
+
+void failures() {
     Port alternating;
     alternating.reject = select_rmc;
     for (unsigned i = 0; i < 1000; ++i) alternating.run(2, i % 2 ? 200 : 500);
@@ -398,9 +520,13 @@ int main() {
     freshness();
     loss();
     malformed();
+    future_date();
     cadence();
+    measurement_vs_delivery();
+    restore();
     changes();
     recovery();
+    unsupported();
     failures();
     retarget();
     std::puts("GNSS tests passed");

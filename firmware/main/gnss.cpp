@@ -30,9 +30,11 @@ unsigned desired_baud(unsigned target_ms) {
 
 // Allow a blocking SF7 transmission (~50 ms), polling and sentence length jitter.
 constexpr unsigned tolerance_ms = 75;
+constexpr unsigned utc_tolerance_ms = 10; // Measurement time has no host scheduling jitter.
+constexpr unsigned off_rate_ms = 4000; // Don't reconfigure on a short run of missed sentences.
 
-bool matches(uint64_t elapsed, unsigned expected) {
-    return elapsed >= expected - tolerance_ms && elapsed <= expected + tolerance_ms;
+bool matches(uint64_t elapsed, uint64_t expected, unsigned tolerance = tolerance_ms) {
+    return (elapsed > expected ? elapsed - expected : expected - elapsed) <= tolerance;
 }
 
 int hex(char c) {
@@ -148,10 +150,12 @@ void Gnss::finish(uint64_t now_ms) {
         body.remove_prefix(comma + 1);
     }
 
-    // Void sentences often omit time or coordinates. Keep the UTC high-water mark.
+    if (baud_ != 9600 && count >= 10) restore_ = true;
+    // Void sentences can lack UTC or repeat an invalid time. Use delivery only;
+    // neither their timestamps nor their coordinates can advance the fix.
     if (fields[2] == "V" || fields[12] == "N") {
         active_ = false;
-        if (fields[2] == "V" && count >= 10) sample(now_ms);
+        if (fields[2] == "V" && count >= 10) sample(now_ms, 0);
         return;
     }
     Fix next{};
@@ -162,7 +166,13 @@ void Gnss::finish(uint64_t now_ms) {
         return;
     }
 
-    if (next.unix_ms <= fix_.unix_ms) {
+    // A plausible calendar date can still be years ahead. Bound UTC progress
+    // by time since the last accepted fix (including sleep), allowing a second
+    // for delivery/precision and 1000 ppm of clock drift. Never move the anchor
+    // or refresh the old position on a rejected sample.
+    const auto elapsed = now_ms - received_ms_;
+    if (next.unix_ms <= fix_.unix_ms || now_ms < received_ms_ ||
+        (fix_.unix_ms && next.unix_ms - fix_.unix_ms > elapsed + 1000 + elapsed / 1000)) {
         // Still the right UART speed, but repeated fixes must not look like a slower rate.
         probe_at_ = now_ms + silence_ms;
         cadence_ = {};
@@ -171,24 +181,58 @@ void Gnss::finish(uint64_t now_ms) {
     fix_ = next;
     received_ms_ = now_ms;
     active_ = true;
-    sample(now_ms);
+    sample(now_ms, next.unix_ms);
 }
 
-void Gnss::sample(uint64_t now_ms) {
+void Gnss::sample(uint64_t now_ms, uint64_t utc_ms) {
     probe_at_ = now_ms + silence_ms;
     dwell_ms_ = probe_ms;
-    unsigned interval = 0;
-    if (cadence_.started && now_ms >= cadence_.last_ms) {
-        const auto elapsed = now_ms - cadence_.last_ms;
-        for (unsigned ms : {200u, 500u, 1000u}) {
-            if (matches(elapsed, ms)) interval = ms;
-        }
+    auto &c = cadence_;
+    if (!c.started || now_ms <= c.last_ms || now_ms - c.last_ms >= silence_ms) {
+        c = {.last_ms = now_ms, .utc_ms = utc_ms, .steady_since = now_ms, .started = true};
+        return;
     }
-    // Check both intervals and their span. A 50 ms stall can shift a sentence,
-    // but a steady 250 ms stream is not 5 Hz.
-    const bool confirmed = interval && interval == cadence_.interval_ms &&
-                           matches(now_ms - cadence_.previous_ms, 2 * interval);
-    cadence_ = {now_ms, cadence_.last_ms, interval, true, confirmed};
+
+    const auto gap = static_cast<unsigned>(now_ms - c.last_ms);
+    // Zero denotes an interval touching a void sentence. Active UTC deltas
+    // are strictly positive and bounded by the elapsed-clock check in finish().
+    const auto utc_gap = utc_ms && c.utc_ms ? static_cast<unsigned>(utc_ms - c.utc_ms) : 0;
+    unsigned interval = 0;
+    for (unsigned ms : {200u, 500u, 1000u}) {
+        if (matches(gap, ms) && (!utc_gap || matches(utc_gap, ms, utc_tolerance_ms))) interval = ms;
+    }
+
+    // Require two matching intervals and their span. At high rates with no
+    // reliable UTC, use four intervals: jitter can hide 250 ms as 200 ms over two.
+    c.streak = interval && interval == c.interval_ms ? std::min(c.streak + 1, 4u) : 1;
+    const unsigned span = gap + c.gaps[0];
+    const bool timed = utc_gap && c.utc_gap;
+    c.confirmed = c.streak >= 2 && matches(span, 2 * interval);
+    if (timed) {
+        c.confirmed = c.confirmed && matches(utc_gap + c.utc_gap, 2 * interval, utc_tolerance_ms);
+    } else if (interval != 1000) {
+        c.confirmed = c.confirmed && c.streak >= 4 && matches(span + c.gaps[1] + c.gaps[2], 4 * interval);
+    }
+
+    // Distinguish a live but unsupported rate from silence, bursts or a
+    // transition. Only sustained evidence can authorize a corrective command.
+    const bool steady = timed ? matches(utc_gap, c.utc_gap, 2 * utc_tolerance_ms)
+                              : matches(gap, c.gaps[0], 2 * tolerance_ms);
+    if (utc_gap && !matches(gap, utc_gap)) c.steady_since = now_ms;
+    else if (!steady) c.steady_since = c.last_ms;
+    if (c.confirmed) {
+        restore_ = baud_ != 9600 || pending_baud_ || interval != 1000;
+        c.steady_since = now_ms;
+    } else if (c.steady_since < c.last_ms && interval != 1000) {
+        restore_ = true;
+    }
+    c.gaps[2] = c.gaps[1];
+    c.gaps[1] = c.gaps[0];
+    c.gaps[0] = gap;
+    c.interval_ms = interval;
+    c.last_ms = now_ms;
+    c.utc_ms = utc_ms;
+    c.utc_gap = utc_gap;
 }
 
 unsigned Gnss::observed(uint64_t now_ms) const {
@@ -254,7 +298,8 @@ void Gnss::poll(GnssPort &port, uint64_t now_ms, unsigned target_ms) {
     // On the way down require measured 1 Hz *before* going back to 9600.
     const bool fast = wanted == 115200;
     const unsigned rate = observed(now_ms);
-    if (!rate && !(fast && (baud_ == 9600 || rmc_selected_))) return;
+    const bool off_rate = !cadence_.confirmed && cadence_.last_ms - cadence_.steady_since >= off_rate_ms;
+    if (!rate && !off_rate && !(fast && (baud_ == 9600 || rmc_selected_))) return;
     if (now_ms < cadence_.last_ms || now_ms - cadence_.last_ms > 1000 + tolerance_ms) return;
     const bool change_baud = baud_ != wanted && (fast || rate == 1000);
     if (retry_.target_ms != target_ms || retry_.changing_baud != change_baud) {
@@ -267,6 +312,7 @@ void Gnss::poll(GnssPort &port, uint64_t now_ms, unsigned target_ms) {
     if (fast && !rmc_selected_) command = rmc_only;
     else if (change_baud) command = fast ? baud_115200 : baud_9600;
     else command = target_ms == 200 ? rate_200 : target_ms == 500 ? rate_500 : rate_1000;
+    restore_ = true;
     if (!port.write(command)) {
         quiet_until_ = now_ms + 500; // Bound retries even if the target keeps changing.
     } else {
