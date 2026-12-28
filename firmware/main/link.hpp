@@ -12,7 +12,10 @@ using Frame = std::array<uint8_t, 40>;
 constexpr uint64_t max_counter = INT64_MAX;
 
 enum class Role : uint8_t { New = 'N', Tracker = 'T', Receiver = 'R' };
-enum class Kind : uint8_t { Position = 0x11, Status, Get, Set, Applied, Error };
+enum class Kind : uint8_t {
+    Position = 0x11, Status, Get, Set, Applied, Error,
+    Probe, Peer, Configuring, Unverified
+};
 struct Message {
     Kind kind{};
     Profile profile{};

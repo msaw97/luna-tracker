@@ -153,16 +153,15 @@ class ReceiverService : Service() {
                         } else {
                             session.tick(now)
                         }
-                        attempt.commands.take()?.let { settings ->
-                            session.configure(settings, now)?.let(port::sendAndClear)
-                        }
+                        val command = attempt.commands.take()
+                        command?.start(session, now)?.let(port::sendAndClear)
                         val next = session.snapshot.linkState(now - start)
                         if (next.status == "REBOOTED" || next.status == "TIMEOUT") {
                             RadioLink.end(attempt, next.status, next.radio)
                             break
                         }
-                        if (next != last) {
-                            RadioLink.publish(attempt, next)
+                        if (next != last || command != null) {
+                            RadioLink.publish(attempt, next, handoff = command != null)
                             last = next
                         }
                     }

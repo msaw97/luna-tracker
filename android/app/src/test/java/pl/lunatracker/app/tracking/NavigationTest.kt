@@ -11,14 +11,14 @@ class NavigationTest {
     private val point = Fix(0.0, 0.001, 1000, 7000, ageAtReceiptMs = 6000)
     private val walker = Walker(0.0, 0.0, 8f, 0)
     private val waiting = Snapshot(readyAtMs = 1000)
-    private val link = LinkState("READY", waiting.copy(contactMs = 7000, recentFixes = listOf(point), reportSeconds = 10))
+    private val link = LinkState("READY", waiting.copy(contactMs = 7000, recentFixes = listOf(point), settings = LinkSettings()))
 
     @Test fun warnAtTwoAndThreeReportedIntervalsAndRecoverIndependently() {
         assertEquals(Reception.CURRENT, link.reception(20_999))
         assertEquals(Reception.STALE, link.reception(21_000))
         assertEquals(Reception.STALE, link.reception(36_999))
         assertEquals(Reception.SILENT, link.reception(37_000))
-        val resumed = link.copy(radio = link.radio.copy(contactMs = 38_000, reportSeconds = 1))
+        val resumed = link.copy(radio = link.radio.copy(contactMs = 38_000, settings = LinkSettings(radioMs = 1000)))
         assertEquals(Reception.STALE, resumed.reception(38_000))
         val newFix = Fix(0.0, 0.002, 38_000, 38_000)
         val updated = resumed.radio.copy(recentFixes = listOf(point, newFix))
@@ -26,8 +26,26 @@ class NavigationTest {
         assertEquals(Reception.OFFLINE, link.copy(status = "DETACHED").reception(38_000))
     }
 
+    @Test fun subsecondThresholdsIncludeAgeAtReceiptAndStatusDoesNotFreshenAFix() {
+        for (settings in listOf(LinkSettings(200, 200, 5), LinkSettings(200, 400, 6),
+            LinkSettings(500, 500, 6), LinkSettings(200, 800, 7))) {
+            val t = settings.radioMs
+            val fix = point.copy(ageAtReceiptMs = 37)
+            val current = link.copy(radio = link.radio.copy(settings = settings, recentFixes = listOf(fix)))
+            val stale = 7000L + 2 * t - 37
+            val silent = 7000L + 3 * t
+            assertEquals(Reception.CURRENT, current.reception(stale - 1))
+            assertEquals(Reception.STALE, current.reception(stale))
+            assertEquals(Reception.STALE, current.reception(silent - 1))
+            assertEquals(Reception.SILENT, current.reception(silent))
+            val status = current.radio.copy(contactMs = silent, gpsRateUnverified = true)
+            assertEquals(Reception.STALE, current.copy(radio = status).reception(silent))
+            assertEquals(Reception.NO_FIX, current.copy(radio = status.copy(recentFixes = emptyList())).reception(silent))
+        }
+    }
+
     @Test fun slowSamplingDoesNotExtendRadioSilenceThreshold() {
-        val radio = link.radio.copy(contactMs = 120000, settings = LinkSettings(60000, 10, 8))
+        val radio = link.radio.copy(contactMs = 120000, settings = LinkSettings(60000, 10000, 8))
         val connected = link.copy(radio = radio)
         assertEquals(Reception.CURRENT, connected.reception(120999))
         assertEquals(Reception.STALE, connected.reception(121000))
@@ -37,7 +55,7 @@ class NavigationTest {
     @Test fun noAssumedDeadlineUntilFirstPacket() {
         assertEquals(Reception.OFFLINE, LinkState().reception(1_000_000))
         assertEquals(Reception.WAITING, LinkState("READY", waiting).reception(1_000_000))
-        val contact = LinkState("READY", waiting.copy(contactMs = 10_000, reportSeconds = 300))
+        val contact = LinkState("READY", waiting.copy(contactMs = 10_000, settings = LinkSettings(radioMs = 300000)))
         assertEquals(Reception.NO_FIX, contact.reception(909_999))
         assertEquals(Reception.SILENT, contact.reception(910_000))
     }

@@ -5,17 +5,18 @@
 namespace luna {
 namespace {
 constexpr uint64_t reservation = 256;
-constexpr uint64_t turnaround = 100;
+constexpr uint64_t verification_ms = 15000;
 constexpr unsigned max_attempts = 3;
 constexpr uint64_t warmup = 20000;
 
 // One full expected period plus startup/turnaround margin, only while a handover is unresolved.
-uint64_t dwell(Profile profile) { return 1000ULL * period(profile) + 6000; }
+uint64_t dwell(Profile profile) { return period_ms(profile) + 6000; }
 
-void usb_token(char (&token)[16], Profile p) {
+void usb_token(char (&token)[16], Profile p, bool unverified) {
     const auto s = settings(p);
-    if (static_cast<unsigned>(p) < custom_base) std::snprintf(token, sizeof token, "%u", s.seconds);
-    else std::snprintf(token, sizeof token, "%u:%u:%u", s.gps_ms, s.seconds, s.sf);
+    if (fast(p)) std::snprintf(token, sizeof token, "%c%u:%u:%u", unverified ? 'U' : 'M', s.gps_ms, s.radio_ms, s.sf);
+    else if (static_cast<unsigned>(p) < custom_base) std::snprintf(token, sizeof token, "%u", s.radio_ms / 1000);
+    else std::snprintf(token, sizeof token, "%u:%u:%u", s.gps_ms, s.radio_ms / 1000, s.sf);
 }
 }
 
@@ -24,14 +25,14 @@ bool Node::begin(uint64_t warmup_ms) {
     sf_ = settings(state_.profile).sf;
     // The LL1 key label is a protocol constant shared with deployed images, not a product name.
     if ((state_.role != Role::Tracker && state_.role != Role::Receiver) ||
-        !period(state_.profile) || state_.received > max_counter || sent_ > max_counter ||
+        !period_ms(state_.profile) || state_.received > max_counter || sent_ > max_counter ||
         (state_.candidate != Profile::None && (state_.role != Role::Receiver ||
-          !period(state_.candidate) || settings(state_.candidate).sf == sf_)) ||
+          !period_ms(state_.candidate) || settings(state_.candidate).sf == sf_)) ||
         !mac(state_.master, "Luna Link v1 radio", radio_key_) || !board_.start(state_.role, sf_)) {
         fault_ = true;
         return false;
     }
-    allowed_at_ = board_.now() + timing[sf_ - 7].holdoff_ms();
+    allowed_at_ = board_.now() + timings(sf_).holdoff_ms;
     next_sample_ = next_report_ = std::max(allowed_at_, board_.now() + warmup_ms);
     if (state_.candidate != Profile::None) scan_at_ = board_.now() + dwell(state_.profile);
     return true;
@@ -42,7 +43,14 @@ bool Node::begin(uint64_t warmup_ms) {
 bool Node::save(Profile current, Profile candidate) {
     if (state_.profile == current && state_.candidate == candidate) return true;
     const auto value = static_cast<unsigned>(current) | (static_cast<unsigned>(candidate) << 8);
-    if (!board_.persist(Field::Settings, value)) return false;
+    if (fast(current) || fast(candidate)) {
+        if (!board_.persist(Field::Extension, value)) return false;
+    } else {
+        // On return to CFG1 first commit the complete legacy record. Retire the
+        // override last, so a reset between writes still loads both old hints.
+        if (!board_.persist(Field::Settings, value)) return false;
+        if ((fast(state_.profile) || fast(state_.candidate)) && !board_.persist(Field::Extension, 0)) return false;
+    }
     state_.profile = current;
     state_.candidate = candidate;
     return true;
@@ -58,7 +66,7 @@ bool Node::retune(unsigned sf) {
     return true;
 }
 
-bool Node::send(Message& m) {
+bool Node::send(Message& m, uint64_t deadline) {
     if (fault_ || !state_.armed || board_.now() < allowed_at_) return false;
     // Reserve BEFORE encryption. A reset skips the rest of the block, never reusing an IV.
     if (sent_ == state_.reserved) {
@@ -75,22 +83,30 @@ bool Node::send(Message& m) {
         fault_ = true;
         return false;
     }
+    // A counter reservation can stall in flash. Burn this counter rather than
+    // transmit into the next report. A zero result means no RF attempt.
+    if (board_.now() >= deadline) {
+        m.counter = 0;
+        return false;
+    }
     const bool success = board_.transmit(bytes);
     // Account for the SF actually used, including commands, replies and failed attempts.
-    allowed_at_ = board_.now() + timing[sf_ - 7].holdoff_ms();
+    allowed_at_ = board_.now() + timings(sf_).holdoff_ms;
     return success;
 }
 
 void Node::report(const Gnss& gps, bool sample) {
     Message m{Kind::Status, state_.profile};
     const auto now = board_.now();
-    if (sample && gps.latest(now, m.fix) && m.fix.unix_ms > last_fix_) {
+    if (verifying_.command) m.kind = Kind::Configuring;
+    else if (fast(m.profile) && !gps.verified(now, gps_target_ms())) m.kind = Kind::Unverified;
+    else if (sample && gps.latest(now, m.fix) && m.fix.unix_ms > last_fix_) {
         m.kind = Kind::Position;
         last_fix_ = m.fix.unix_ms;
     }
-    next_report_ = now + 1000ULL * period(m.profile);
+    next_report_ = now + period_ms(m.profile);
     if (send(m)) {
-        window_end_ = board_.now() + timing[sf_ - 7].window_ms;
+        window_end_ = board_.now() + timings(sf_).window_ms;
         if (!board_.listen(true)) fault_ = true;
     } else if (!fault_ && !board_.listen(false)) fault_ = true;
 }
@@ -124,18 +140,26 @@ void Node::receiver_tick(uint64_t now) {
                 fail_request();
                 return;
             }
-            if (board_.now() < request_.window) {
-                Message cmd{request_.kind, request_.desired, 0, request_.report};
+            Message cmd{request_.kind, request_.desired, 0, request_.report};
+            send(cmd, request_.window);
+            if (!fault_ && cmd.counter) {
                 ++request_.tries;
-                send(cmd);
                 request_.sent = cmd.counter;
-                request_.due = board_.now() + timing[sf_ - 7].holdoff_ms() + 900;
+                const bool verify = request_.kind != Kind::Probe && (fast(state_.profile) || fast(request_.desired));
+                request_.due = board_.now() + timings(sf_).holdoff_ms + 900 + (verify ? verification_ms : 0);
+                if (changing) scan_at_ = request_.due;
                 if (!board_.listen(true)) fault_ = true;
+            } else if (changing && !fault_ && !save(state_.profile)) {
+                fault_ = true; // never start a handover for a missed window
             }
-            if (changing) scan_at_ = request_.due;
         }
         request_.report = 0;
     }
+}
+
+unsigned Node::gps_target_ms() const {
+    const auto p = verifying_.command ? verifying_.desired : state_.profile;
+    return fast(p) ? settings(p).gps_ms : 1000;
 }
 
 void Node::tracker_tick(const Gnss& gps, uint64_t now) {
@@ -143,8 +167,19 @@ void Node::tracker_tick(const Gnss& gps, uint64_t now) {
         window_end_ = 0;
         if (!board_.listen(false)) fault_ = true;
     }
+    if (verifying_.command) {
+        // Keep reporting on the old SF until a real stream proves the change.
+        // A timeout restores the old target on the next UART poll, without a settings write.
+        if (now >= verifying_.expires) {
+            response_ = {Kind::Error, state_.profile, 0, verifying_.command};
+            verifying_ = {};
+        } else if (gps.verified(now, gps_target_ms())) {
+            apply(verifying_.desired, verifying_.command);
+            verifying_ = {};
+        }
+    }
     const auto config = settings(state_.profile);
-    if (!gps_awake_ && now + warmup >= next_sample_) {
+    if (!gps_awake_ && (verifying_.command || now + warmup >= next_sample_)) {
         if (!board_.gps_power(true)) fault_ = true;
         gps_awake_ = true;
     }
@@ -161,7 +196,7 @@ void Node::tracker_tick(const Gnss& gps, uint64_t now) {
     if (due && (response_.reply_to || board_.now() < allowed_at_)) return;
     // A slow sample belongs to a report. Scheduler jitter must not consume
     // it on an idle tick just before the radio becomes eligible to send.
-    const bool faster = config.gps_ms < config.seconds * 1000;
+    const bool faster = config.gps_ms < config.radio_ms;
     const bool sample = now >= next_sample_ && (due || faster);
     if (due) report(gps, sample);
     if (sample) {
@@ -170,7 +205,7 @@ void Node::tracker_tick(const Gnss& gps, uint64_t now) {
         next_sample_ = now + config.gps_ms;
         if (faster) next_sample_ = std::min(next_sample_, next_report_);
     }
-    if (gps_awake_ && next_sample_ > now + warmup + 5000) {
+    if (gps_awake_ && !verifying_.command && next_sample_ > now + warmup + 5000) {
         if (!board_.gps_power(false)) fault_ = true;
         gps_awake_ = false;
     }
@@ -179,7 +214,8 @@ void Node::tracker_tick(const Gnss& gps, uint64_t now) {
 void Node::receive(const Frame& frame, int rssi, int snr10) {
     if (fault_ || !state_.armed) return;
     const bool tracker = state_.role == Role::Tracker;
-    if (tracker && (!window_end_ || board_.now() >= window_end_)) return;
+    const auto received_at = board_.now();
+    if (tracker && (!window_end_ || received_at >= window_end_ || verifying_.command || response_.reply_to)) return;
     Message m{};
     if (!open(radio_key_, tracker ? Role::Receiver : Role::Tracker, frame, m) ||
         m.counter <= state_.received || (tracker && m.reply_to != sent_)) return;
@@ -190,7 +226,7 @@ void Node::receive(const Frame& frame, int rssi, int snr10) {
     }
     state_.received = m.counter;
     if (tracker) handle_command(m);
-    else handle_report(m, rssi, snr10);
+    else handle_report(m, rssi, snr10, received_at);
 }
 
 void Node::handle_command(const Message& m) {
@@ -199,26 +235,45 @@ void Node::handle_command(const Message& m) {
         fault_ = true;
         return;
     }
-    // An ACK describes committed state, not just packet reception. Repeating SET is idempotent.
-    if (m.kind == Kind::Set && m.profile != state_.profile) {
-        if (!save(m.profile)) {
-            response_ = {Kind::Error, state_.profile, 0, m.counter};
+    if (m.kind == Kind::Probe) {
+        response_ = {Kind::Peer, state_.profile, 0, m.counter};
+        return;
+    }
+    const auto desired = m.kind == Kind::Get ? state_.profile : m.profile;
+    if (fast(desired) || fast(state_.profile)) {
+        verifying_ = {desired, m.counter, board_.now() + verification_ms};
+        return;
+    }
+    apply(desired, m.counter);
+}
+
+// A successful SET (including a retry) describes measured and committed state.
+void Node::apply(Profile desired, uint64_t command) {
+    if (desired != state_.profile) {
+        if (!save(desired)) {
+            response_ = {Kind::Error, state_.profile, 0, command};
             return;
         }
         const auto config = settings(state_.profile);
         const auto now = board_.now();
-        next_report_ = now + 1000ULL * config.seconds;
-        next_sample_ = now + std::min(config.gps_ms, 1000 * config.seconds);
+        next_report_ = now + config.radio_ms;
+        next_sample_ = now + std::min(config.gps_ms, config.radio_ms);
     }
-    response_ = {Kind::Applied, state_.profile, 0, m.counter};
+    response_ = {Kind::Applied, state_.profile, 0, command};
 }
 
-void Node::handle_report(const Message& m, int rssi, int snr10) {
+void Node::handle_report(const Message& m, int rssi, int snr10, uint64_t received_at) {
     char token[16];
-    usb_token(token, m.profile);
-    if (m.kind == Kind::Applied || m.kind == Kind::Error) {
-        if (!session_[0] || request_.sent != m.reply_to) return;
-        if (m.kind == Kind::Error || (request_.kind == Kind::Set && m.profile != request_.desired) ||
+    const bool configuring = m.kind == Kind::Configuring;
+    usb_token(token, m.profile, configuring || m.kind == Kind::Unverified);
+    if (m.kind == Kind::Applied || m.kind == Kind::Error || m.kind == Kind::Peer) {
+        if (!session_[0] || request_.sent != m.reply_to || received_at >= request_.expires) return;
+        if (request_.kind == Kind::Probe && m.kind == Kind::Peer && settings(m.profile).sf == sf_) {
+            peer_cfg2_ = true;
+            output("LL1 PEER %s CFG2", session_);
+            request_ = {};
+        } else if (m.kind != Kind::Applied || request_.kind == Kind::Probe ||
+            (request_.kind == Kind::Set && m.profile != request_.desired) ||
             !save(m.profile) || !retune(settings(m.profile).sf)) {
             fail_request();
         } else {
@@ -230,17 +285,17 @@ void Node::handle_report(const Message& m, int rssi, int snr10) {
     // A real report resolves an interrupted handover even without a USB host.
     // It is not a substitute for an ACK to a specific command.
     if (settings(m.profile).sf != sf_) return;
-    if (!save(m.profile)) {
+    // A provisional report on the old SF must not discard the new listening hint.
+    if (!configuring && !save(m.profile)) {
         fault_ = true;
         return;
     }
     if (!session_[0]) return;
-    // Wait for the next observed report rather than transmitting to a sleeping tracker.
-    const auto now = board_.now();
-    if (request_.kind != Kind{} && request_.tries < max_attempts && now >= request_.due) {
+    // Anchor deadlines before any flash or USB latency. Skip a missed slot.
+    if (!configuring && request_.kind != Kind{} && request_.tries < max_attempts && received_at >= request_.due) {
         request_.report = m.counter;
-        request_.due = now + turnaround;
-        request_.window = now + 200;
+        request_.due = received_at + timings(sf_).turnaround_ms;
+        request_.window = received_at + timings(sf_).deadline_ms;
     }
     const auto count = static_cast<unsigned long long>(m.counter);
     if (m.kind == Kind::Position) {
@@ -255,8 +310,8 @@ void Node::handle_report(const Message& m, int rssi, int snr10) {
 uint64_t Node::eco_sleep_ms() const {
     const auto now = board_.now();
     const auto config = settings(state_.profile);
-    if (!state_.armed || fault_ || state_.role != Role::Tracker || config.seconds != 300 || config.gps_ms != 300000 ||
-        window_end_ || response_.reply_to || next_report_ <= now + 25000) return 0;
+    if (!state_.armed || fault_ || state_.role != Role::Tracker || config.radio_ms != 300000 || config.gps_ms != 300000 ||
+        window_end_ || verifying_.command || response_.reply_to || next_report_ <= now + 25000) return 0;
     return next_report_ - now - 20000; // leave time for reboot and fresh GNSS reception
 }
 }  // namespace luna

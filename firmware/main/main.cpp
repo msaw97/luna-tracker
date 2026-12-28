@@ -25,7 +25,7 @@ namespace {
 constexpr gpio_num_t gnss_enable = GPIO_NUM_1;
 constexpr gpio_num_t dio1 = GPIO_NUM_39;
 constexpr uart_port_t gnss_port = UART_NUM_1;
-constexpr const char* fields[] = {"armed", "profile", "reserved", "received", "settings1"};
+constexpr const char* fields[] = {"armed", "profile", "reserved", "received", "settings1", "settings2"};
 
 #ifdef LUNA_HAS_OTA
 class SerialPort final : public UpdatePort {
@@ -44,13 +44,14 @@ public:
 };
 #endif
 
-class Xiao final : public Board {
+class Xiao final : public Board, public GnssPort {
     nvs_handle_t nvs_{};
     EspHal hal_{7, 8, 9}; // SCK, MISO, MOSI
     Module module_{&hal_, 41, dio1, 42, 40}; // NSS, DIO1, reset, busy
     SX1262 radio_{&module_};
     bool listening_{};
-    bool tracker_{};
+    bool tracker_{}, gps_awake_{}, reset_gps_{};
+    uint64_t drained_at_{};
 #ifdef LUNA_HAS_OTA
     MaintenanceButton button_;
     Role role_{};
@@ -82,11 +83,12 @@ class Xiao final : public Board {
         cfg.stop_bits = UART_STOP_BITS_1;
         cfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
         cfg.source_clk = UART_SCLK_DEFAULT;
+        gps_awake_ = reset_gps_ = true;
         gpio_deep_sleep_hold_dis();
         return gpio_set_direction(gnss_enable, GPIO_MODE_OUTPUT) == ESP_OK &&
                gpio_set_level(gnss_enable, 1) == ESP_OK && gpio_hold_dis(gnss_enable) == ESP_OK &&
                uart_param_config(gnss_port, &cfg) == ESP_OK &&
-               uart_set_pin(gnss_port, UART_PIN_NO_CHANGE, 44, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK &&
+               uart_set_pin(gnss_port, 43, 44, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) == ESP_OK &&
                uart_driver_install(gnss_port, 2048, 0, 0, nullptr, 0) == ESP_OK;
     }
 
@@ -122,14 +124,17 @@ public:
         const auto result = nvs_get_u64(nvs_, "settings1", &saved);
         if (result == ESP_ERR_NVS_NOT_FOUND) saved = profile;
         else if (result != ESP_OK || saved > 0xffff) return false;
-        s.profile = static_cast<Profile>(saved & 0xff);
-        s.candidate = static_cast<Profile>(saved >> 8);
-        return period(s.profile) && (s.candidate == Profile::None ||
-            (s.role == Role::Receiver && period(s.candidate) && settings(s.candidate).sf != settings(s.profile).sf));
+        if (!load_settings(s, saved, false)) return false;
+        const auto ext = nvs_get_u64(nvs_, "settings2", &saved);
+        return ext == ESP_ERR_NVS_NOT_FOUND || (ext == ESP_OK && load_settings(s, saved, true));
     }
 
     bool persist(Field field, uint64_t value) override {
         uint64_t actual{};
+        if (field == Field::Extension && !value) {
+            return nvs_erase_key(nvs_, "settings2") == ESP_OK && nvs_commit(nvs_) == ESP_OK &&
+                   nvs_get_u64(nvs_, "settings2", &actual) == ESP_ERR_NVS_NOT_FOUND;
+        }
         return nvs_set_u64(nvs_, fields[static_cast<unsigned>(field)], value) == ESP_OK &&
                nvs_commit(nvs_) == ESP_OK && read(field, actual) && actual == value;
     }
@@ -164,16 +169,51 @@ public:
     }
 
     bool gps_power(bool awake) override {
-        return tracker_ && gpio_set_level(gnss_enable, awake) == ESP_OK &&
-               (!awake || uart_flush_input(gnss_port) == ESP_OK);
+        if (!tracker_ || gpio_set_level(gnss_enable, awake) != ESP_OK) return false;
+        gps_awake_ = awake;
+        reset_gps_ = true;
+        return true;
+    }
+
+    bool baud(unsigned rate) override {
+        if (uart_wait_tx_done(gnss_port, 0) != ESP_OK || uart_set_baudrate(gnss_port, rate) != ESP_OK) return false;
+        reset_gps_ = uart_flush_input(gnss_port) != ESP_OK;
+        return true;
+    }
+
+    bool write(std::string_view sentence) override {
+        // No software TX buffer. Only this task writes; require an idle FIFO big enough for a whole command.
+        return sentence.size() <= UART_HW_FIFO_LEN(gnss_port) && uart_wait_tx_done(gnss_port, 0) == ESP_OK &&
+               uart_tx_chars(gnss_port, sentence.data(), sentence.size()) == static_cast<int>(sentence.size());
+    }
+
+    void poll_gps(Gnss& gps, unsigned target_ms) {
+        const auto stamp = now();
+        size_t pending{};
+        if (reset_gps_ || stamp - drained_at_ >= target_ms ||
+            uart_get_buffered_data_len(gnss_port, &pending) != ESP_OK || pending > 256) {
+            // A long TX/flash stall may queue several fixes. Drop the backlog;
+            // never turn a batch into a stream of apparently new measurements.
+            if (reset_gps_) gps.reset();
+            else gps.discard();
+            reset_gps_ = uart_flush_input(gnss_port) != ESP_OK;
+        } else if (pending) {
+            char data[256];
+            const int count = uart_read_bytes(gnss_port, data, pending, 0);
+            // The oldest possible receipt is the preceding drain, not the end of a blocking TX.
+            for (int i = 0; i < count; ++i) gps.feed(data[i], drained_at_);
+            if (count != static_cast<int>(pending)) reset_gps_ = true;
+        }
+        drained_at_ = stamp;
+        if (!reset_gps_) gps.poll(*this, stamp, target_ms);
     }
 
     bool tune(unsigned sf) override {
-        if (sf < 7 || sf > 10 || radio_.standby() != RADIOLIB_ERR_NONE ||
+        if (sf < 5 || sf > 10 || radio_.standby() != RADIOLIB_ERR_NONE ||
             radio_.setSpreadingFactor(sf) != RADIOLIB_ERR_NONE) return false;
         listening_ = false;
         const auto airtime = radio_.getTimeOnAir(Frame{}.size());
-        const auto spec = timing[sf - 7];
+        const auto spec = timings(sf);
         return airtime >= spec.airtime_us - 1000 && airtime <= spec.max_ms * 1000;
     }
 
@@ -242,10 +282,7 @@ public:
             }
         }
 #endif
-        if (tracker_) {
-            n = uart_read_bytes(gnss_port, buf, sizeof(buf), 0);
-            for (int i = 0; i < n; ++i) gps.feed(buf[i], now());
-        }
+        if (tracker_ && gps_awake_) poll_gps(gps, node.gps_target_ms());
         if (listening_ && gpio_get_level(dio1)) {
             Frame frame{};
             if (radio_.getPacketLength() == frame.size() &&

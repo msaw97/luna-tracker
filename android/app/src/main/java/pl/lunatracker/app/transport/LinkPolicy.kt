@@ -3,6 +3,8 @@ package pl.lunatracker.app.transport
 import java.util.concurrent.atomic.AtomicReference
 import pl.lunatracker.app.protocol.ChangeState
 import pl.lunatracker.app.protocol.LinkSettings
+import pl.lunatracker.app.protocol.LunaRadioLinkSession
+import pl.lunatracker.app.protocol.ProbeState
 import pl.lunatracker.app.protocol.Snapshot
 
 data class LinkState(
@@ -11,26 +13,49 @@ data class LinkState(
 )
 
 internal fun Snapshot.disconnected(): Snapshot = copy(
-    readyAtMs = null, reportSeconds = null, settings = null, configSupported = false,
-    change = ChangeState.IDLE, requested = null,
+    readyAtMs = null, settings = null, gpsRateUnverified = false, configSupported = false,
+    receiverCfg2 = false, probe = ProbeState.UNCHECKED, change = ChangeState.IDLE, requested = null,
 )
+
+internal sealed interface SettingsCommand {
+    fun start(session: LunaRadioLinkSession, now: Long): ByteArray?
+
+    data object Probe : SettingsCommand {
+        override fun start(session: LunaRadioLinkSession, now: Long) = session.probe(now)
+    }
+
+    data class Apply(val value: LinkSettings, val baseline: LinkSettings, val unverified: Boolean) : SettingsCommand {
+        override fun start(session: LunaRadioLinkSession, now: Long): ByteArray? {
+            // A new report may have arrived after the main thread checked the confirmation.
+            if (session.snapshot.settings != baseline || session.snapshot.gpsRateUnverified != unverified) return null
+            return session.configure(value, now)
+        }
+    }
+}
 
 /** A single handoff per attempt. Only take() runs on the USB worker. */
 internal class SettingsMailbox {
-    private val outgoing = AtomicReference<LinkSettings?>()
+    private val outgoing = AtomicReference<SettingsCommand?>()
     private var submitting = false
 
     fun offer(state: LinkState, settings: LinkSettings) {
+        val baseline = state.radio.settings ?: return
         if (submitting || state.status != "READY" || !state.radio.canRequest(settings)) return
         submitting = true
-        outgoing.set(settings)
+        outgoing.set(SettingsCommand.Apply(settings, baseline, state.radio.gpsRateUnverified))
     }
 
-    fun take(): LinkSettings? = outgoing.getAndSet(null)
+    fun offerProbe(state: LinkState) {
+        if (submitting || state.status != "READY" || !state.radio.canProbe) return
+        submitting = true
+        outgoing.set(SettingsCommand.Probe)
+    }
 
-    fun published(state: LinkState) {
-        // Block double taps even between take() and the main thread seeing PENDING.
-        if (state.radio.change == ChangeState.PENDING) submitting = false
+    fun take(): SettingsCommand? = outgoing.getAndSet(null)
+
+    fun handoffPublished() {
+        // Block double taps until the main thread sees PENDING or a changed baseline.
+        submitting = false
     }
 }
 

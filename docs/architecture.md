@@ -5,7 +5,7 @@
 ## Hardware and firmware
 
 ```text
-L76K ── RMC, 9600 baud ──► Transmitter ── LoRa reports ──► Receiver ── LL1 over USB ──► Android
+L76K ◄── PCAS / RMC ──► Transmitter ── LoRa reports ──► Receiver ── LL1 over USB ──► Android
 ```
 
 Both ends use a Seeed XIAO ESP32S3 with a Wio-SX1262 and **the same firmware image**: native C++20 on ESP-IDF 5.5.x with RadioLib 8.0.0. [Android USB setup](phone-setup.md) or the Setup Station assigns the roles, not the build.
@@ -22,11 +22,11 @@ The station can query settings and select [three presets](pairing.md#setup-stati
 
 ## Tracker settings
 
-**Map → Settings** (Polish: **Ustawienia**) replaces Modes with three sliders: GPS sampling interval **G** (default 1 s), LoRa report interval **T** (10 s) and spreading factor **SF** (7). Higher SF can help with weak signals but takes more airtime. The longer interval must be a multiple of the shorter; [airtime limits](radio-evidence.md#airtime-budget) also constrain T. Both 0.2 s options are preview-only.
+**Map → Settings** (Polish: **Ustawienia**) replaces Modes with three sliders: GPS sampling interval **G** (default 1 s), LoRa report interval **T** (10 s) and spreading factor **SF** (7). Higher SF can help with weak signals but takes more airtime. The longer interval must be a multiple of the shorter; [airtime limits](radio-evidence.md#airtime-budget) also constrain T. [CFG2](faster-tracking.md) adds specific combinations down to 0.2 s. The fastest report interval requires SF5 and trades link margin for speed.
 
-1. Compare offline. **Defaults** resets only the preview. **Adjust LoRa packets** suggests the nearest aligned interval within budget and changes only the preview. Once connected, **Use reported values** discards edits and follows incoming reports.
-2. **Update both boards first.** Connect the Receiver over USB and wait for its `CFG1` capability and a report. `CFG1` identifies Receiver support only. Do not downgrade to pre-CFG1 firmware after custom changes.
-3. For a valid change, tap **Apply**, compare the reported and proposed values, then confirm **Apply**. Only then does Android send `CONFIG`. Keep USB connected: the Receiver waits for a report to send the command over LoRa. Only a matching `APPLIED` confirms it. If interrupted or timed out, the outcome is unknown; reconnect and check the next report before retrying.
+1. Compare offline. **Defaults** and suggestions only change the preview. A suggestion can also change GPS or SF if no LoRa interval works on the selected row. **Use reported values** discards edits and follows incoming reports.
+2. Connect the Receiver over USB and wait for its capabilities and a report. For CFG2, explicitly **check compatibility**. This sends a read-only radio probe after a report. Both the Receiver announcement and a matching authenticated Transmitter reply are required in this USB session. No probe runs just because a slider moved.
+3. Tap **Apply**, compare the reported and proposed values, then confirm **Apply**. Only then does Android send `CONFIG` or `CONFIG2`. Keep USB connected: the Receiver waits for a report to send the command over LoRa. Only a matching `APPLIED` confirms it. If interrupted or timed out, the outcome is unknown; reconnect and check the next report before retrying.
 
 ## Android reception
 
@@ -40,6 +40,8 @@ The station can query settings and select [three presets](pairing.md#setup-stati
 
 | Settings | G | T | Stale fix: age ≥ 2 × max(G, T) | Radio silence: no contact ≥ 3T |
 |---|---:|---:|---:|---:|
+| CFG2, SF5 | 0.2 s | 0.2 s | 0.4 s | 0.6 s |
+| CFG2, SF7 | 0.2 s | 0.8 s | 1.6 s | 2.4 s |
 | `active` | 1 s | 1 s | 2 s | 3 s |
 | `walk` (default) | 1 s | 10 s | 20 s | 30 s |
 | `eco` | 300 s | 300 s | 600 s | 900 s |

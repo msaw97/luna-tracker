@@ -172,7 +172,9 @@ def print_status(rows):
 def format_period(fields):
     if 'gps_ms' not in fields:
         return f"{fields['period_s']} s"
-    return f"GPS {fields['gps_ms']} ms  ·  radio {fields['period_s']} s  ·  SF{fields['sf']}"
+    radio = f"{fields['period_ms']} ms" if 'period_ms' in fields else f"{fields['period_s']} s"
+    warning = '  ·  GPS rate unverified' if fields.get('gps_rate_verified') is False else ''
+    return f"GPS {fields['gps_ms']} ms  ·  radio {radio}  ·  SF{fields['sf']}{warning}"
 
 
 def receiver_session(args, port):

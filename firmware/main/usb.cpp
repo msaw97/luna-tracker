@@ -21,14 +21,19 @@ bool parse_key(std::string_view text, Key& key) {
     return std::any_of(key.begin(), key.end(), [&](auto v) { return v != key[0]; });
 }
 
-Profile parse_settings(std::string_view value) {
+Profile parse_settings(std::string_view value, bool cfg2) {
     Settings s{};
-    for (auto part : {&s.gps_ms, &s.seconds, &s.sf}) {
+    for (auto part : {&s.gps_ms, &s.radio_ms, &s.sf}) {
         if (value.empty() || value.front() == '0') return Profile::None;
         auto end = value.data() + value.size();
         const auto [stop, error] = std::from_chars(value.data(), end, *part);
         if (error != std::errc{}) return Profile::None;
-        if (part == &s.sf) return stop == end ? profile_for(s) : Profile::None;
+        if (part == &s.sf) {
+            if (stop != end || (!cfg2 && s.radio_ms > 300)) return Profile::None;
+            if (!cfg2) s.radio_ms *= 1000;
+            const auto profile = profile_for(s);
+            return fast(profile) == cfg2 ? profile : Profile::None;
+        }
         if (stop == end || *stop != ':') return Profile::None;
         value.remove_prefix(stop - value.data() + 1);
     }
@@ -93,6 +98,7 @@ bool Node::command(std::string_view line) {
     }
     if (verb == "INFO" && args.empty()) {
         session_[0] = 0;
+        peer_cfg2_ = false;
         request_ = {};
         std::memcpy(setup_, nonce.data(), 16);
         char proof[65] = "-";
@@ -141,17 +147,22 @@ bool Node::command(std::string_view line) {
     if (!state_.armed || state_.role != Role::Receiver) return false;
     if (verb == "HELLO" && args.empty()) {
         setup_[0] = 0;
+        peer_cfg2_ = false;
         request_ = {};
         std::memcpy(session_, nonce.data(), 16);
         output("LL1 READY %s", session_);
         output("LL1 CAPS %s CFG1", session_);
+        output("LL1 CAPS %s CFG2", session_);
         return true;
     }
     if (nonce != session_ || request_.kind != Kind{}) return false;
     if (verb == "GET" && args.empty()) {
         request_.kind = Kind::Get;
-    } else if ((verb == "SET" || verb == "CONFIG") && args.starts_with(' ')) {
-        const auto desired = verb == "SET" ? parse_period(args.substr(1)) : parse_settings(args.substr(1));
+    } else if (verb == "PROBE" && args.empty()) {
+        peer_cfg2_ = false;
+        request_.kind = Kind::Probe;
+    } else if ((verb == "SET" || verb == "CONFIG" || (verb == "CONFIG2" && peer_cfg2_)) && args.starts_with(' ')) {
+        const auto desired = verb == "SET" ? parse_period(args.substr(1)) : parse_settings(args.substr(1), verb == "CONFIG2");
         if (desired == Profile::None) return false;
         request_.kind = Kind::Set;
         request_.desired = desired;

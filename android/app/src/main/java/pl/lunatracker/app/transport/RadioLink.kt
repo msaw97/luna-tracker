@@ -68,6 +68,11 @@ object RadioLink {
         }
     }
 
+    fun checkCompatibility(readyAtMs: Long) = onMain {
+        val source = state.value
+        if (source.radio.readyAtMs == readyAtMs) current?.commands?.offerProbe(source)
+    }
+
     fun disconnect() = onMain { disconnectWith("STOPPED") }
 
     private fun onMain(block: () -> Unit) {
@@ -76,9 +81,9 @@ object RadioLink {
 
     internal fun find(token: String?): Attempt? = current?.takeIf { it.token == token }
 
-    internal fun publish(attempt: Attempt, value: LinkState) = onMain {
+    internal fun publish(attempt: Attempt, value: LinkState, handoff: Boolean = false) = onMain {
         if (current === attempt) {
-            attempt.commands.published(value)
+            if (handoff) attempt.commands.handoffPublished()
             updates.value = value
             attempt.service?.updateNotification(attempt, value)
         }

@@ -9,7 +9,7 @@ Both Wio-SX1262 radios use the same [Luna RadioLink firmware](luna-radiolink.md)
 | Parameter | Value |
 |---|---|
 | EU centre frequency | 869.525 MHz |
-| LoRa modulation | SF7–10, 250 kHz bandwidth, coding rate 4/5 |
+| LoRa modulation | SF5–10, 250 kHz bandwidth, coding rate 4/5 |
 | Framing | 16-symbol preamble, explicit header, payload CRC enabled |
 | Configured transmit power | 5 dBm |
 | Datagram size | Exactly 40 bytes, including protocol overhead |
@@ -22,14 +22,16 @@ Android and firmware limit regular reports to **8%** of T. At SF7 one symbol las
 
 | SF | Airtime (ms) | Upper bound (ms) | TX holdoff (ms) | Post-report RX window (ms) | Min T (s) |
 |---|---:|---:|---:|---:|---:|
-| 7 | 45.184 | 50 | 600 | 400 | 1 |
+| 5 | 14.752 | 15 | 173 | 140 | 0.2 |
+| 6 | 25.664 | 30 | 360 | 300 | 0.4 |
+| 7 | 45.184 | 50 | 600 | 400 | 0.8 |
 | 8 | 85.248 | 90 | 1080 | 500 | 2 |
 | 9 | 160.256 | 170 | 2040 | 600 | 3 |
 | 10 | 300.032 | 310 | 3720 | 800 | 5 |
 
-On startup and retune, firmware checks RadioLib’s airtime estimate against [these bounds](../firmware/main/settings.hpp) (calculated airtime minus 1 ms through the upper bound). Each radio delays transmission by **12 × the upper bound** at startup and after every transmit attempt, including commands, replies and failures. The holdoff uses the SF of that attempt. The Transmitter listens after each successful report for the window shown.
+On startup and retune, firmware checks RadioLib’s airtime estimate against [these bounds](../firmware/main/settings.hpp) (calculated airtime minus 1 ms through the upper bound). The TX holdoff at startup and after every attempt (including commands, replies and failures) is **12 × the upper bound** at SF6–10. SF5 uses **ceil(11.5 × 15 ms) = 173 ms**, giving a nominal ceiling of 15 / (15 + 173) < 8%. The holdoff uses the SF of that attempt, starts **after TX** and overlaps the post-report listen window. Command slots are [SF-specific](luna-radiolink.md#commands-and-sf-recovery).
 
-At **0.2 s** even SF7 would use 22.592% airtime and an SF10 packet would outlast the interval. This and the unsupported 5 Hz GPS option are for comparison only.
+At **0.2 s** SF7 would use 22.592% airtime and SF6 would use 12.832%. Only SF5 is allowed (7.376%). There is just 12 ms of scheduling margin above 15 + 173 ms. An ACK consumes a TX opportunity and defers the next report. Verify on-air duration, actual gaps, command reliability and separate total duty cycles on hardware; do not infer them from the scheduler.
 
 For the three SF7 presets, one report every **T** seconds gives:
 

@@ -22,7 +22,8 @@ Use a dedicated test pair, a recovery plan, antennas and stable power. These che
 
 Use an authorized [test pair](#1-prepare-the-pair) with **both boards updated**. Never downgrade to pre-CFG1 after custom changes. Stop on an unknown result; reconnect and check reports before another change.
 
-- [ ] In **Map → Settings** (**Ustawienia**), preview offline. Try 0.2 s on each slider, mismatched intervals and an over-budget SF. Check warnings and disabled **Apply**. **Adjust LoRa packets** should suggest an aligned interval, not send it.
+- [ ] In **Map → Settings** (**Ustawienia**), preview offline. Try 0.2 s on each slider, mismatched intervals and an over-budget SF. Check warnings and disabled **Apply**. Suggestions should select a complete compatible combination without sending it.
+- [ ] Follow the [CFG2 bench sequence](faster-tracking.md#bench-sequence). Check missing capabilities, the explicit probe with an old peer, boot at both UART speeds, a missing return wire, ongoing status without a fix and rollback to 1 Hz / 9600. Measure command slots and actual duty cycle before testing the fastest setting.
 - [ ] Check that missing `CFG1`, no report, unchanged values and a pending request block changes. Cancel the confirmation and verify nothing changed.
 - [ ] From `walk`, try GPS 30 s, LoRa 10 s, SF10. Confirm **Apply** and wait for `APPLIED`, not just `QUEUED`. Verify status between samples, a stale fix at 60 s of age with status continuing, and silence after 30 s without reports.
 - [ ] Check [timing](radio-evidence.md#airtime-budget) at each SF and the ACK on the old SF. Test a lost command, lost ACK and Receiver reset during handover. Verify recovery on the actual SF after USB loss, no false confirmation from a report, and no scanning on ordinary signal loss.

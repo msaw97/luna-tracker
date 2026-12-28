@@ -20,14 +20,24 @@
     <string name="settings_fast_interval">0.2 s</string>
     <string name="settings_minutes">%1$d min</string>
     <string name="settings_every">co %1$s</string>
-    <string name="settings_five_hz">co %1$s · 5 Hz</string>
+    <string name="settings_fractional">%1$s s</string>
+    <string name="settings_hz">co %1$s · %2$d Hz</string>
     <string name="settings_sf">SF%1$d</string>
-    <string name="settings_gps_preview">Tylko podgląd. Lokalizator nie obsługuje pomiarów GPS co 0.2 s (5 Hz).</string>
+    <string name="settings_invalid">Tylko podgląd. Ta kombinacja nie jest obsługiwana.</string>
     <string name="settings_radio_preview">Tylko podgląd. Przy SF%1$d wysyłka co 0.2 s zajęłaby %2$.2f%% czasu. Limit dla raportów LoRa to 8%%.</string>
     <string name="settings_packet_too_long">Tylko podgląd. Przy SF%1$d nadanie jednego pakietu trwa dłużej niż 0.2 s.</string>
     <string name="settings_too_fast">Przy SF%1$d odstęp między pakietami LoRa musi wynosić co najmniej %2$s.</string>
     <string name="settings_alignment">Ustaw odstępy GPS i LoRa tak, aby dłuższy był wielokrotnością krótszego.</string>
-    <string name="settings_adjust">Dopasuj pakiety LoRa: co %1$s</string>
+    <string name="settings_adjust">Wypróbuj: %1$s</string>
+    <string name="settings_fast_caution">Szybkie śledzenie zużywa więcej energii. Używaj SF5–6 tylko na krótkich dystansach.</string>
+    <string name="settings_unverified">Niepotwierdzona częstotliwość pomiarów GPS</string>
+    <string name="settings_legacy">Z tym odbiornikiem szybkie śledzenie jest dostępne tylko w podglądzie.</string>
+    <string name="settings_probe_hint">Szybkie śledzenie wymaga sprawdzenia zgodności przez LoRa.</string>
+    <string name="settings_probe">Sprawdź zgodność</string>
+    <string name="settings_probing">Sprawdzam przez LoRa… Nie odłączaj odbiornika.</string>
+    <string name="settings_compatible">Oba urządzenia obsługują szybkie śledzenie.</string>
+    <string name="settings_probe_failed">Brak potwierdzenia z lokalizatora. Nadal możesz używać standardowych ustawień.</string>
+    <string name="settings_probe_timeout">Minął czas oczekiwania. Połącz odbiornik ponownie, by spróbować jeszcze raz.</string>
 
     <string name="settings_offline">Brak połączenia USB · tylko podgląd</string>
     <string name="settings_detached">Odłączono odbiornik. Połącz się ponownie i sprawdź ustawienia przed kolejną zmianą.</string>
@@ -49,7 +59,7 @@
     <string name="settings_help">Parametry transmisji</string>
     <string name="settings_hide_help">Ukryj parametry</string>
     <string name="settings_help_gps">GPS: domyślnie 1 Hz. Raport zawiera najnowszą pozycję lub sam status.</string>
-    <string name="settings_help_radio">LoRa: domyślnie co 10 s, minimum 1 s przy SF7. Okno odbioru poleceń po każdym pakiecie.</string>
+    <string name="settings_help_radio">LoRa: domyślnie co 10 s przy SF7. Okno odbioru poleceń po każdym pakiecie.</string>
     <string name="settings_help_range">Wyższy SF zwiększa czułość odbiornika i wydłuża transmisję.</string>
     <string name="settings_help_airtime" formatted="false">Limit czasu nadawania: 8% dla raportów 40 B, bez odpowiedzi i ponowień.</string>
 </resources>

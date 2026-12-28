@@ -8,6 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import pl.lunatracker.app.protocol.ChangeState
 import pl.lunatracker.app.protocol.LinkSettings
+import pl.lunatracker.app.protocol.LunaRadioLinkSession
+import pl.lunatracker.app.protocol.ProbeState
 import pl.lunatracker.app.protocol.Snapshot
 
 class LinkPolicyTest {
@@ -53,8 +55,8 @@ class LinkPolicyTest {
 
     @Test fun oneHandoffUntilPendingIsPublishedAndResolved() {
         val commands = SettingsMailbox()
-        val settings = LinkSettings(5000, 15, 9)
-        val radio = Snapshot(readyAtMs = 100, contactMs = 200, reportSeconds = 10,
+        val settings = LinkSettings(5000, 15000, 9)
+        val radio = Snapshot(readyAtMs = 100, contactMs = 200,
             settings = LinkSettings(), configSupported = true)
         val ready = LinkState("READY", radio)
         commands.offer(ready.copy(status = "DETACHED"), settings)
@@ -64,25 +66,63 @@ class LinkPolicyTest {
         assertNull(commands.take())
         commands.offer(ready, settings)
         commands.offer(ready, LinkSettings())
-        assertEquals(settings, commands.take())
-        commands.published(ready)
+        assertEquals(SettingsCommand.Apply(settings, LinkSettings(), false), commands.take())
         commands.offer(ready, settings)
         assertNull(commands.take())
         val pending = ready.copy(radio = radio.copy(change = ChangeState.PENDING, requested = settings))
-        commands.published(pending)
+        commands.handoffPublished()
         commands.offer(pending, settings)
         assertNull(commands.take())
-        val done = ready.copy(radio = pending.radio.copy(change = ChangeState.APPLIED, settings = settings,
-            reportSeconds = 15))
-        commands.published(done)
+        val done = ready.copy(radio = pending.radio.copy(change = ChangeState.APPLIED, settings = settings))
         assertNull(commands.take())
         commands.offer(done, LinkSettings())
-        assertEquals(LinkSettings(), commands.take())
+        assertEquals(SettingsCommand.Apply(LinkSettings(), settings, false), commands.take())
+    }
+
+    @Test fun probeAndSettingsShareOneExplicitHandoffAndRequireTheSameBaseline() {
+        val session = LunaRadioLinkSession()
+        val nonce = session.hello().decodeToString().substringAfterLast(' ').trimEnd()
+        val commands = SettingsMailbox()
+        val fast = LinkSettings(200, 200, 5)
+        val legacy = LinkSettings(1000, 1000, 7)
+        fun feed(text: String) = session.feed(text.toByteArray(), 100, 100)
+        fun state() = session.snapshot.linkState(100)
+        feed("LL1 READY $nonce\nLL1 CAPS $nonce CFG1\nLL1 S $nonce 10 1 -99 1\n")
+        commands.offerProbe(state())
+        feed("LL1 CAPS $nonce CFG2\n")
+        commands.offerProbe(state().copy(status = "DETACHED"))
+        commands.offer(state(), fast)
+        assertNull(commands.take())
+        commands.offerProbe(state())
+        commands.offer(state(), legacy)
+        val probe = commands.take()!!
+        assertEquals(SettingsCommand.Probe, probe)
+        commands.offerProbe(state())
+        assertNull(commands.take())
+        assertEquals("LL1 PROBE $nonce\n", probe.start(session, 100)?.decodeToString())
+        commands.handoffPublished()
+        commands.offer(state(), legacy)
+        commands.offerProbe(state())
+        assertNull(commands.take())
+        feed("LL1 QUEUED $nonce\nLL1 PEER $nonce CFG2\n")
+        commands.offer(state(), fast)
+        val apply = commands.take()!!
+        feed("LL1 S $nonce U200:800:7 2 -99 1\n")
+        assertNull(apply.start(session, 100))
+        commands.handoffPublished()
+        commands.offer(state(), fast)
+        val retry = commands.take()!!
+        feed("LL1 S $nonce M200:800:7 3 -99 1\n")
+        assertNull(retry.start(session, 100))
+        commands.handoffPublished()
+        commands.offer(state(), fast)
+        assertEquals("LL1 CONFIG2 $nonce 200:200:5\n", commands.take()!!.start(session, 100)?.decodeToString())
     }
 
     @Test fun disconnectRetainsContactButNoControlStateOrCustomPeriod() {
-        val radio = Snapshot(readyAtMs = 100, reportSeconds = 15, contactMs = 500, packets = 3,
-            settings = LinkSettings(5000, 15, 9), configSupported = true,
+        val radio = Snapshot(readyAtMs = 100, contactMs = 500, packets = 3,
+            settings = LinkSettings(200, 800, 7), configSupported = true,
+            receiverCfg2 = true, probe = ProbeState.COMPATIBLE, gpsRateUnverified = true,
             change = ChangeState.PENDING, requested = LinkSettings())
         assertEquals(500L, radio.linkState(90_000).timerBaseMs())
         val disconnected = radio.disconnected()

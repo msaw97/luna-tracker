@@ -23,9 +23,9 @@ nix develop .#link --command bash -ec '
 
 Use `nix flake check` for the Setup Station and USB rules. For Android, run `luna setup android` once, then `luna apk` in the default development shell. To try the app on the [Android emulator](docs/installation.md#android-emulator), run `luna setup emulator` once, then `luna emulator` to build and open the app. The app has no simulated tracking source. Automated tests use synthetic fixtures.
 
-**Try Map → Settings** (Polish: **Ustawienia**) in the branch APK. Compare GPS sampling, LoRa reporting and speed vs range (SF7–10) offline. Moving the sliders sends nothing; **0.2 s is preview-only** for both intervals.
+**Map → Settings** (Polish: **Ustawienia**) compares GPS sampling, LoRa reporting and speed vs range (SF5–10) offline. Moving the sliders sends nothing. Defaults remain 1 s / 10 s / SF7.
 
-**Update both boards to CFG1 firmware** before trying the [settings bench checks](docs/field-test.md#settings-bench-checks). Only Android sends custom settings, after you [review and confirm](docs/architecture.md#tracker-settings). Do not downgrade to pre-CFG1 firmware after custom changes.
+[Fast tracking (CFG2)](docs/faster-tracking.md) is in source, **not in the bundled signed 0.1.0 radio image**. It needs compatible firmware on both boards, a successful compatibility check and [explicit confirmation](docs/architecture.md#tracker-settings). Start [bench checks](docs/field-test.md#settings-bench-checks) at 0.2 s GPS / 1 s LoRa / SF7. The 0.2 s LoRa target is SF5 only, not a measured result. Restore `walk` and verify both boards before returning to CFG1.
 
 ## Documentation
 

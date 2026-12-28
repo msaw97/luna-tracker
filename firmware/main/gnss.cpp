@@ -1,5 +1,6 @@
 #include "gnss.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <iterator>
@@ -10,6 +11,29 @@ namespace {
 
 using std::size_t;
 using std::string_view;
+
+// Quectel L76K GNSS Protocol Specification V1.1, §§2.3.1–2.3.3. Volatile only.
+constexpr string_view rmc_only = "$PCAS03,0,0,0,0,1,0,0,0,0,0,,,0,0*03\r\n";
+constexpr string_view baud_9600 = "$PCAS01,1*1D\r\n";
+constexpr string_view baud_115200 = "$PCAS01,5*19\r\n";
+constexpr string_view rate_1000 = "$PCAS02,1000*2E\r\n";
+constexpr string_view rate_500 = "$PCAS02,500*1A\r\n";
+constexpr string_view rate_200 = "$PCAS02,200*1D\r\n";
+constexpr unsigned guard_ms = 150; // Even the longest command takes <40 ms at 9600.
+constexpr unsigned silence_ms = 2400; // Stay locked through a missing 1 Hz sentence.
+
+unsigned desired_baud(unsigned target_ms) {
+    if (target_ms == 1000) return 9600;
+    if (target_ms == 500 || target_ms == 200) return 115200;
+    return 0;
+}
+
+// Allow a blocking SF7 transmission (~50 ms), polling and sentence length jitter.
+constexpr unsigned tolerance_ms = 75;
+
+bool matches(uint64_t elapsed, unsigned expected) {
+    return elapsed >= expected - tolerance_ms && elapsed <= expected + tolerance_ms;
+}
 
 int hex(char c) {
     if (c >= '0' && c <= '9') return c - '0';
@@ -115,10 +139,11 @@ void Gnss::finish(uint64_t now_ms) {
     if (!checked_rmc(body)) return;
     body.remove_suffix(3); // *HH
     string_view fields[14]{};
-    for (size_t i = 0;; ++i) {
-        if (i == std::size(fields)) return;
+    size_t count = 0;
+    for (;;) {
+        if (count == std::size(fields)) return;
         const auto comma = body.find(',');
-        fields[i] = body.substr(0, comma);
+        fields[count++] = body.substr(0, comma);
         if (comma == string_view::npos) break;
         body.remove_prefix(comma + 1);
     }
@@ -126,20 +151,137 @@ void Gnss::finish(uint64_t now_ms) {
     // Void sentences often omit time or coordinates. Keep the UTC high-water mark.
     if (fields[2] == "V" || fields[12] == "N") {
         active_ = false;
+        if (fields[2] == "V" && count >= 10) sample(now_ms);
         return;
     }
     Fix next{};
     if (fields[2] != "A" || !utc_ms(fields[1], fields[9], next.unix_ms) ||
-        next.unix_ms <= fix_.unix_ms ||
         !coordinate(fields[3], fields[4], true, next.lat_e7) ||
         !coordinate(fields[5], fields[6], false, next.lon_e7) ||
         (next.lat_e7 == 0 && next.lon_e7 == 0)) {
         return;
     }
 
+    if (next.unix_ms <= fix_.unix_ms) {
+        // Still the right UART speed, but repeated fixes must not look like a slower rate.
+        probe_at_ = now_ms + silence_ms;
+        cadence_ = {};
+        return;
+    }
     fix_ = next;
     received_ms_ = now_ms;
     active_ = true;
+    sample(now_ms);
+}
+
+void Gnss::sample(uint64_t now_ms) {
+    probe_at_ = now_ms + silence_ms;
+    dwell_ms_ = probe_ms;
+    unsigned interval = 0;
+    if (cadence_.started && now_ms >= cadence_.last_ms) {
+        const auto elapsed = now_ms - cadence_.last_ms;
+        for (unsigned ms : {200u, 500u, 1000u}) {
+            if (matches(elapsed, ms)) interval = ms;
+        }
+    }
+    // Check both intervals and their span. A 50 ms stall can shift a sentence,
+    // but a steady 250 ms stream is not 5 Hz.
+    const bool confirmed = interval && interval == cadence_.interval_ms &&
+                           matches(now_ms - cadence_.previous_ms, 2 * interval);
+    cadence_ = {now_ms, cadence_.last_ms, interval, true, confirmed};
+}
+
+unsigned Gnss::observed(uint64_t now_ms) const {
+    if (!cadence_.confirmed || now_ms < cadence_.last_ms ||
+        now_ms - cadence_.last_ms > cadence_.interval_ms + tolerance_ms) return 0;
+    return cadence_.interval_ms;
+}
+
+bool Gnss::verified(uint64_t now_ms, unsigned target_ms) const {
+    return !pending_baud_ && baud_ == desired_baud(target_ms) && observed(now_ms) == target_ms;
+}
+
+void Gnss::discard() {
+    used_ = 0;
+    active_ = false;
+    cadence_ = {};
+}
+
+void Gnss::reset() {
+    discard();
+    retry_ = {};
+    pending_baud_ = 0;
+    rmc_selected_ = false;
+    probe_at_ = 0;
+    dwell_ms_ = probe_ms;
+    // Keep baud_, fix_.unix_ms and the TX drain deadline of any queued command.
+}
+
+void Gnss::listen(GnssPort &port, uint64_t now_ms, unsigned baud) {
+    if (port.baud(baud)) baud_ = baud;
+    used_ = 0;
+    cadence_ = {};
+    probe_at_ = now_ms + dwell_ms_;
+}
+
+void Gnss::poll(GnssPort &port, uint64_t now_ms, unsigned target_ms) {
+    if (now_ms < quiet_until_) return;
+    // Follow an enqueued PCAS01 even if the target has changed in the meantime.
+    if (pending_baud_) {
+        listen(port, now_ms, pending_baud_);
+        pending_baud_ = 0;
+        return;
+    }
+    if (!probe_at_) probe_at_ = now_ms + dwell_ms_;
+    if (now_ms >= probe_at_) {
+        // Passive discovery also recovers a missed baud command or a module reboot.
+        rmc_selected_ = false;
+        listen(port, now_ms, baud_ == 9600 ? 115200 : 9600);
+        dwell_ms_ = std::min(dwell_ms_ + probe_ms, 3 * probe_ms);
+        return;
+    }
+
+    const unsigned wanted = desired_baud(target_ms);
+    if (!wanted || !cadence_.started) return;
+    if (verified(now_ms, target_ms)) {
+        retry_ = {};
+        rmc_selected_ = false;
+        return;
+    }
+
+    // On the way up a single fresh RMC proves communication at each speed. On
+    // discovery at 115200 first measure the existing rate to avoid needless writes.
+    // On the way down require measured 1 Hz *before* going back to 9600.
+    const bool fast = wanted == 115200;
+    const unsigned rate = observed(now_ms);
+    if (!rate && !(fast && (baud_ == 9600 || rmc_selected_))) return;
+    if (now_ms < cadence_.last_ms || now_ms - cadence_.last_ms > 1000 + tolerance_ms) return;
+    const bool change_baud = baud_ != wanted && (fast || rate == 1000);
+    if (retry_.target_ms != target_ms || retry_.changing_baud != change_baud) {
+        retry_ = {target_ms, change_baud};
+    }
+    if (now_ms < retry_.at_ms) return;
+
+    // At most one port operation per poll. A successful enqueue is not an ACK.
+    string_view command;
+    if (fast && !rmc_selected_) command = rmc_only;
+    else if (change_baud) command = fast ? baud_115200 : baud_9600;
+    else command = target_ms == 200 ? rate_200 : target_ms == 500 ? rate_500 : rate_1000;
+    if (!port.write(command)) {
+        quiet_until_ = now_ms + 500; // Bound retries even if the target keeps changing.
+    } else {
+        quiet_until_ = now_ms + guard_ms;
+        if (command == rmc_only) {
+            rmc_selected_ = true;
+            return;
+        }
+        cadence_ = {};
+        if (change_baud) pending_baud_ = wanted;
+        else rmc_selected_ = false;
+    }
+    // Back off both rejected writes and commands silently ignored by the module.
+    retry_.at_ms = now_ms + retry_.delay_ms;
+    retry_.delay_ms = std::min(2 * retry_.delay_ms, 30000u);
 }
 
 bool Gnss::latest(uint64_t now_ms, Fix &out) const {

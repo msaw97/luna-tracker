@@ -22,14 +22,24 @@
     <string name="settings_fast_interval">0.2 s</string>
     <string name="settings_minutes">%1$d min</string>
     <string name="settings_every">every %1$s</string>
-    <string name="settings_five_hz">every %1$s · 5 Hz</string>
+    <string name="settings_fractional">%1$s s</string>
+    <string name="settings_hz">every %1$s · %2$d Hz</string>
     <string name="settings_sf">SF%1$d</string>
-    <string name="settings_gps_preview">GPS every 0.2 s is for comparison only. The tracker firmware does not yet support 5 Hz.</string>
+    <string name="settings_invalid">Preview only. This combination is not supported.</string>
     <string name="settings_radio_preview">Preview only. At SF%1$d, sending every 0.2 s would use %2$.2f%% of the airtime. The design limit for reports is 8%%.</string>
     <string name="settings_packet_too_long">Preview only. At SF%1$d a single packet takes longer than 0.2 s to transmit.</string>
     <string name="settings_too_fast">For SF%1$d, allow at least %2$s between LoRa packets to leave time for other transmissions.</string>
     <string name="settings_alignment">Choose GPS and LoRa intervals so the longer one is a multiple of the shorter one.</string>
-    <string name="settings_adjust">Adjust LoRa packets: every %1$s</string>
+    <string name="settings_adjust">Try: %1$s</string>
+    <string name="settings_fast_caution">Fast tracking uses more power. Use SF5–6 at short range only.</string>
+    <string name="settings_unverified">GPS sampling rate unverified</string>
+    <string name="settings_legacy">Fast tracking is preview only on this receiver.</string>
+    <string name="settings_probe_hint">Fast tracking requires a LoRa compatibility check.</string>
+    <string name="settings_probe">Check compatibility</string>
+    <string name="settings_probing">Checking via LoRa… Keep the receiver connected.</string>
+    <string name="settings_compatible">Both devices support fast tracking.</string>
+    <string name="settings_probe_failed">Tracker support not confirmed. Standard settings remain available.</string>
+    <string name="settings_probe_timeout">Check timed out. Reconnect the receiver to try again.</string>
 
     <string name="settings_offline">USB disconnected · preview only</string>
     <string name="settings_detached">Receiver disconnected. Reconnect and check the settings before making another change.</string>
@@ -51,7 +61,7 @@
     <string name="settings_help">Transmission parameters</string>
     <string name="settings_hide_help">Hide parameters</string>
     <string name="settings_help_gps">GPS: 1 Hz by default. Reports carry the latest fix or status only.</string>
-    <string name="settings_help_radio">LoRa: 10 s default interval, 1 s minimum at SF7. Command window after each packet.</string>
+    <string name="settings_help_radio">LoRa: 10 s at SF7 by default. Command window after each packet.</string>
     <string name="settings_help_range">Higher SF improves receiver sensitivity and increases airtime.</string>
     <string name="settings_help_airtime" formatted="false">Airtime budget: 8% for 40-byte reports, excluding replies and retries.</string>
 </resources>

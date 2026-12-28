@@ -74,7 +74,7 @@ After successful verification, connect only the armed Receiver to the station. T
 luna watch receiver --seconds 660
 ```
 
-`watch` checks `R / ARMED`, then opens a fresh `HELLO` session. `READY` confirms only the USB session. The station accepts live position and status reports with strictly increasing positive counters. It displays report type, period, RSSI and SNR, never coordinates, timestamps or counters. For custom settings it also shows GPS interval and SF. `--json` retains `period_s` for presets and adds `gps_ms` and `sf` for custom settings. A position report is not a guarantee of fix accuracy. No reports in the window gives exit code 3. The default window is 300 seconds; allow longer for eco. No RF request is sent by `watch`.
+`watch` checks `R / ARMED`, then opens a fresh `HELLO` session. `READY` confirms only the USB session. The station accepts live position and status reports with strictly increasing positive counters. It displays report type, period, RSSI and SNR, never coordinates, timestamps or counters. For custom settings it also shows GPS interval and SF. `--json` retains `period_s` for presets and adds `gps_ms` and `sf` for custom CFG1 settings. For [CFG2](faster-tracking.md), use `period_ms` instead of `period_s`; `gps_rate_verified` distinguishes the configured fast rate from a currently verified stream. It does not indicate a position fix. A position report is not a guarantee of fix accuracy. No reports in the window gives exit code 3. The default window is 300 seconds; allow longer for eco. No RF request is sent by `watch`.
 
 ## Setup Station profiles
 
@@ -83,7 +83,7 @@ luna watch receiver --seconds 660
 - `luna profile get` — type `GET` to query the Transmitter over RF, including custom settings.
 - `luna profile set walk` — type `TRACK` to restore the **entire** preset, including GPS and SF. `SET` accepts only `active`, `walk` or `eco` via the CLI.
 
-Only [Android → Map → Settings](architecture.md#tracker-settings) sends custom `CONFIG` requests, after explicit confirmation. Update both boards first; do not downgrade to pre-CFG1 firmware after custom changes.
+Only [Android → Map → Settings](architecture.md#tracker-settings) sends custom `CONFIG` or `CONFIG2` requests, after explicit confirmation. Update both boards first; do not downgrade to pre-CFG1 firmware after custom changes.
 
 **QUEUED is not success.** Keep the session open. The Receiver waits for reports and can make up to three attempts, possibly at 300-second intervals. The CLI sends one request and waits up to 21 minutes after queueing. Only a matching `APPLIED` confirms the settings. On `FAILED`, interruption, disconnect or timeout, the result is unconfirmed. Do not automatically retry. Check with a new supervised `get` and observe subsequent reports. Starting another `HELLO` session replaces the previous one.
 

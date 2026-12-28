@@ -46,7 +46,8 @@ For the first install via Android, see [USB setup](phone-setup.md) and the [fact
 | Wio-SX1262 SCK / MISO / MOSI | 7 / 8 / 9 |
 | NSS / DIO1 / RESET / BUSY | 41 / 39 / 42 / 40 |
 | RX enable | 38; also DIO2 RF switch and DIO3 TCXO at 1.8 V |
-| L76K TX → UART1 RX | 44, 9600 8N1; no GNSS configuration writes |
+| L76K TX → UART1 RX | 44, 9600 or 115200 8N1 |
+| UART1 TX → L76K RX | 43, volatile PCAS configuration; verify D6 wiring |
 | L76K wake | 1, high while awake |
 | USB | Built-in USB Serial/JTAG CDC ACM (`303a:1001`) |
 | BOOT button | 0, active low; release after a 3–10 s hold while awake for OTA |
@@ -55,15 +56,17 @@ Use the L76K revision with reset on D2, **not D10** (SPI conflict). Fit 868 MHz 
 
 ## Settings and persistence
 
-[CFG1 settings](../firmware/main/settings.hpp) use these ordered lists. The longer interval must be an integer multiple of the shorter, and reports must fit the [8% airtime budget](radio-evidence.md#airtime-budget). Neither 0.2 s preview is a device setting.
+[CFG1 settings](../firmware/main/settings.hpp) use these ordered lists. The longer interval must be an integer multiple of the shorter, and reports must fit the [8% airtime budget](radio-evidence.md#airtime-budget). For shorter intervals use only the explicit [CFG2 extension table](faster-tracking.md#settings).
 
 - GPS interval G (`gpsMs`): `1000, 5000, 10000, 30000, 60000, 300000` ms.
 - LoRa period T (`seconds`): `1, 2, 3, 5, 10, 15, 30, 60, 120, 300` s.
 - Spreading factor (`sf`): `7, 8, 9, 10`.
 
-The RF settings byte is `0` for GET only. IDs `1, 2, 3` retain the presets `active` (`1000:1:7`), `walk` (`1000:10:7`, default) and `eco` (`300000:300:7`). For custom settings the decimal ID is `4 + (g * 10 + r) * 4 + (sf - 7)`, with zero-based GPS and radio list indices `g` and `r`. Reject unused IDs, invalid combinations and duplicate encodings of presets.
+The RF settings byte is `0` for GET and PROBE only. IDs `1, 2, 3` retain the presets `active` (`1000:1:7`), `walk` (`1000:10:7`, default) and `eco` (`300000:300:7`). For custom settings the decimal ID is `4 + (g * 10 + r) * 4 + (sf - 7)`, with zero-based GPS and radio list indices `g` and `r`. Reject unused IDs, invalid combinations and duplicate encodings of presets.
 
 [Setup](../firmware/main/main.cpp) initializes the required legacy NVS `profile` key (1–3) to `2` (walk); later changes leave it untouched. The optional `settings1` value (u64) stores `(candidateId << 8) | currentId` in one commit. A nonzero candidate is valid only on the Receiver and must use a different SF. Only an **absent** `settings1` falls back to `profile`; invalid state stops startup.
+
+IDs 244–255 are CFG2. Only `settings2` can contain them. It has the same packing, requires at least one extended ID and overrides, but does not replace, the validated legacy record. To retire it, commit the complete CFG1 record first, then erase and check the override. Power loss before the erase leaves the prior override authoritative. **Return to `walk` and check subsequent reports before going back to CFG1**: the older slot cannot retune to SF5/6, decode extended reports or recover a GNSS module left at 115200.
 
 **Update both boards before using CFG1. Do not downgrade to pre-CFG1 firmware after custom changes:** it would read the old profile, not the current settings or recovery candidate. The new NVS and OTA paths are not field-tested.
 
@@ -86,6 +89,10 @@ The first plaintext byte is the [settings ID](#settings-and-persistence). Types 
 | `12` STATUS | T | 14 zero bytes, no new fix |
 | `13` GET / `14` SET | R | counter of the report opening this window (8), six zeros |
 | `15` APPLIED / `16` ERROR | T | command counter (8), six zeros; ID represents current state |
+| `17` PROBE | R | report counter (8), six zeros; no settings write |
+| `18` PEER | T | PROBE counter (8), six zeros; supports CFG2 |
+| `19` CONFIGURING | T | 14 zero bytes, old profile while verifying, no new command slot |
+| `1A` UNVERIFIED | T | 14 zero bytes, CFG2 profile without recently verified cadence |
 
 The radio key is HMAC-SHA256 of the ASCII label `Luna Link v1 radio` under the random 32-byte pair key. This label is a stable protocol literal, not a display name.
 
@@ -93,15 +100,15 @@ IV = ASCII `LL1T` or `LL1R` followed by the sender counter (8 bytes). Each sende
 
 ### Commands and SF recovery
 
-The [Transmitter](../firmware/main/node.cpp) listens briefly after each successful report. The Receiver targets 100 ms after accepting that report and skips the opportunity if it cannot start before 200 ms. Each of up to three attempts needs a fresh report and counter. Both ends observe [SF-specific holdoffs and windows](radio-evidence.md#airtime-budget). The Transmitter checks the reference, commits changed settings and reads them back before acknowledging. Repeating the same SET avoids another settings write.
+The [Transmitter](../firmware/main/node.cpp) listens briefly after each successful report. The Receiver targets 100 ms after receiving that report and skips the opportunity if it cannot start before 200 ms at SF7–10. At SF6 the slot is 80–175 ms and at SF5 it is 45–90 ms. Flash time counts against the slot. Each of up to three attempts needs a fresh report and counter. Both ends observe [SF-specific holdoffs and windows](radio-evidence.md#airtime-budget). The Transmitter checks the reference, commits changed settings and reads them back before acknowledging. Repeating the same SET avoids another settings write.
 
 1. Before sending an SF change, the Receiver saves both current and candidate IDs. The command and acknowledgement use the **old SF**.
 2. After committing, the Transmitter attempts the ACK and then switches even if transmission fails. On a matching APPLIED the Receiver saves the new ID, clears the candidate and retunes.
-3. Without confirmation, the Receiver starts alternating after the command holdoff plus 900 ms. It listens on each SF for that setting’s **T + 6 s**. A reset resumes with the current SF first. An authenticated report matching the listening SF resolves the candidate even without USB, but does **not** acknowledge the command. Ordinary loss of coverage never starts a scan.
+3. Without confirmation, the Receiver starts alternating after the command holdoff plus 900 ms. Add 15 s for verification if either settings ID is CFG2. CONFIGURING does not resolve a handover. It listens on each SF for that setting’s **T + 6 s**. A reset resumes with the current SF first. An authenticated report matching the listening SF resolves the candidate even without USB, but does **not** acknowledge the command. Ordinary loss of coverage never starts a scan.
 
 ### Sampling and power
 
-At report time a due sample uses only the latest valid [RMC](../firmware/main/gnss.cpp), received within 2500 ms and newer than the last reported fix. Otherwise the Transmitter sends STATUS. Faster samples are not buffered; slower samples align with reports. G controls scheduling, not the L76K UART output rate.
+At report time a due sample uses only the latest valid [RMC](../firmware/main/gnss.cpp), received within 2500 ms and newer than the last reported fix. Otherwise the Transmitter sends STATUS. Faster samples are not buffered; slower samples align with reports. G ≥ 1 s controls scheduling with a nominal 1 Hz stream. G = 0.2 or 0.5 s also controls the [measured L76K stream](faster-tracking.md#gnss). Without a matching stream, a CFG2 profile reports UNVERIFIED, not a position. A valid cadence of void sentences can still yield STATUS.
 
 The Transmitter sleeps the radio outside exchanges. With more than 25 s until the next sample it lowers the GNSS wake pin and raises it about 20 s before sampling. Timer deep sleep requires **G = T = 300 s** at any SF, no USB connection, no open window or pending reply and more than 25 s until the next report. It wakes about 20 s early for startup and GNSS acquisition. Neither a fresh fix nor exact cadence is guaranteed.
 
@@ -113,13 +120,15 @@ ASCII, one space between tokens, LF terminated, at most 127 bytes including LF. 
 - `LL1 STAGE n role keyhex` → `LL1 STAGED n`. Only on NEW after INFO, role T or R. `LL1 ARM n` → `LL1 ARMED n` after fresh verification. Use [supervised commissioning](pairing.md), not a terminal history or command-line key.
 - `LL1 WIFI n password` → `LL1 SAVED n`. Only on an ARMED, OTA-enabled board after a fresh INFO on that port. Use [Android USB setup](phone-setup.md) or the [hidden Setup Station prompts](pairing.md#ota-password-optional). This sets the password but does not enable the access point.
 - [USB maintenance](usb-update.md): `LL1 VERSION n` reports role, state, build and owner-key support without changing the radio configuration. `UPDATE` requires physical consent and a signed, newer package. The [Android pairing wizard](phone-pairing.md) uses the same INFO, STAGE, ARM and WIFI commands as the station.
-- `LL1 HELLO n` → `LL1 READY n` only on an armed Receiver. Replaces the previous USB session and clears its request. Updated Receivers immediately add `LL1 CAPS n CFG1`; this does not verify the Transmitter version.
+- `LL1 HELLO n` → `LL1 READY n` only on an armed Receiver. Replaces the previous USB session and clears its request. CFG1 Receivers immediately add `LL1 CAPS n CFG1`; CFG2 adds a separate `LL1 CAPS n CFG2` next. Neither proves Transmitter support.
+- `LL1 PROBE n` → `LL1 QUEUED n` then `LL1 PEER n CFG2` only on a matched authenticated radio PEER response, otherwise `LL1 FAILED n`. The permission is session-local and resets on the next HELLO, INFO or probe. No automatic probe.
 - Live events: `LL1 P n settings counter unix_ms lat_e7 lon_e7 rssi snr10` or `LL1 S n settings counter rssi snr10`. Numbers are decimal, RSSI in dBm, SNR in tenths of dB. The Receiver authenticates the radio packet. Android also checks freshness against its session and clock.
 - Setup Station: `LL1 GET n` queries any settings; `LL1 SET n period` accepts only `1`, `10` or `300` and restores the **whole** corresponding preset.
 - Android: `LL1 CONFIG n gpsMs:seconds:sf` (positive decimal integers, no leading zeros) maps to RF SET. Android requires `READY`, `CFG1`, reported settings, a valid change and [explicit confirmation](architecture.md#tracker-settings).
-- One request at a time: `LL1 QUEUED n` then `LL1 APPLIED n settings` or `LL1 FAILED n`. Reports can interleave. The Receiver expires the request after 930 s.
+- For CFG2 settings only: `LL1 CONFIG2 n gpsMs:radioMs:sf`, with the same decimal rules, after a successful PROBE. The original CONFIG format rejects all CFG2 settings and vice versa. A return to a CFG1 profile still uses CONFIG or a preset SET.
+- One settings request at a time: `LL1 QUEUED n` then `LL1 APPLIED n settings` or `LL1 FAILED n`. Reports can interleave. The Receiver expires the request after 930 s.
 
-In **P, S and APPLIED**, `settings` is one token: `1`, `10` or `300` for the three presets (not RF IDs), otherwise `gpsMs:seconds:sf`, e.g. `30000:10:10`. Android requires `QUEUED` within 5 s and a matching `APPLIED` within 930 s of sending. Failure or timeout means **unknown outcome**. After a timeout, reconnect for a fresh session and check the next report before retrying.
+In **P, S and APPLIED**, `settings` is one token: `1`, `10` or `300` for the three presets (not RF IDs), `gpsMs:seconds:sf` for other CFG1 settings (e.g. `30000:10:10`), or `MgpsMs:radioMs:sf` for CFG2 (e.g. `M200:800:7`). Only **S** may instead carry `U` in place of `M`, indicating unverified GPS cadence or reconfiguration. A provisional S is never an acknowledgement. Android requires `QUEUED` within 5 s and a matching `APPLIED` within 930 s of sending. Failure or timeout means **unknown outcome**. After a timeout, reconnect for a fresh session and check the next report before retrying.
 
 ## Trust and limits
 

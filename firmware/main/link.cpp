@@ -23,7 +23,8 @@ uint64_t get(const uint8_t* src, size_t width) {
 
 bool valid(const Message& m, Role sender) {
     if (!m.counter || m.counter > max_counter) return false;
-    if (m.kind == Kind::Get ? m.profile != Profile::None : !period(m.profile)) return false;
+    const bool query = m.kind == Kind::Get || m.kind == Kind::Probe;
+    if (query ? m.profile != Profile::None : !period_ms(m.profile)) return false;
     const bool reference = m.reply_to > 0 && m.reply_to <= max_counter;
     switch (m.kind) {
         case Kind::Position:
@@ -32,9 +33,13 @@ bool valid(const Message& m, Role sender) {
                    m.fix.lat_e7 >= -900000000 && m.fix.lat_e7 <= 900000000 &&
                    m.fix.lon_e7 >= -1800000000 && m.fix.lon_e7 <= 1800000000 &&
                    m.fix.unix_ms >= 1704067200000ULL && m.fix.unix_ms < 4102444800000ULL;
+        case Kind::Unverified: return sender == Role::Tracker && fast(m.profile) && !m.reply_to;
+        case Kind::Configuring:
         case Kind::Status: return sender == Role::Tracker && !m.reply_to;
+        case Kind::Probe:
         case Kind::Get:
         case Kind::Set: return sender == Role::Receiver && reference;
+        case Kind::Peer:
         case Kind::Applied:
         case Kind::Error: return sender == Role::Tracker && reference;
     }

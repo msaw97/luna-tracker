@@ -60,17 +60,24 @@ struct Fake : Board {
     bool started{}, listening{}, fail_write{}, fail_tx{};
     int saves{}, credentials{};
     unsigned sf{};
-    bool awake{true}, fail_tune{}, fail_settings{};
+    bool awake{true}, fail_tune{}, fail_settings{}, use_airtime{};
+    unsigned stall{};
+    uint64_t legacy{}, extension{};
     std::vector<unsigned> sent_sf;
     bool save_wifi_password(std::string_view) override { ++credentials; return !fail_write; }
     uint64_t now() override { return time; }
     bool stage(Role, const Key& k) override { return !fail_write && k == key(); }
-    bool persist(Field f, uint64_t) override {
-        if (f == Field::Settings) {
+    bool persist(Field f, uint64_t value) override {
+        if (fail_write) return false;
+        if (f == Field::Received) time += stall;
+        if (f == Field::Settings || f == Field::Extension) {
             if (fail_settings) return false;
+            State test{Role::Receiver};
+            CHECK((f == Field::Extension && !value) || load_settings(test, value, f == Field::Extension));
+            (f == Field::Extension ? extension : legacy) = value;
             ++saves;
         }
-        return !fail_write;
+        return true;
     }
     bool start(Role role, unsigned factor) override {
         started = true;
@@ -84,6 +91,7 @@ struct Fake : Board {
         CHECK(started);
         packets.push_back(f);
         sent_sf.push_back(sf);
+        if (use_airtime) time += timings(sf).max_ms;
         return !fail_tx;
     }
     bool listen(bool on) override { listening = on; return true; }
@@ -201,8 +209,9 @@ void provision() {
     CHECK(board.credentials == 2 && board.lines.back() == "LL1 ERROR");
     board.fail_write = false;
     input(n, "LL1 HELLO 0123456789abcdef");
-    CHECK(board.lines[board.lines.size()-2] == "LL1 READY 0123456789abcdef");
-    CHECK(board.lines.back() == "LL1 CAPS 0123456789abcdef CFG1");
+    CHECK(board.lines[board.lines.size()-3] == "LL1 READY 0123456789abcdef");
+    CHECK(board.lines[board.lines.size()-2] == "LL1 CAPS 0123456789abcdef CFG1");
+    CHECK(board.lines.back() == "LL1 CAPS 0123456789abcdef CFG2");
     for (auto bad : {"200:1:7", "1000:0.2:7", "1000:1:8", "1000:3:10", "5000:2:7", "01000:1:7",
                      "1000:1:7 ", "1000:1:7:", "1000:1:17", "1000:1:7:8", "1000:1:", "1000:1:+7",
                      "1000:1:4294967303", "1000:200:7"}) {
@@ -222,7 +231,8 @@ struct Pair {
     State a{Role::Tracker, key(), true}, b{Role::Receiver, key(), true};
     Node t{tx, a}, r{rx, b};
     Gnss gps;
-    Pair() {
+    Pair(Profile initial = Profile::Walk) {
+        a.profile = b.profile = initial;
         CHECK(t.begin() && r.begin());
         input(r, "LL1 HELLO 0123456789abcdef");
     }
@@ -246,7 +256,7 @@ void reports() {
     p.deliver();
     CHECK(p.rx.lines.back() == "LL1 P 0123456789abcdef 10 1 1709210119125 481173000 115166667 -80 72");
     p.deliver();
-    CHECK(p.rx.lines.size() == 3 && p.rx.packets.empty());
+    CHECK(p.rx.lines.size() == 4 && p.rx.packets.empty());
     p.tick(1000);
     CHECK(!p.tx.listening);
     p.tick(10600);
@@ -258,7 +268,7 @@ void reports() {
     input(rx, "LL1 HELLO 0123456789abcdef");
     rx.receive(p.tx.packets.front(), -80, 72);
     rx.receive(p.tx.packets.back(), -80, 72);
-    CHECK(p.rx.lines.size() == 6);
+    CHECK(p.rx.lines.size() == 8);
     p.tx.time += 600;
     tx.tick({});
     rx.receive(p.tx.packets.back(), -80, 72);
@@ -328,20 +338,27 @@ void slider_values() {
     unsigned valid = 0;
     for (unsigned raw = 1; raw < 256; ++raw) {
         const auto p = static_cast<Profile>(raw);
-        if (!period(p)) continue;
-        ++valid;
+        if (!period_ms(p)) continue;
+        if (!fast(p)) ++valid;
         CHECK(profile_for(settings(p)) == p);
     }
     CHECK(valid == 188);
     for (unsigned gps : gps_periods) for (unsigned radio : radio_periods) for (unsigned sf = 7; sf <= 10; ++sf) {
         const Settings s{gps, radio, sf};
         const auto p = profile_for(s);
-        constexpr unsigned minimum[] = {1, 2, 3, 5};
-        const bool ok = radio >= minimum[sf-7] && (gps % (radio*1000) == 0 || (radio*1000) % gps == 0);
-        CHECK(bool(period(p)) == ok);
-        if (ok) CHECK(settings(p) == s);
+        constexpr unsigned minimum[] = {1000, 2000, 3000, 5000};
+        const bool ok = radio >= minimum[sf-7] && (gps % radio == 0 || radio % gps == 0);
+        CHECK(bool(period_ms(p)) == ok);
+        if (ok) CHECK(settings(p) == s && !fast(p));
     }
-    CHECK(profile_for({200, 1, 7}) == Profile::None);
+    for (unsigned raw = 244; raw <= 255; ++raw) {
+        const auto p = static_cast<Profile>(raw);
+        CHECK(fast(p) && period_ms(p) && profile_for(settings(p)) == p);
+        CHECK(timings(settings(p).sf).airtime_us <= period_ms(p) * 80);
+    }
+    CHECK(profile_for({200, 200, 7}) == Profile::None);
+    CHECK(profile_for({200, 200, 6}) == Profile::None);
+    CHECK(profile_for({500, 200, 5}) == Profile::None);
 }
 
 void custom_settings() {
@@ -351,7 +368,7 @@ void custom_settings() {
     p.tick(600);
     p.deliver();
     p.tick(700);
-    CHECK(p.b.candidate == profile_for({30000, 10, 10}));
+    CHECK(p.b.candidate == profile_for({30000, 10000, 10}));
     p.command();
     CHECK(p.tx.sf == 7 && p.rx.sf == 7);
     p.tick(1200);
@@ -454,6 +471,226 @@ void handover() {
     CHECK(refusal.rx.packets.empty() && refusal.rx.lines.back() == "LL1 FAILED 0123456789abcdef");
 }
 
+constexpr auto fastest = profile_for({200, 200, 5});
+constexpr auto fast_command = "LL1 CONFIG2 0123456789abcdef 200:200:5";
+constexpr auto probe_command = "LL1 PROBE 0123456789abcdef";
+
+void probe(Pair& p) {
+    input(p.r, fast_command);
+    CHECK(p.rx.lines.back() == "LL1 ERROR");
+    input(p.r, probe_command);
+    CHECK(p.rx.lines.back() == "LL1 QUEUED 0123456789abcdef");
+    p.tick(600);
+    p.deliver();
+    p.tick(700);
+    p.command();
+    p.tick(1200);
+    p.deliver();
+    CHECK(p.rx.lines.back() == "LL1 PEER 0123456789abcdef CFG2");
+    CHECK(!p.tx.saves && !p.rx.saves);
+}
+
+void fast_request(Pair& p) {
+    probe(p);
+    for (auto bad : {"200:1:7", "200:200:6", "1000:1000:7", "0200:200:5", "M200:200:5", "200:200:5 "}) {
+        input(p.r, std::string("LL1 CONFIG2 0123456789abcdef ") + bad);
+        CHECK(p.rx.lines.back() == "LL1 ERROR");
+    }
+    input(p.r, "LL1 CONFIG 0123456789abcdef 200:1:7");
+    CHECK(p.rx.lines.back() == "LL1 ERROR");
+    input(p.r, fast_command);
+    CHECK(p.rx.lines.back() == "LL1 QUEUED 0123456789abcdef");
+    p.tick(1800);
+    p.deliver();
+    p.tick(1900);
+    CHECK(p.b.candidate == fastest && p.rx.extension && !p.rx.legacy);
+    p.command();
+    CHECK(p.t.gps_target_ms() == 200 && p.a.profile == Profile::Active && !p.tx.saves);
+}
+
+void negotiation_and_failure() {
+    Pair reset;
+    probe(reset);
+    input(reset.r, "LL1 HELLO 0123456789abcdef");
+    input(reset.r, fast_command);
+    CHECK(reset.rx.lines.back() == "LL1 ERROR");
+
+    Pair old(Profile::Active);
+    input(old.r, probe_command);
+    for (unsigned i = 0; i < 3; ++i) {
+        old.tick(600 + i * 2000);
+        old.deliver();
+        old.tick(700 + i * 2000); // deployed T does not understand PROBE
+    }
+    old.tick(6200);
+    CHECK(old.rx.packets.size() == 3 && old.rx.lines.back() == "LL1 FAILED 0123456789abcdef");
+    input(old.r, fast_command);
+    CHECK(old.rx.lines.back() == "LL1 ERROR");
+    input(old.r, "LL1 CONFIG 0123456789abcdef 1000:10:7");
+    CHECK(old.rx.lines.back() == "LL1 QUEUED 0123456789abcdef");
+
+    Pair p(Profile::Active);
+    fast_request(p);
+    for (unsigned now = 2800; now <= 16800; now += 1000) {
+        p.tick(now); // No RMC: continue status without losing either listening hint.
+        p.deliver();
+        CHECK(p.rx.lines.back().starts_with("LL1 S 0123456789abcdef 1 "));
+        CHECK(p.b.candidate == fastest && p.rx.sf == 7 && p.rx.packets.size() == 2);
+    }
+    p.tick(16900);
+    CHECK(p.t.gps_target_ms() == 1000 && !p.tx.saves);
+    p.tick(17400);
+    p.deliver();
+    CHECK(p.rx.lines.back() == "LL1 FAILED 0123456789abcdef");
+    p.tick(17800);
+    p.tick(18000);
+    p.deliver();
+    CHECK(p.rx.sf == 7 && !p.rx.extension && p.b.profile == Profile::Active);
+}
+
+// A streaming L76K double. Only its output changes; Node must measure it via the real parser.
+struct Stream : GnssPort {
+    unsigned local = 9600, device = 9600, cadence = 1000;
+    bool baud(unsigned rate) override { local = rate; return true; }
+    bool write(std::string_view command) override {
+        CHECK(local == device);
+        if (command.starts_with("$PCAS01,")) device = command[8] == '5' ? 115200 : 9600;
+        if (command.starts_with("$PCAS02,")) cadence = command[8] == '2' ? 200 : 1000;
+        return true;
+    }
+    void poll(Pair& p, unsigned now) {
+        if (now % cadence == 0 && local == device) {
+            char body[96], suffix[8];
+            std::snprintf(body, sizeof body, "GNRMC,1200%02u.%03u,A,4807.038,N,01131.000,E,,,290224,,,A",
+                          now / 1000, now % 1000);
+            unsigned checksum{};
+            for (char c : std::string_view(body)) checksum ^= c;
+            std::snprintf(suffix, sizeof suffix, "*%02X\n", checksum);
+            for (char c : std::string("$") + body + suffix) p.gps.feed(c, now);
+        }
+        p.gps.poll(*this, now, p.t.gps_target_ms());
+    }
+};
+
+void fast_transition(bool lose_ack) {
+    Pair p(Profile::Active);
+    fast_request(p);
+    Stream stream;
+    bool pending = false, switched = false;
+    for (unsigned now = 1900; now <= 6000; now += 2) {
+        stream.poll(p, now);
+        const auto count = p.tx.packets.size();
+        p.tick(now);
+        if (count == p.tx.packets.size()) continue;
+        if (p.tx.sf == 7) {
+            p.deliver();
+            CHECK(p.b.candidate == fastest && p.rx.lines.back().starts_with("LL1 S "));
+            pending = true;
+        } else {
+            CHECK(p.tx.sf == 5 && p.tx.sent_sf.back() == 7 && !p.tx.legacy);
+            CHECK(p.tx.extension == static_cast<unsigned>(fastest) && p.gps.verified(now, 200));
+            if (!lose_ack) p.deliver();
+            switched = true;
+            break;
+        }
+    }
+    CHECK(pending && switched);
+    if (lose_ack) {
+        // Both crash after the switch. No USB request survives; both listening hints must.
+        State tx{Role::Tracker, key(), true}, rx{Role::Receiver, key(), true};
+        tx.reserved = p.a.reserved;
+        tx.received = p.a.received;
+        rx.reserved = p.b.reserved;
+        rx.received = p.b.received;
+        CHECK(load_settings(tx, p.tx.extension, true) && load_settings(rx, p.rx.extension, true));
+        Node t(p.tx, tx), r(p.rx, rx);
+        CHECK(t.begin() && r.begin() && p.tx.sf == 5 && p.rx.sf == 7);
+        input(r, "LL1 HELLO 0123456789abcdef");
+        p.tx.time += 7000;
+        p.rx.time = p.tx.time;
+        r.tick({});
+        t.tick({});
+        CHECK(p.rx.sf == 5);
+        r.receive(p.tx.packets.back(), -80, 72);
+        CHECK(rx.candidate == Profile::None && rx.profile == fastest);
+        CHECK(p.rx.lines.back().starts_with("LL1 S 0123456789abcdef U200:200:5 "));
+        return;
+    }
+    CHECK(p.rx.lines.back() == "LL1 APPLIED 0123456789abcdef M200:200:5");
+    CHECK(p.rx.sf == 5 && p.b.candidate == Profile::None && p.b.profile == fastest);
+    // Roll back to a legacy profile. No ACK until 1 Hz at 9600 is measured.
+    input(p.r, "LL1 SET 0123456789abcdef 10");
+    bool commanded = false;
+    for (unsigned now = p.tx.time + 2; now < 19000; now += 2) {
+        stream.poll(p, now);
+        const auto reports = p.tx.packets.size(), commands = p.rx.packets.size();
+        p.tick(now);
+        if (commands != p.rx.packets.size()) {
+            p.command();
+            CHECK(p.t.gps_target_ms() == 1000 && p.tx.sf == 5);
+            commanded = true;
+        }
+        if (reports == p.tx.packets.size()) continue;
+        p.deliver();
+        if (!commanded) CHECK(p.rx.lines.back().starts_with("LL1 P 0123456789abcdef M200:200:5 "));
+        if (p.rx.sf == 7) break;
+    }
+    CHECK(commanded && p.rx.lines.back() == "LL1 APPLIED 0123456789abcdef 10");
+    CHECK(stream.device == 9600 && stream.cadence == 1000 && p.tx.sf == 7 && p.rx.sf == 7);
+    CHECK(!p.tx.extension && !p.rx.extension && p.tx.legacy == 2 && p.rx.legacy == 2);
+}
+
+void fast_timing() {
+    State s{Role::Tracker};
+    CHECK(!load_settings(s, 249, false) && !load_settings(s, 1, true));
+    CHECK(!load_settings(s, 1 | (249 << 8), true)); // no T candidate
+    CHECK(!load_settings(s, 0x10000 + 249, true));
+    for (auto spec : fast_settings) {
+        Pair p(profile_for(spec));
+        p.tx.use_airtime = true;
+        const auto start = timings(spec.sf).holdoff_ms;
+        for (unsigned i = 0; i < 20; ++i) {
+            const auto time = start + i * spec.radio_ms;
+            p.tick(time - 1);
+            CHECK(p.tx.packets.size() == i);
+            p.tick(time);
+            CHECK(p.tx.packets.size() == i + 1 && p.tx.listening);
+            p.rx.time = p.tx.time;
+            p.deliver();
+            CHECK(p.rx.lines.back().starts_with("LL1 S 0123456789abcdef U"));
+        }
+    }
+    Pair p(fastest);
+    p.tx.use_airtime = p.rx.use_airtime = true;
+    input(p.r, probe_command);
+    p.tick(173); // through 188
+    p.rx.time = p.tx.time;
+    p.rx.stall = 100;
+    p.deliver();
+    p.tick(288); // already too late after flash stall, skip the opportunity
+    CHECK(p.rx.packets.empty());
+    p.tick(373);
+    p.rx.time = p.tx.time;
+    p.rx.stall = 0;
+    p.deliver();
+    p.tick(432);
+    CHECK(p.rx.packets.empty());
+    p.tick(433); // 45 ms turnaround + 15 ms command
+    CHECK(p.rx.packets.size() == 1 && p.rx.time == 448);
+    p.tx.time = p.rx.time;
+    p.command();
+    p.tick(560);
+    CHECK(p.tx.packets.size() == 2);
+    p.tick(561); // first legal ACK start after 173 ms off
+    p.rx.time = p.tx.time;
+    p.deliver();
+    CHECK(p.rx.lines.back() == "LL1 PEER 0123456789abcdef CFG2");
+    p.tick(748);
+    CHECK(p.tx.packets.size() == 3);
+    p.tick(749);
+    CHECK(p.tx.packets.size() == 4); // ACK deferred the report, no burst
+}
+
 void failures() {
     Pair failed_tx;
     failed_tx.tx.fail_tx = true;
@@ -471,7 +708,7 @@ void failures() {
     q.tick(600);
     q.rx.fail_write = true;
     q.deliver();
-    CHECK(q.r.fault() && q.rx.lines.size() == 2);
+    CHECK(q.r.fault() && q.rx.lines.size() == 3);
     Pair exhausted;
     exhausted.a.reserved = max_counter;
     Node last(exhausted.tx, exhausted.a);
@@ -504,5 +741,9 @@ int main() {
     slider_values();
     custom_settings();
     handover();
+    negotiation_and_failure();
+    fast_timing();
+    fast_transition(false);
+    fast_transition(true);
     failures();
 }

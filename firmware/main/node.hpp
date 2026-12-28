@@ -12,7 +12,19 @@ struct State {
     uint64_t reserved{}, received{};
     Profile candidate{}; // Receiver only: durable second listening SF during an SF change.
 };
-enum class Field { Armed, Profile, Reserved, Received, Settings };
+enum class Field { Armed, Profile, Reserved, Received, Settings, Extension };
+
+// Validate *both* records. An active settings2 overrides but never replaces settings1.
+inline bool load_settings(State& s, uint64_t value, bool extension) {
+    const auto current = static_cast<Profile>(value & 0xff);
+    const auto candidate = static_cast<Profile>((value >> 8) & 0xff);
+    if (value > 0xffff || !period_ms(current) || extension != (fast(current) || fast(candidate)) ||
+        (candidate != Profile::None && (s.role != Role::Receiver || !period_ms(candidate) ||
+         settings(candidate).sf == settings(current).sf))) return false;
+    s.profile = current;
+    s.candidate = candidate;
+    return true;
+}
 
 // One owner, one clock. Successful writes mean committed AND read back.
 struct Board {
@@ -38,6 +50,7 @@ public:
     void receive(const Frame& frame, int rssi, int snr10);
     bool fault() const { return fault_; }
     uint64_t eco_sleep_ms() const;
+    unsigned gps_target_ms() const;
 
 private:
     Board& board_;
@@ -48,8 +61,12 @@ private:
     uint64_t sent_, allowed_at_{}, next_report_{}, last_fix_{};
     uint64_t window_end_{}, next_sample_{}, scan_at_{};
     unsigned sf_{};
-    bool gps_awake_{true};
+    bool gps_awake_{true}, peer_cfg2_{};
     Message response_{};
+    struct Verification {
+        Profile desired{};
+        uint64_t command{}, expires{};
+    } verifying_;
     struct Request {
         Kind kind{};
         Profile desired{};
@@ -61,14 +78,15 @@ private:
 
     bool command(std::string_view line);
     void output(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
-    bool send(Message& msg);
+    bool send(Message& msg, uint64_t deadline = UINT64_MAX);
     bool save(Profile current, Profile candidate = Profile::None);
     bool retune(unsigned sf);
     void receiver_tick(uint64_t now);
     void tracker_tick(const Gnss& gps, uint64_t now);
     void report(const Gnss& gps, bool sample);
     void handle_command(const Message& m);
-    void handle_report(const Message& m, int rssi, int snr10);
+    void apply(Profile desired, uint64_t command);
+    void handle_report(const Message& m, int rssi, int snr10, uint64_t received_at);
     void fail_request();
 };
 }  // namespace luna

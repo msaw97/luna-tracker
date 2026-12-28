@@ -15,6 +15,8 @@ import monitor
 import station
 from test_station import run_cli
 
+CFG2_CAPS = 'CAPS @ CFG1\nCAPS @ CFG2\n'
+
 
 class Board:
     def __init__(self, bench, socket):
@@ -351,14 +353,51 @@ class PairTests(unittest.TestCase):
         self.assertIn('GPS 30000 ms  ·  radio 10 s  ·  SF8', out)
         self.assertIn('GPS 5000 ms  ·  radio 15 s  ·  SF10', out)
 
-    def test_caps_is_optional_once_after_ready_and_not_a_report(self):
+    def test_watch_cfg2_preserves_milliseconds_and_marks_only_unverified_status(self):
         self.paired()
-        self.rx.stream = 'CAPS @ CFG1\n'
-        self.cli('watch', 'receiver', '--seconds', '1', expected=3)
+        self.private.update(('1789000000100', '150000123', '-123000123', '9001', '9002'))
+        self.rx.stream = (CFG2_CAPS + 'P @ M200:800:7 9001 1789000000100 150000123 -123000123 -105 -28\n'
+                          'S @ U500:500:6 9002 -72 20\nS @ M200:400:5 9003 -70 30\nS @ 10 9004 -80 10\n')
+        out = self.cli('watch', 'receiver', '--seconds', '1', '--json')
+        self.assertEqual(self.calls, [('R', 'INFO'), ('R', 'HELLO')])
+        self.assertEqual([json.loads(line) for line in out.splitlines()], [
+            {'event': 'position', 'gps_ms': 200, 'period_ms': 800, 'sf': 7, 'gps_rate_verified': True,
+             'rssi_dbm': -105, 'snr_db': -2.8},
+            {'event': 'status', 'gps_ms': 500, 'period_ms': 500, 'sf': 6, 'gps_rate_verified': False,
+             'rssi_dbm': -72, 'snr_db': 2.0},
+            {'event': 'status', 'gps_ms': 200, 'period_ms': 400, 'sf': 5, 'gps_rate_verified': True,
+             'rssi_dbm': -70, 'snr_db': 3.0},
+            {'event': 'status', 'period_s': 10, 'rssi_dbm': -80, 'snr_db': 1.0},
+        ])
+        out = self.cli('watch', 'receiver', '--seconds', '1')
+        self.assertIn('GPS 200 ms  ·  radio 800 ms  ·  SF7', out)
+        self.assertIn('GPS 500 ms  ·  radio 500 ms  ·  SF6  ·  GPS rate unverified', out)
+        self.assertEqual(out.count('unverified'), 1)
+
+    def test_caps_are_optional_ordered_once_after_ready_and_not_reports(self):
+        self.paired()
+        for caps in ('CAPS @ CFG1\n', CFG2_CAPS):
+            self.rx.stream = caps
+            self.cli('watch', 'receiver', '--seconds', '1', expected=3)
         for bad in ('CAPS stale CFG1', 'CAPS @', 'CAPS @ CFG2', 'CAPS @ CFG1 extra',
-                    'CAPS @ CFG1\nCAPS @ CFG1', 'S @ 10 1 -70 30\nCAPS @ CFG1'):
+                    'CAPS @ CFG1\nCAPS @ CFG1', 'S @ 10 1 -70 30\nCAPS @ CFG1', 'CAPS @ CFG1 CFG2',
+                    'CAPS @ CFG1\nCAPS stale CFG2', 'CAPS @ CFG1\nCAPS @ CFG2 extra', CFG2_CAPS + 'CAPS @ CFG2',
+                    'CAPS @ CFG1\nS @ 10 1 -70 30\nCAPS @ CFG2'):
             self.rx.stream = bad + '\n'
             self.cli('watch', 'receiver', '--seconds', '1', expected=2)
+
+    def test_fast_settings_require_cfg2_in_this_session_before_reports_or_queued(self):
+        self.paired()
+        self.rx.result = 'QUEUED @\nAPPLIED @ M200:800:7\n'
+        for caps in ('', 'CAPS @ CFG1\n'):
+            for prefix in ('M', 'U'):
+                self.rx.stream = caps + f'S @ {prefix}200:800:7 1 -70 30\n'
+                self.cli('watch', 'receiver', '--seconds', '1', expected=2)
+            self.rx.stream = caps
+            self.assertNotIn('APPLIED', self.cli('profile', 'get', answer='GET', expected=2))
+        self.rx.stream = 'CAPS @ CFG1\n'
+        self.rx.result = 'QUEUED @\nCAPS @ CFG2\nAPPLIED @ M200:800:7\n'
+        self.cli('profile', 'get', answer='GET', expected=2)
 
     def test_watch_rejects_replay_foreign_session_and_malformed_measurements(self):
         self.paired()
@@ -381,6 +420,37 @@ class PairTests(unittest.TestCase):
             self.assertEqual(self.calls, [('R', 'INFO'), ('R', 'HELLO'), ('R', 'SET')])
         self.rx.result = 'QUEUED @\nAPPLIED @ 10\n'
         self.assertIn('APPLIED  walk  ·  10 s', self.cli('profile', 'set', 'walk', answer='TRACK'))
+
+    def test_cfg2_profile_readback_interleaves_reports_and_cannot_confirm_a_preset(self):
+        self.paired()
+        self.rx.stream = CFG2_CAPS + 'S @ U200:1000:7 1 -70 30\n'
+        self.rx.result = 'QUEUED @\nS @ M200:200:5 2 -70 30\nAPPLIED @ M200:200:5\n'
+        out = self.cli('profile', 'get', answer='GET')
+        self.assertIn('APPLIED  custom  ·  GPS 200 ms  ·  radio 200 ms  ·  SF5', out)
+        self.assertEqual(self.calls, [('R', 'INFO'), ('R', 'HELLO'), ('R', 'GET')])
+        self.rx.result = 'QUEUED @\nAPPLIED @ M200:10000:7\n'
+        self.assertNotIn('APPLIED', self.cli('profile', 'set', 'walk', answer='TRACK', expected=2))
+        self.rx.result = 'QUEUED @\nAPPLIED @ 10\n'
+        self.assertIn('APPLIED  walk  ·  10 s', self.cli('profile', 'set', 'walk', answer='TRACK'))
+        self.assertEqual(self.calls, [('R', 'INFO'), ('R', 'HELLO'), ('R', 'SET')])
+
+    def test_cfg2_accepts_only_the_listed_settings_and_unverified_only_on_status(self):
+        for gps, radio, sf in ((200, 1000, 7), (200, 800, 7), (500, 1000, 7), (500, 500, 6),
+                               (200, 400, 6), (200, 200, 5), (200, 1000, 6), (200, 400, 5),
+                               (200, 2000, 8), (200, 3000, 9), (200, 5000, 10), (200, 10000, 7)):
+            token = f'{gps}:{radio}:{sf}'
+            self.assertEqual(monitor.period('M' + token, cfg2=True), (gps, radio, sf, True))
+            self.assertEqual(monitor.period('U' + token, cfg2=True, status=True), (gps, radio, sf, False))
+        self.paired()
+        self.rx.stream = CFG2_CAPS + 'P @ U200:800:7 1 100 3 2 -70 30\n'
+        self.cli('watch', 'receiver', '--seconds', '1', expected=2)
+        self.rx.stream = CFG2_CAPS
+        self.rx.result = 'QUEUED @\nAPPLIED @ U200:800:7\n'
+        self.assertNotIn('APPLIED', self.cli('profile', 'get', answer='GET', expected=2))
+        for bad in ('200:800:7', 'm200:800:7', 'M200:1:7', 'M1000:1000:7', 'M500:800:7', 'M200:500:6',
+                    'M200:200:7', 'U200:400:7', 'M0200:800:7', 'M200:0800:7', 'M200:800:07', 'M200:800:7:1'):
+            with self.subTest(token=bad), self.assertRaises(station.Refuse):
+                monitor.period(bad, cfg2=True, status=True)
 
     def test_period_presets_and_custom_boundaries(self):
         self.assertEqual(monitor.period('1'), (1000, 1, 7))
