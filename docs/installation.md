@@ -1,8 +1,8 @@
-# Set up Luna Link on Linux and Android
+# Set up Luna RadioLink on Linux and Android
 
 **Unreleased, with no hardware tests performed.** Build the APK from `feature/radiolib`. See [bundled radio firmware](bundled-firmware.md) for the two reviewed public inputs required before releasing from `main`. Until the branch is merged and released, the public `docs/install.png` QR and GitHub **Latest** point to the app for different firmware on `main`.
 
-[Linux tools](#nix-environment) · [USB access](#identify-the-sockets) · [Firmware build](luna-link.md) · [Provisioning](pairing.md) · [Android APK](#android-apk) · [Emulator](#android-emulator) · [Delivery](#public-android-releases)
+[Linux tools](#nix-environment) · [USB access](#identify-the-sockets) · [Firmware build](luna-radiolink.md) · [Provisioning](pairing.md) · [Android APK](#android-apk) · [Emulator](#android-emulator) · [Delivery](#public-android-releases)
 
 ## Nix environment
 
@@ -30,7 +30,7 @@ Keep [flake.lock](../flake.lock) with the sources. A Git flake excludes untracke
 
 ## Identify the sockets
 
-1. Read the [firmware layout warning](luna-link.md) before connecting hardware. Use clean, dedicated boards. Do not apply the application image alone as an upgrade. With power off, check connectors, battery polarity and the L76K revision (reset on D2, not D10). **Fit both 868 MHz antennas before applying power.** Separate the boards by several metres. Use data cables and close other serial clients.
+1. Read the [firmware layout warning](luna-radiolink.md) before connecting hardware. Use clean, dedicated boards. Do not apply the application image alone as an upgrade. With power off, check connectors, battery polarity and the L76K revision (reset on D2, not D10). **Fit both 868 MHz antennas before applying power.** Separate the boards by several metres. Use data cables and close other serial clients.
 2. Connect only the intended Transmitter. Run `luna devices` and note its udev `ID_PATH`. Connect the intended Receiver and repeat. Label both boards and sockets. The CLI calls the Transmitter socket `tracker`.
 3. Run `luna setup usb` for interactive selection or pass both verified ports as below. The examples assume `/dev/ttyACM0` for the Transmitter and `/dev/ttyACM1` for the Receiver. **Use your actual paths.** Enumeration order is not a role assignment.
 
@@ -70,7 +70,7 @@ Review and include the printed `hardware.luna` settings. Add `luna` to your user
 
 `luna devices` lists candidates. `luna ports` checks `/dev/luna-tracker` and `/dev/luna-receiver` and their permissions without opening either port. Explicit port overrides on `ports` and `status` are for diagnostics only. If discovery fails, check data cables, CDC ACM and udev `ID_PATH`. For access errors, check group membership and socket assignments rather than opening all serial devices to everyone.
 
-Build the [Luna Link firmware](luna-link.md) once for both boards. For later Wi-Fi updates, [set up the owner key](ota.md#initial-setup) before building the first image. With that image running on each board, `luna status` queries them over USB. Follow the [Setup Station guide](pairing.md) in an interactive Konsole terminal to inspect, provision and arm a **fresh pair**. Check [radio limits](radio-evidence.md) before arming. USB success is not a radio test.
+Build the [Luna RadioLink firmware](luna-radiolink.md) once for both boards. For later Wi-Fi updates, [set up the owner key](ota.md#initial-setup) before building the first image. With that image running on each board, `luna status` queries them over USB. Follow the [Setup Station guide](pairing.md) in an interactive Konsole terminal to inspect, provision and arm a **fresh pair**. Check [radio limits](radio-evidence.md) before arming. USB success is not a radio test.
 
 ## Android tools
 
@@ -88,6 +88,10 @@ The tools are linked under `${XDG_STATE_HOME:-$HOME/.local/state}/luna-tracker/a
 ## Android APK
 
 Run `luna apk` to build and check the debug APK’s signature, package and launcher. The first build downloads Gradle and dependencies. Later, `luna apk --offline` uses the Gradle cache. The output is `android/app/build/outputs/apk/debug/app-debug.apk` (`pl.lunatracker.app.debug`), separate from the signed release app.
+
+To change the language offline, open **Map → Settings → App** and choose **System**, **Polski** or **English**.
+
+**Equipment → Software and firmware** shows the installed Luna Tracker app version and the Luna RadioLink firmware bundled with it. This is not a reading from the boards. Updating the app does not update the transmitter or receiver. Check and update each one separately over USB or Wi-Fi.
 
 ### Offline maps
 
@@ -109,7 +113,7 @@ Turn off debugging when finished and disconnect the computer before attaching th
 2. Grant Android USB access to your Receiver. Notifications are optional. The foreground service opens CDC ACM (`303a:1001`) and sends `LL1 HELLO` with a fresh nonce. Only a provisioned, armed Receiver replies `LL1 READY` with that nonce. Check the running firmware, role, cable and permissions if the handshake fails.
 3. Check **Connection** for radio reports and fix age. `READY` alone is not contact. After a cable detach the app can reconnect automatically. After deliberate disconnect, denial or failed startup, fix the cause and select **Connection → Connect via USB**.
 
-The phone reads [Luna Link reports](architecture.md#contact-and-fix-age) over USB. [Equipment → USB setup](phone-setup.md) handles first installation, pairing and maintenance separately from tracking. For subsequent updates, use [USB](usb-update.md) or [Wi-Fi](ota.md). After updating both boards, use [Map → Settings](architecture.md#tracker-settings) to review and confirm custom changes. The [Setup Station](pairing.md#setup-station-profiles) retains the three presets. **Find** can use precise foreground phone location and heading; neither is needed for reception. Check [screen lock and recovery](field-test.md) on the intended phone.
+The phone reads [Luna RadioLink reports](architecture.md#contact-and-fix-age) over USB. [Equipment → USB setup](phone-setup.md) handles first installation, pairing and maintenance separately from tracking. For subsequent updates, use [USB](usb-update.md) or [Wi-Fi](ota.md). After updating both boards, use [Map → Settings](architecture.md#tracker-settings) to review and confirm custom changes. The [Setup Station](pairing.md#setup-station-profiles) retains the three presets. **Find** can use precise foreground phone location and heading; neither is needed for reception. Check [screen lock and recovery](field-test.md) on the intended phone.
 
 ## Android emulator
 

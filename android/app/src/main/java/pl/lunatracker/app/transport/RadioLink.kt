@@ -183,6 +183,6 @@ internal class Attempt(
 internal const val EXTRA_ATTEMPT = "attempt"
 
 private fun UsbManager.receiver(expected: String? = null): UsbDevice {
-    val matches = deviceList.filterValues { isLunaLinkCandidate(it.vendorId, it.productId) }
+    val matches = deviceList.filterValues { isLunaRadioLinkCandidate(it.vendorId, it.productId) }
     return matches.getValue(selectReceiver(matches.keys.toList(), expected))
 }

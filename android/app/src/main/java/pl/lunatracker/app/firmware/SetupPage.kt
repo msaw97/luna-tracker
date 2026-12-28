@@ -94,6 +94,15 @@ internal fun SetupPage(state: SetupState) {
                         }
                         state.expected?.let { Text(stringResource(R.string.setup_expected, it.label())) }
                         state.message?.let { message ->
+                            if (message == R.string.setup_writing) {
+                                if (state.step == SetupStep.UPDATE) state.inspection?.radio?.let { Text(it.label()) }
+                                val target = when (state.step) {
+                                    SetupStep.FACTORY -> state.factory?.build
+                                    SetupStep.UPDATE -> state.update?.build
+                                    else -> null
+                                }
+                                target?.let { Text(stringResource(R.string.setup_firmware_target, it)) }
+                            }
                             Text(stringResource(message), style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         }

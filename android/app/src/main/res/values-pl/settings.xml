@@ -4,11 +4,14 @@
     <string name="settings_tracker_title">GPS i LoRa</string>
     <string name="settings_app">Aplikacja</string>
     <string name="settings_app_title">Ustawienia aplikacji</string>
+    <string name="settings_language">Język aplikacji</string>
+    <string name="language_system">Systemowy</string>
     <string name="settings_app_hint">Zmiany zapisują się automatycznie. Ustawienia mapy nie wpływają na historię tras.</string>
     <string name="settings_trail">Ślad Luny na mapie</string>
     <string name="settings_trail_dots">Kropki</string>
     <string name="settings_trail_path">Ścieżka</string>
-    <string name="settings_trail_count">Liczba pozycji</string>
+    <string name="settings_trail_count">Maksymalna liczba pozycji</string>
+    <string name="settings_trail_count_error">Wpisz liczbę całkowitą od %1$d do %2$d.</string>
     <string name="settings_trail_hint">Liczba pozycji obejmuje najnowszy pomiar. Starsze fragmenty śladu stopniowo bledną.</string>
     <string name="settings_defaults">Domyślne</string>
     <string name="settings_preview">To podgląd. Aby wysłać zmiany, wybierz „Zastosuj” i potwierdź.</string>
@@ -51,5 +54,5 @@
     <string name="settings_help_gps">Domyślnie GPS mierzy pozycję co sekundę. Lokalizator wysyła tylko najnowszy pomiar. Jeśli nie ma nowej pozycji, wysyła sam status.</string>
     <string name="settings_help_radio">Domyślnie lokalizator wysyła pakiet LoRa co 10 s, a przy SF7 może go wysyłać nawet co 1 s. Po każdym pakiecie przez chwilę czeka na polecenie z odbiornika.</string>
     <string name="settings_help_range">Wyższy współczynnik rozpraszania (SF) ułatwia odbiór słabszego sygnału, ale wydłuża transmisję. Nie gwarantuje konkretnego zasięgu.</string>
-    <string name="settings_help_airtime" formatted="false">Luna Link przeznacza do 8% czasu na regularne raporty o długości 40 B. Szacunek nie obejmuje odpowiedzi ani ponowień i nie potwierdza zgodności z przepisami.</string>
+    <string name="settings_help_airtime" formatted="false">Luna RadioLink przeznacza do 8% czasu na regularne raporty o długości 40 B. Szacunek nie obejmuje odpowiedzi ani ponowień i nie potwierdza zgodności z przepisami.</string>
 </resources>

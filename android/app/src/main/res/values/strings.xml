@@ -8,17 +8,17 @@
     <string name="close_panel">Close</string>
     <string name="connect">Connect via USB</string>
     <string name="stop_listening">Disconnect</string>
-    <string name="idle">Luna Link not connected</string>
+    <string name="idle">Luna RadioLink not connected</string>
     <string name="idle_hint">Attach the antenna first. Then connect only the receiver to your phone with a USB data cable.</string>
     <string name="missing_host">USB connection unavailable</string>
     <string name="missing_host_hint">Check that your phone supports USB OTG and the receiver is in normal mode (CDC).</string>
     <string name="disconnected">No receiver detected</string>
     <string name="ambiguous">Several boards detected</string>
-    <string name="ambiguous_hint">Leave only the Luna Link receiver connected and try again.</string>
+    <string name="ambiguous_hint">Leave only the Luna RadioLink receiver connected and try again.</string>
     <string name="permission_usb">USB access</string>
-    <string name="permission_hint">Only grant access to your own Luna Link receiver. Other devices can share the same USB identifier.</string>
+    <string name="permission_hint">Only grant access to your own Luna RadioLink receiver. Other devices can share the same USB identifier.</string>
     <string name="denied_usb">USB access denied</string>
-    <string name="checking_usb">Checking the Luna Link connection…</string>
+    <string name="checking_usb">Checking the Luna RadioLink connection…</string>
     <string name="usb_error">USB connection failed</string>
     <string name="usb_retry">Check the cable, close other USB clients and connect again.</string>
     <string name="removed_usb">Receiver unplugged</string>
@@ -67,9 +67,12 @@
     <string name="turn_left">Left %1$d°</string>
     <string name="turn_right">Right %1$d°</string>
     <string name="straight">Straight ahead</string>
-    <string name="hardware_live">Luna Link · experimental</string>
+    <string name="hardware_live">Luna RadioLink · experimental</string>
     <string name="hardware_ready">Receiver connected via USB.</string>
     <string name="hardware_unknown">Receiver not connected. Select Connection → Connect via USB.</string>
     <string name="hardware_hint">GPS and LoRa: Map → Settings.</string>
-    <string name="build">Luna Tracker · %1$s (%2$d)</string>
+    <string name="hardware_versions">Software and firmware</string>
+    <string name="build">Installed app: Luna Tracker %1$s</string>
+    <string name="firmware_included" xmlns:tools="http://schemas.android.com/tools" tools:ignore="Typos">Bundled firmware: Luna RadioLink ll1-%1$d</string>
+    <string name="hardware_update_hint">Updating the app does not update the transmitter or receiver. Update each device separately over USB or Wi-Fi.</string>
 </resources>

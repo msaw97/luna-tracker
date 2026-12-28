@@ -43,7 +43,7 @@ internal fun selectReceiver(names: List<String>, expected: String? = null): Stri
 }
 
 // ESP32-S3 USB Serial/JTAG is shared with the ROM. Only a matching READY starts reception.
-internal fun isLunaLinkCandidate(vendor: Int, product: Int) = vendor == 0x303a && product == 0x1001
+internal fun isLunaRadioLinkCandidate(vendor: Int, product: Int) = vendor == 0x303a && product == 0x1001
 
 // Do not reopen after an explicit disconnect, denial or failed handshake on every resume.
 internal fun LinkState.autoConnectAllowed() = status in setOf("IDLE", "MISSING", "DETACHED")

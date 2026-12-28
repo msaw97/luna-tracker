@@ -1,4 +1,4 @@
-"""Luna Link receiver sessions. Only report type, configuration and RF quality leave the parser."""
+"""Luna RadioLink receiver sessions. Only report type, configuration and RF quality leave the parser."""
 
 import re
 import time

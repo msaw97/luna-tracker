@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import pl.lunatracker.app.BuildConfig
 import pl.lunatracker.app.R
 import pl.lunatracker.app.firmware.FirmwareCard
 import pl.lunatracker.app.firmware.FirmwareController
@@ -120,6 +121,8 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                         }
                         Page.HISTORY -> HistoryPage(routeId, link.receiverReady, reception == Reception.CURRENT) { routeId = it }
                         Page.KIT -> {
+                            val firmware = remember(activity) { ViewModelProvider(activity)[FirmwareController::class.java] }
+                            val ota by firmware.state.collectAsStateWithLifecycle()
                             CardBlock(R.string.hardware_live) {
                                 Text(stringResource(when {
                                     link.receiverReady -> R.string.hardware_ready
@@ -131,8 +134,11 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                                 Text(stringResource(R.string.hardware_hint), style = MaterialTheme.typography.bodyMedium)
                             }
                             if (link.receiverReady) ReceptionDetails(link.radio)
-                            val firmware = remember(activity) { ViewModelProvider(activity)[FirmwareController::class.java] }
-                            val ota by firmware.state.collectAsStateWithLifecycle()
+                            CardBlock(R.string.hardware_versions) {
+                                Text(stringResource(R.string.build, BuildConfig.VERSION_NAME))
+                                ota.bundle?.let { Text(stringResource(R.string.firmware_included, it.update.build)) }
+                                Text(stringResource(R.string.hardware_update_hint), style = MaterialTheme.typography.bodyMedium)
+                            }
                             CardBlock(R.string.setup_title) {
                                 Text(stringResource(R.string.setup_intro), style = MaterialTheme.typography.bodyMedium)
                                 Button(onClick = firmware::openUsb,

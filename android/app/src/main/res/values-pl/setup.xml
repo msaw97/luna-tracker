@@ -1,12 +1,12 @@
 <resources>
-    <string name="setup_title">Luna Link · USB</string>
-    <string name="setup_intro">Zainstaluj lub zaktualizuj Luna Link, sparuj urządzenia albo ustaw hasło Wi-Fi. Otwarcie konfiguracji zatrzyma śledzenie i automatyczne łączenie z odbiornikiem.</string>
+    <string name="setup_title">Luna RadioLink · USB</string>
+    <string name="setup_intro">Zainstaluj lub zaktualizuj oprogramowanie Luna RadioLink, sparuj urządzenia albo ustaw hasło Wi-Fi. Otwarcie konfiguracji zatrzyma śledzenie i automatyczne łączenie z odbiornikiem.</string>
     <string name="setup_open">Konfiguruj przez USB</string>
     <string name="setup_exit">Zakończ konfigurację USB</string>
     <string name="setup_back">Wróć</string>
     <string name="setup_precautions">Funkcja eksperymentalna. Zdejmij nadajnik z Luny. Podłącz anteny i zapewnij stabilne zasilanie. Do USB OTG podłącz tylko jedną własną płytkę XIAO ESP32-S3. Nie odłączaj kabla podczas zapisu.</string>
     <string name="setup_actions">Konfiguracja i obsługa</string>
-    <string name="setup_factory">Zainstaluj Luna Link · wyczyść pamięć</string>
+    <string name="setup_factory">Zainstaluj Luna RadioLink · wyczyść pamięć</string>
     <string name="setup_update">Aktualizuj przez USB</string>
     <string name="setup_password">Ustaw hasło Wi-Fi</string>
     <string name="setup_pair">Sparuj dwa nowe urządzenia</string>
@@ -48,6 +48,7 @@
     <string name="setup_wifi_repeat">Powtórz hasło</string>
     <string name="setup_stage_confirm">Zapisać wybraną rolę i nowy klucz pary na podłączonej płytce przez nieszyfrowane USB? Najpierw sprawdź, czy podłączasz właściwą płytkę.</string>
     <string name="setup_confirm">Potwierdź i zapisz</string>
+    <string name="setup_firmware_target">Wgrywany firmware: Luna RadioLink, wersja %1$d</string>
     <string name="setup_writing">Trwa zapis przez USB. Nie odłączaj kabla ani zasilania.</string>
     <string name="setup_press_boot">Teraz przytrzymaj BOOT przez 1–2 sekundy i puść. Masz 30 sekund. Nie naciskaj RESET.</string>
     <string name="setup_percent">Postęp: %1$d%%</string>
@@ -63,7 +64,7 @@
     <string name="setup_inactive">Klucze pary są zgodne, ale oba urządzenia są nieaktywne (STAGED). Śledzenie nie działa.</string>
     <string name="setup_no_match">Nie udało się potwierdzić pary. Sprawdź role, stan urządzeń i połączenie.</string>
     <string name="setup_no_board">Podłącz dokładnie jedną płytkę XIAO kablem do transmisji danych. Do pierwszej instalacji włącz tryb ROM.</string>
-    <string name="setup_mode">Nieoczekiwany tryb USB. Do instalacji użyj BOOT i RESET. Do pozostałych czynności uruchom Luna Link normalnie.</string>
+    <string name="setup_mode">Nieoczekiwany tryb USB. Do instalacji użyj BOOT i RESET. Do pozostałych czynności uruchom urządzenie Luna RadioLink w zwykłym trybie.</string>
     <string name="setup_denied">Brak uprawnień do USB. Sprawdź połączenie i zezwól na dostęp do płytki.</string>
     <string name="setup_changed">Połączenie USB uległo zmianie. Odczytaj urządzenie ponownie.</string>
     <string name="setup_probe_failed">Nie udało się potwierdzić urządzenia. Sprawdź kabel, tryb i wersję oprogramowania. Starsze wersje mogą nie obsługiwać konfiguracji USB.</string>

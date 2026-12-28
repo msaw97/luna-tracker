@@ -1,12 +1,12 @@
 # Android validation and release plan
 
-**Luna Link is unreleased. No hardware tests have been performed.** The goal is to find Luna without mobile coverage: show the last known point, its age and the direction to it. The [architecture](architecture.md) describes the live path; the checks below are acceptance criteria, not results.
+**Luna RadioLink is unreleased. No hardware tests have been performed.** The goal is to find Luna without mobile coverage: show the last known point, its age and the direction to it. The [architecture](architecture.md) describes the live path; the checks below are acceptance criteria, not results.
 
 ## Milestones
 
 | Stage | Required evidence |
 |---|---|
-| Software checks | Build the [firmware](luna-link.md), run the Setup Station checks and build both Android variants. Check USB session handling, packet validation and warning thresholds. |
+| Software checks | Build the [firmware](luna-radiolink.md), run the Setup Station checks and build both Android variants. Check USB session handling, packet validation and warning thresholds. |
 | Bench | [Provision and arm](pairing.md) two fresh boards. Verify both roles over USB, advancing GNSS measurements and [settings changes and SF recovery](field-test.md#settings-bench-checks). |
 | Physical phone | Use the branch APK and an OTG Receiver. Verify permission handling, unplug and reconnect, offline navigation and continued reception during screen lock. |
 | Field | Run the [field checklist](field-test.md) with a human carrier. Compare measured coverage, fix age, position error and power use with targets agreed before each run. |
@@ -40,4 +40,4 @@ nix flake check
 
 `luna apk` builds and verifies the local debug APK. Use the [emulator](installation.md#android-emulator) for UI and map checks; it does not establish phone USB power, sensor performance or locked-screen reception. Repeat the physical checks with debugging off.
 
-Keep the release package and signing key stable and increase `versionCode` for updates. Follow the [delivery instructions](installation.md#public-android-releases). Until this branch is merged and released, the public `install.png` and GitHub **Latest** point to the app for different firmware on `main`, not a Luna Link test build.
+Keep the release package and signing key stable and increase `versionCode` for updates. Follow the [delivery instructions](installation.md#public-android-releases). Until this branch is merged and released, the public `install.png` and GitHub **Latest** point to the app for different firmware on `main`, not a Luna RadioLink test build.

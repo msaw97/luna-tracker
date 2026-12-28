@@ -5,8 +5,8 @@ import org.junit.Test
 
 private const val START = 1_800_000_000_123L
 
-class LunaLinkSessionTest {
-    private val session = LunaLinkSession()
+class LunaRadioLinkSessionTest {
+    private val session = LunaRadioLinkSession()
     private val hello = session.hello().decodeToString()
     private val nonce = hello.removePrefix("LL1 HELLO ").removeSuffix("\n")
     private val ready = "LL1 READY $nonce\n"
@@ -23,7 +23,7 @@ class LunaLinkSessionTest {
     @Test fun onlyAnExactReadyForThisProbeOpensTheSession() {
         assertTrue(Regex("LL1 HELLO [0-9a-f]{16}\n").matches(hello))
         assertNotEquals("0000000000000000", nonce)
-        val previous = LunaLinkSession().hello().decodeToString().replace("HELLO", "READY")
+        val previous = LunaRadioLinkSession().hello().decodeToString().replace("HELLO", "READY")
         assertNotEquals(previous, ready)
         feed("ESP-ROM\nLL1 BOOT\n" + hello + previous + status +
             "LL1 READY $nonce 10\nLL1  READY $nonce\nLL1 READY $nonce\r\nLL1 READY $nonce")
@@ -41,7 +41,7 @@ class LunaLinkSessionTest {
             settings = LinkSettings(radioSeconds = 1))
         wire.toByteArray().forEach { session.feed(byteArrayOf(it), 100, START) }
         assertEquals(expected, session.snapshot)
-        val other = LunaLinkSession()
+        val other = LunaRadioLinkSession()
         val fresh = other.hello().decodeToString().substringAfterLast(' ').trimEnd()
         other.feed(wire.replace(nonce, fresh).toByteArray(), 100, START)
         assertEquals(expected, other.snapshot)
@@ -60,7 +60,7 @@ class LunaLinkSessionTest {
         }
         session.feed(wire.toByteArray(), 200, START + 100) { accepted.add(it) }
         assertEquals((2..17).map { START + it }, accepted.map { it.unixMs })
-        assertEquals(accepted.takeLast(MAX_RECENT_FIXES), session.snapshot.recentFixes)
+        assertEquals(accepted.takeLast(DEFAULT_RECENT_FIXES), session.snapshot.recentFixes)
     }
 
     @Test fun nativeRmcReportFollowedByStatusAdvancesOnlyContact() {
@@ -150,6 +150,28 @@ class LunaLinkSessionTest {
         assertEquals(1100L, state.contactMs)
         assertEquals(Fix(0.0, -12.3456789, START + 3, 500, ageAtReceiptMs = 397), state.fix)
         assertEquals(997L, state.fix!!.ageMs(1100))
+    }
+
+    @Test fun changingTheLiveLimitDuringReceptionDoesNotLoseHistoryOrReplayDiscardedPoints() {
+        var limit = 50
+        val live = LunaRadioLinkSession { limit }
+        val id = live.hello().decodeToString().substringAfterLast(' ').trimEnd()
+        live.feed("LL1 READY $id\n".toByteArray(), 100, START)
+        val history = mutableListOf<Long>()
+        fun send(i: Int) {
+            val line = "LL1 P $id 1 $i ${START + i} 1 $i -80 1\n"
+            live.feed(line.toByteArray(), 100L + i, START + i) { history.add(it.unixMs) }
+        }
+        (1..55).forEach(::send)
+        val previous = live.snapshot
+        limit = 3
+        send(56)
+        assertEquals((6..55).map { START + it }, previous.recentFixes.map { it.unixMs })
+        assertEquals((54..56).map { START + it }, live.snapshot.recentFixes.map { it.unixMs })
+        limit = 200
+        (57..260).forEach(::send)
+        assertEquals((61..260).map { START + it }, live.snapshot.recentFixes.map { it.unixMs })
+        assertEquals((1..260).map { START + it }, history)
     }
 
     @Test fun lastTenMeasurementsSurviveBatchedReadsButNotAReceiverReboot() {

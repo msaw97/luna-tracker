@@ -99,8 +99,13 @@ internal fun FirmwareCard(controller: FirmwareController) {
         }
         state.message?.let { message ->
             val build = state.checkedBuild ?: state.trialBuild
-            Text(if (build == null) stringResource(message) else stringResource(message, build),
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            val text = when {
+                message == R.string.ota_uploading && role != null && firmware != null ->
+                    stringResource(R.string.ota_uploading, stringResource(role.label), firmware.build)
+                build != null -> stringResource(message, build)
+                else -> stringResource(message)
+            }
+            Text(text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
         if (state.busy) {
             LinearProgressIndicator(Modifier.fillMaxWidth())

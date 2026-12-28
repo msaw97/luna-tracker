@@ -1,4 +1,4 @@
-# Luna Link A/B, 8 MiB. The last 64 KiB (0x7f0000..0x7fffff) remain unallocated.
+# Luna RadioLink A/B, 8 MiB. The last 64 KiB (0x7f0000..0x7fffff) remain unallocated.
 # Name,   Type, SubType,    Offset,   Size
 nvs,      data, nvs,        0x9000,   0x5000
 otadata,  data, ota,        0xe000,   0x2000

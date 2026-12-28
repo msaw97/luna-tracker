@@ -1,6 +1,6 @@
-# Luna Link architecture
+# Luna RadioLink architecture
 
-**Unreleased.** No hardware tests have been performed on `feature/radiolib`. See the [firmware build and protocol](luna-link.md) and [field checklist](field-test.md).
+**Unreleased.** No hardware tests have been performed on `feature/radiolib`. See the [firmware build and protocol](luna-radiolink.md) and [field checklist](field-test.md).
 
 ## Hardware and firmware
 
@@ -16,7 +16,7 @@ Both ends use a Seeed XIAO ESP32S3 with a Wio-SX1262 and **the same firmware ima
 
 ## Provisioning
 
-With antennas attached, install the [firmware](luna-link.md) on both boards. Use [Android](phone-setup.md) with one USB OTG cable in sequence or the [Setup Station](pairing.md) over two separate USB connections to provision two fresh boards with their roles and a new shared key. Verify the staged pair before arming it. Arming enables radio operation; a successful USB check alone does not establish radio contact.
+With antennas attached, install the [firmware](luna-radiolink.md) on both boards. Use [Android](phone-setup.md) with one USB OTG cable in sequence or the [Setup Station](pairing.md) over two separate USB connections to provision two fresh boards with their roles and a new shared key. Verify the staged pair before arming it. Arming enables radio operation; a successful USB check alone does not establish radio contact.
 
 The station can query settings and select [three presets](pairing.md#setup-station-profiles). Only Android offers custom changes. Separately, the phone can send a signed firmware update to one radio over [USB](usb-update.md) or its temporary [Wi-Fi access point](ota.md). Tracking on that radio is suspended during the update.
 
@@ -31,7 +31,7 @@ The station can query settings and select [three presets](pairing.md#setup-stati
 ## Android reception
 
 1. On resume or attachment while the app is visible, Android looks for exactly one USB Serial/JTAG CDC ACM device (`303a:1001`). This ID alone does not identify a Receiver. The app needs Android USB permission.
-2. A foreground service opens the port and sends `LL1 HELLO` with a fresh nonce. Only a provisioned, armed Luna Link Receiver returns `LL1 READY` with that nonce. This starts a USB session, not a radio contact. The nonce ties replies to the session; it does not authenticate USB hardware.
+2. A foreground service opens the port and sends `LL1 HELLO` with a fresh nonce. Only a provisioned, armed Luna RadioLink Receiver returns `LL1 READY` with that nonce. This starts a USB session, not a radio contact. The nonce ties replies to the session; it does not authenticate USB hardware.
 3. The app accepts `P` (position) and `S` (status) reports for that session with increasing counters. Both carry G, T and SF from the authenticated radio packet. Android waits for a report rather than assuming the preview values.
 
 ### Contact and fix age

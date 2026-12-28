@@ -1,8 +1,8 @@
-# Luna Tracker · Luna Link
+# Luna Tracker · Luna RadioLink
 
 Offline GPS for Luna's harness. The **Transmitter** sends independent, authenticated LoRa reports to the **Receiver**. An Android phone powers the Receiver over USB-C and plots fresh measurements on local maps. No internet, SIM, account, gateway or third-party app is needed for tracking.
 
-**Experimental branch, not field-validated.** Build this branch's Android APK and the same Luna Link image for both XIAO ESP32S3 boards. The previously released APK and existing radio installations are not compatible. Do not use the public Latest QR to test this branch. The first installation requires USB and a compatible [A/B layout](docs/luna-link.md#ab-firmware-layout). With a trusted [factory package](docs/factory-package.md) and its independent SHA-256, use [Equipment → USB setup](docs/phone-setup.md) on Android to install and pair one board at a time. Choose an owner key **before** building for signed updates over [USB](docs/usb-update.md) or [Wi-Fi](docs/ota.md). A default build without this key disables both update paths.
+**Experimental branch, not field-validated.** Build this branch's Android APK and the same Luna RadioLink image for both XIAO ESP32S3 boards. The previously released APK and existing radio installations are not compatible. Do not use the public Latest QR to test this branch. The first installation requires USB and a compatible [A/B layout](docs/luna-radiolink.md#ab-firmware-layout). With a trusted [factory package](docs/factory-package.md) and its independent SHA-256, use [Equipment → USB setup](docs/phone-setup.md) on Android to install and pair one board at a time. Choose an owner key **before** building for signed updates over [USB](docs/usb-update.md) or [Wi-Fi](docs/ota.md). A default build without this key disables both update paths.
 
 ## Quick start without devices
 
@@ -32,7 +32,7 @@ Use `nix flake check` for the Setup Station and USB rules. For Android, run `lun
 | Task | Guide |
 |---|---|
 | Understand the roles, reporting periods and warning thresholds | [Architecture](docs/architecture.md) |
-| Build ESP32-S3 firmware and review the binary radio and USB protocols | [Luna Link](docs/luna-link.md) |
+| Build ESP32-S3 firmware and review the binary radio and USB protocols | [Luna RadioLink](docs/luna-radiolink.md) |
 | Prepare Linux, NixOS USB rules, Android tools, the emulator or APK release workflow | [Installation](docs/installation.md) |
 | Install, pair, verify, configure a Wi-Fi password or update from a phone | [Android USB setup](docs/phone-setup.md) |
 | Ship one offline factory image and its signed USB/Wi-Fi update with the APK | [Bundled radio firmware](docs/bundled-firmware.md) |
@@ -43,4 +43,4 @@ Use `nix flake check` for the Setup Station and USB rules. For Android, run `lun
 | Save and review Luna’s walks on the phone (off by default) | [Route history](docs/offline-maps.md#route-history) |
 | Work on the app or prepare PMTiles | [Android](docs/plan.md) · [Offline maps](docs/offline-maps.md) |
 
-**Before connecting hardware:** fit both antennas. Read the [firmware layout warning](docs/luna-link.md) and [commissioning guide](docs/pairing.md). Keep keys, device exports and real locations outside the checkout and Nix store. Do not use a board's USB ID alone as evidence of its firmware or role.
+**Before connecting hardware:** fit both antennas. Read the [firmware layout warning](docs/luna-radiolink.md) and [commissioning guide](docs/pairing.md). Keep keys, device exports and real locations outside the checkout and Nix store. Do not use a board's USB ID alone as evidence of its firmware or role.

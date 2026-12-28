@@ -1,6 +1,6 @@
 # Signed firmware updates over USB
 
-Use this for **one already paired, ARMED radio at a time**. It is not a first flash, pairing tool or recovery method. Both boards should already run a compatible Luna Link A/B build containing your owner public key. An older build without the USB update protocol will not answer `VERSION`. Use the same [signed `.luna` packages as for Wi-Fi](ota.md#build-a-new-update). No Wi-Fi password, network or signing key on Android is needed.
+Use this for **one already paired, ARMED radio at a time**. It is not a first flash, pairing tool or recovery method. Both boards should already run a compatible Luna RadioLink A/B build containing your owner public key. An older build without the USB update protocol will not answer `VERSION`. Use the same [signed `.luna` packages as for Wi-Fi](ota.md#build-a-new-update). No Wi-Fi password, network or signing key on Android is needed.
 
 1. Stop tracking and other USB clients. Work on a bench with antennas fitted, stable power, one trusted board and a data cable. Keep the board awake and powered, including through restart.
 2. Check the running role, state, build and owner-key capability. Confirm that this is the intended board, then review and confirm a **newer** [bundled](bundled-firmware.md) or imported package. A nonce prevents stale replies from matching; it is not device or pair authentication.
@@ -15,7 +15,7 @@ Use this for **one already paired, ARMED radio at a time**. It is not a first fl
 
 ## Wire protocol
 
-Use [LL1 framing](luna-link.md#local-usb-interface): printable ASCII, one space between tokens, LF only. `n` is a fresh, nonzero 16-digit lowercase hex nonce. Build numbers are canonical positive decimal through `2147483647`. `N` occurs only with `NEW`; `T` and `R` occur with `STAGED` or `ARMED`. The ordinary 127-byte line limit changes **only** for granted `DATA` frames, handled by a separate reader.
+Use [LL1 framing](luna-radiolink.md#local-usb-interface): printable ASCII, one space between tokens, LF only. `n` is a fresh, nonzero 16-digit lowercase hex nonce. Build numbers are canonical positive decimal through `2147483647`. `N` occurs only with `NEW`; `T` and `R` occur with `STAGED` or `ARMED`. The ordinary 127-byte line limit changes **only** for granted `DATA` frames, handled by a separate reader.
 
 1. `check()` sends only `LL1 VERSION n`. `install()` performs another `VERSION` with a new nonce, requires an exact match to the reviewed information, `T` or `R`, `ARMED`, capability `1` and a strictly newer package. It then sends `LL1 UPDATE n role running_build`. The board independently requires an owner-keyed build, ARMED state and exact role and current build. It replies `LL1 WAIT n`. No package data yet.
 2. The board must observe BOOT released after the request, then pressed for 750–2500 ms and released before 30 seconds. Bytes received before approval cancel the pending gesture. Ordinary station processing continues while waiting. A qualifying short press without a pending request does nothing. Only after approval does the board take exclusive ownership of the USB stream and suspend normal radio handling.

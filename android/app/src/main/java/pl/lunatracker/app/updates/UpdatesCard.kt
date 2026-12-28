@@ -46,7 +46,7 @@ internal fun UpdatesCard(controller: UpdateController) {
     }
 
     LaunchedEffect(state, lifecycle) {
-        if (state != UpdateState.Verified || lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
+        if (state !is UpdateState.Verified || lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
         try {
             if (!controller.apk.isFile) {
                 controller.installerError()
@@ -67,12 +67,10 @@ internal fun UpdatesCard(controller: UpdateController) {
     }
 
     CardBlock(R.string.update_title) {
-        Text(stringResource(R.string.build, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
-            style = MaterialTheme.typography.bodyMedium)
         when (val status = state) {
             UpdateState.Checking, is UpdateState.Downloading -> {
                 if (status is UpdateState.Downloading) {
-                    Text(stringResource(R.string.update_downloading, status.percent))
+                    Text(stringResource(R.string.update_downloading, status.version, status.percent))
                     LinearProgressIndicator(progress = { status.percent / 100f }, modifier = Modifier.fillMaxWidth())
                 } else {
                     Text(stringResource(R.string.update_checking))
@@ -94,11 +92,12 @@ internal fun UpdatesCard(controller: UpdateController) {
                 }
                 TextButton(onClick = controller::cancel) { Text(stringResource(android.R.string.cancel)) }
             }
-            UpdateState.Verified, UpdateState.NeedsPermission -> Text(stringResource(R.string.update_permission))
+            is UpdateState.Verified -> Text(stringResource(R.string.update_verified, status.version))
+            is UpdateState.NeedsPermission -> Text(stringResource(R.string.update_permission))
             else -> {
                 when (status) {
                     is UpdateState.Notice -> Text(stringResource(status.message))
-                    UpdateState.Installer -> Text(stringResource(R.string.update_opened))
+                    is UpdateState.Installer -> Text(stringResource(R.string.update_opened, status.version))
                     else -> Unit
                 }
                 OutlinedButton(onClick = { controller.check() }, modifier = Modifier.fillMaxWidth()) {

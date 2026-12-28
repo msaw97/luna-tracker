@@ -1,4 +1,4 @@
-"""Prepare the two public inputs for a Luna Link Android release, offline."""
+"""Prepare the two public inputs for a Luna RadioLink Android release, offline."""
 
 import getpass
 import struct

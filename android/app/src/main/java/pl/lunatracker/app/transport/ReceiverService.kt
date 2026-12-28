@@ -17,6 +17,9 @@ import java.util.concurrent.Executors
 import pl.lunatracker.app.MainActivity
 import pl.lunatracker.app.R
 import pl.lunatracker.app.history.RouteHistory
+import pl.lunatracker.app.localized
+import pl.lunatracker.app.maps.TrailPreferences
+import pl.lunatracker.app.protocol.LunaRadioLinkSession
 
 class ReceiverService : Service() {
     private var running: Attempt? = null
@@ -34,7 +37,7 @@ class ReceiverService : Service() {
         attempt.service = this
         try {
             val channel = NotificationChannel(
-                CHANNEL_ID, getString(R.string.transport_channel), NotificationManager.IMPORTANCE_LOW,
+                CHANNEL_ID, localized().getString(R.string.transport_channel), NotificationManager.IMPORTANCE_LOW,
             )
             getSystemService(NotificationManager::class.java)!!.createNotificationChannel(channel)
             val notification = notification(attempt, LinkState("CONNECTING"))
@@ -43,7 +46,7 @@ class ReceiverService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
-            serial.execute { receive(attempt, RouteHistory.get(applicationContext)) }
+            serial.execute { receive(attempt, RouteHistory.get(applicationContext), TrailPreferences(applicationContext)) }
         } catch (_: RuntimeException) {
             RadioLink.end(attempt, "USB_ERROR")
         }
@@ -83,9 +86,10 @@ class ReceiverService : Service() {
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
+        val strings = localized()
         val stop = Notification.Action.Builder(
             Icon.createWithResource(this, R.drawable.ic_luna),
-            getString(R.string.transport_disconnect), attempt.stopAction(),
+            strings.getString(R.string.transport_disconnect), attempt.stopAction(),
         ).build()
         val base = state.timerBaseMs()
         val text = when {
@@ -93,12 +97,12 @@ class ReceiverService : Service() {
             state.radio.contactMs == null -> R.string.transport_first
             else -> R.string.transport_since
         }
-        val title = if (base == null) getString(R.string.app_name)
-            else getString(R.string.transport_packets, state.radio.packets)
+        val title = if (base == null) strings.getString(R.string.app_name)
+            else strings.getString(R.string.transport_packets, state.radio.packets)
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_luna)
             .setContentTitle(title)
-            .setContentText(getString(text))
+            .setContentText(strings.getString(text))
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setShowWhen(base != null)
             .setContentIntent(open)
@@ -124,11 +128,13 @@ class ReceiverService : Service() {
         // Serialize close/reopen even across service instances.
         internal val serial = Executors.newSingleThreadExecutor()
 
-        private fun receive(attempt: Attempt, history: RouteHistory) {
+        private fun receive(attempt: Attempt, history: RouteHistory, trail: TrailPreferences) {
             if (attempt.cancelled) return
             try {
-                CdcPort.use(attempt) { port, session ->
+                CdcPort.use(attempt) { port ->
                     if (attempt.cancelled) return@use
+                    val session = LunaRadioLinkSession { trail.count }
+                    port.sendAndClear(session.hello())
                     val start = SystemClock.elapsedRealtime()
                     var last = LinkState("HANDSHAKE")
                     RadioLink.publish(attempt, last)

@@ -1,6 +1,6 @@
 <resources>
-    <string name="ota_title">Luna Link · aktualizacja przez Wi-Fi</string>
-    <string name="bundle_build">W aplikacji: Luna Link ll1-%1$d</string>
+    <string name="ota_title">Luna RadioLink · aktualizacja przez Wi-Fi</string>
+    <string name="bundle_build">W aplikacji: Luna RadioLink ll1-%1$d</string>
     <string name="bundle_invalid">Nie udało się sprawdzić oprogramowania w aplikacji. Nie zostanie użyte. Sprawdź źródło aplikacji.</string>
     <string name="bundle_manual">Wybierz inny pakiet z pliku</string>
     <string name="bundle_use">Użyj wersji z aplikacji</string>
@@ -24,9 +24,9 @@
     <string name="ota_send">Prześlij oprogramowanie</string>
     <string name="ota_reading">Sprawdzam plik…</string>
     <string name="ota_checking">Odczytuję numer wersji…</string>
-    <string name="ota_uploading">Przesyłanie oprogramowania… Nie rozłączaj Wi-Fi ani zasilania.</string>
+    <string name="ota_uploading">%1$s · Aktualizacja firmware’u przez Wi-Fi do wersji %2$d. Nie rozłączaj Wi-Fi ani zasilania.</string>
     <string name="ota_no_picker">Systemowy wybór plików jest niedostępny.</string>
-    <string name="ota_bad_file">Nie udało się odczytać lub zweryfikować pakietu. Wybierz kompletny plik .luna dla Luna Link zapisany na tym telefonie.</string>
+    <string name="ota_bad_file">Nie udało się odczytać lub zweryfikować pakietu. Wybierz zapisany na tym telefonie kompletny plik .luna dla urządzenia Luna RadioLink.</string>
     <string name="ota_no_settings">Otwórz Wi-Fi ręcznie w ustawieniach telefonu.</string>
     <string name="ota_no_wifi">Brak połączenia z urządzeniem. W ustawieniach telefonu wybierz jego sieć Wi-Fi.</string>
     <string name="ota_wrong_role">Rola urządzenia nie pasuje do wyboru w aplikacji. Nic nie wysłano. Sprawdź urządzenie i sieć Wi-Fi.</string>

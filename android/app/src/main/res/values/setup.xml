@@ -1,12 +1,12 @@
 <resources>
-    <string name="setup_title">Luna Link · USB</string>
-    <string name="setup_intro">Install or update Luna Link, pair devices or set a Wi-Fi password. Opening USB setup stops tracking and automatic connection to the receiver.</string>
+    <string name="setup_title">Luna RadioLink · USB</string>
+    <string name="setup_intro">Install or update Luna RadioLink, pair devices or set a Wi-Fi password. Opening USB setup stops tracking and automatic connection to the receiver.</string>
     <string name="setup_open">Open USB setup</string>
     <string name="setup_exit">Exit USB setup</string>
     <string name="setup_back">Back</string>
     <string name="setup_precautions">Experimental. Remove the transmitter from Luna. Keep antennas attached and power stable. Connect only one trusted XIAO ESP32-S3 via USB OTG. Do not disconnect during a write.</string>
     <string name="setup_actions">Setup and maintenance</string>
-    <string name="setup_factory">Install Luna Link · erase flash</string>
+    <string name="setup_factory">Install Luna RadioLink · erase flash</string>
     <string name="setup_update">Update over USB</string>
     <string name="setup_password">Set Wi-Fi password</string>
     <string name="setup_pair">Pair two new radios</string>
@@ -48,6 +48,7 @@
     <string name="setup_wifi_repeat">Repeat password</string>
     <string name="setup_stage_confirm">Write this role and a new pair key to the connected board over unencrypted USB? Confirm the physical role first.</string>
     <string name="setup_confirm">Confirm and write</string>
+    <string name="setup_firmware_target">Target firmware: Luna RadioLink build %1$d</string>
     <string name="setup_writing">USB write in progress. Keep the cable connected and power stable.</string>
     <string name="setup_press_boot">Now hold BOOT for 1–2 seconds and release within 30 seconds. Do not press RESET.</string>
     <string name="setup_percent">Progress: %1$d%%</string>
@@ -63,7 +64,7 @@
     <string name="setup_inactive">Matching pairing keys, but both radios are inactive (STAGED). Tracking is unavailable.</string>
     <string name="setup_no_match">Pairing could not be verified. Check the roles, states and connection.</string>
     <string name="setup_no_board">Connect exactly one XIAO with a data cable. For first installation enter ROM mode.</string>
-    <string name="setup_mode">Unexpected USB mode. Use BOOT and RESET for installation or start Luna Link normally for other tasks.</string>
+    <string name="setup_mode">Unexpected USB mode. Use BOOT and RESET for installation or start Luna RadioLink normally for other tasks.</string>
     <string name="setup_denied">No USB permission. Check the connection and allow access to the board.</string>
     <string name="setup_changed">USB connection changed. Read the board again.</string>
     <string name="setup_probe_failed">Board not confirmed. Check the cable, mode and firmware version. Older builds may lack USB setup.</string>

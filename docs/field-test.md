@@ -1,4 +1,4 @@
-# Luna Link bench and field checks
+# Luna RadioLink bench and field checks
 
 **Not yet tested on hardware or released.** This is a checklist, not a test record. The current NVS settings and OTA paths still need bench and field validation. A USB handshake, a radio report and a fresh GNSS measurement are three different results. Record each separately.
 
@@ -9,7 +9,7 @@
 
 ## A/B bench checks
 
-Use a dedicated test pair, a recovery plan, antennas and stable power. These checks require separate authorization. Use the [A/B layout](luna-link.md#ab-firmware-layout), [signed updates](ota.md) with a test identity and this branch's Android APK.
+Use a dedicated test pair, a recovery plan, antennas and stable power. These checks require separate authorization. Use the [A/B layout](luna-radiolink.md#ab-firmware-layout), [signed updates](ota.md) with a test identity and this branch's Android APK.
 
 - [ ] Verify first boot from A with blank OTA metadata and no dependency on a second image. Check that unarmed boards stay silent.
 - [ ] Confirm Wi-Fi stays off with no password, on short presses and on ordinary boots. Check BOOT activation on each armed board, WPA2, role and read-only version display. Verify expiry after 180 seconds, restart and return to tracking.
@@ -36,7 +36,7 @@ Use a person to carry the Transmitter, not Luna. Start with `walk` (10 s). Keep 
 ### 1. Prepare the pair
 
 - [ ] With power off, check connectors and battery polarity. Fit an appropriate 868 MHz antenna to each radio before applying power. Check the L76K assembly on the Transmitter. Space the radios several metres apart.
-- [ ] Follow the [firmware guide](luna-link.md) and [Setup Station guide](pairing.md). Identify the two USB sockets, provision fresh boards, verify the roles and pair, and check [local radio limits](radio-evidence.md) before arming. Recheck the pair after a restart.
+- [ ] Follow the [firmware guide](luna-radiolink.md) and [Setup Station guide](pairing.md). Identify the two USB sockets, provision fresh boards, verify the roles and pair, and check [local radio limits](radio-evidence.md) before arming. Recheck the pair after a restart.
 - [ ] With the Receiver on Setup Station USB, run `luna watch receiver`. Status (`S`) establishes radio contact without a position. Position (`P`) carries a measurement. Check the reported period, RSSI and SNR. The station summary does not show coordinates.
 - [ ] After monitoring ends, check the return path with `luna profile get`. Test a change with `luna profile set active`, wait for the Transmitter’s acknowledgement and confirm the new period in subsequent reports. Restore and confirm `walk` with `luna profile set walk`. Stop on timeout: the outcome is unknown.
 

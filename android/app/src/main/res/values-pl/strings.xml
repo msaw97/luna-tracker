@@ -8,17 +8,17 @@
     <string name="close_panel">Zamknij</string>
     <string name="connect">Połącz przez USB</string>
     <string name="stop_listening">Rozłącz</string>
-    <string name="idle">Brak połączenia z Luna Link</string>
+    <string name="idle">Brak połączenia z odbiornikiem Luna RadioLink</string>
     <string name="idle_hint">Najpierw podłącz antenę. Następnie połącz z telefonem tylko odbiornik, używając kabla USB do transmisji danych.</string>
     <string name="missing_host">Połączenie USB niedostępne</string>
     <string name="missing_host_hint">Sprawdź, czy telefon obsługuje USB OTG, a odbiornik działa w zwykłym trybie (CDC).</string>
     <string name="disconnected">Nie wykryto odbiornika</string>
     <string name="ambiguous">Wykryto kilka płytek</string>
-    <string name="ambiguous_hint">Zostaw podłączony tylko odbiornik Luna Link i spróbuj ponownie.</string>
+    <string name="ambiguous_hint">Zostaw podłączony tylko odbiornik Luna RadioLink i spróbuj ponownie.</string>
     <string name="permission_usb">Dostęp do USB</string>
     <string name="permission_hint">Zezwól na dostęp tylko do własnego odbiornika. Inne urządzenia mogą mieć ten sam identyfikator USB.</string>
     <string name="denied_usb">Brak zgody na dostęp do USB</string>
-    <string name="checking_usb">Sprawdzam połączenie z Luna Link…</string>
+    <string name="checking_usb">Sprawdzam połączenie z odbiornikiem Luna RadioLink…</string>
     <string name="usb_error">Błąd połączenia USB</string>
     <string name="usb_retry">Sprawdź kabel, zamknij inne aplikacje korzystające z USB i połącz ponownie.</string>
     <string name="removed_usb">Odłączono odbiornik</string>
@@ -67,9 +67,12 @@
     <string name="turn_left">W lewo o %1$d°</string>
     <string name="turn_right">W prawo o %1$d°</string>
     <string name="straight">Prosto</string>
-    <string name="hardware_live">Luna Link · wersja eksperymentalna</string>
+    <string name="hardware_live">Luna RadioLink · wersja eksperymentalna</string>
     <string name="hardware_ready">Odbiornik połączony przez USB.</string>
     <string name="hardware_unknown">Brak połączenia z odbiornikiem. Wybierz Łączność → Połącz przez USB.</string>
     <string name="hardware_hint">Ustawienia GPS i LoRa: Mapa → Ustawienia.</string>
-    <string name="build">Luna Tracker · %1$s (%2$d)</string>
+    <string name="hardware_versions">Aplikacja i firmware</string>
+    <string name="build">Na telefonie: Luna Tracker %1$s</string>
+    <string name="firmware_included">Firmware w aplikacji: Luna RadioLink ll1-%1$d</string>
+    <string name="hardware_update_hint">Aktualizacja aplikacji nie zmienia oprogramowania nadajnika ani odbiornika. Każde urządzenie aktualizujesz osobno przez USB lub Wi-Fi.</string>
 </resources>

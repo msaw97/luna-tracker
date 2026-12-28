@@ -6,8 +6,9 @@
     <string name="update_available">Version available: %1$s · %2$s</string>
     <string name="update_install">Download and install</string>
     <string name="update_confirm">Installation interrupts tracking. Android will ask for confirmation and may require permission to install from this source.</string>
-    <string name="update_downloading">Downloading and checking the app · %1$d%%</string>
-    <string name="update_opened">Reopen Luna Tracker when installation is complete.</string>
+    <string name="update_downloading">Downloading and verifying Luna Tracker %1$s · %2$d%%</string>
+    <string name="update_verified">Luna Tracker %1$s is ready to install.</string>
+    <string name="update_opened">Luna Tracker %1$s was sent to the Android installer. Reopen the app after installation.</string>
     <string name="update_network">Could not reach GitHub. Check your internet connection.</string>
     <string name="update_missing">No public release available on GitHub. Try again later.</string>
     <string name="update_invalid">Could not verify the release version, integrity or signature. Installation stopped.</string>

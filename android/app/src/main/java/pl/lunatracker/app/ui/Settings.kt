@@ -47,7 +47,7 @@ internal fun SettingsPanel(app: AppSettings, link: LinkState, edits: SettingsDra
         Tab(selected = !showApp, onClick = { showApp = false }, text = { Text(stringResource(R.string.settings_tracker)) })
         Tab(selected = showApp, onClick = { showApp = true }, text = { Text(stringResource(R.string.settings_app)) })
     }
-    if (showApp) AppSettingsPanel(app.trail, app::saveTrail) else TrackerSettingsPanel(link, edits, onEdit)
+    if (showApp) AppSettingsPanel(app) else TrackerSettingsPanel(link, edits, onEdit)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

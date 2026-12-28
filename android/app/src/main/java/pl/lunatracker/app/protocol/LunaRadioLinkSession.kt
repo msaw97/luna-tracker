@@ -15,7 +15,8 @@ data class Fix(
 
 enum class ChangeState { IDLE, PENDING, APPLIED, UNKNOWN }
 
-internal const val MAX_RECENT_FIXES = 10
+internal const val DEFAULT_RECENT_FIXES = 10
+internal val RECENT_FIX_COUNTS = 2..16_384
 
 data class Snapshot(
     val readyAtMs: Long? = null,
@@ -53,7 +54,7 @@ private fun newNonce(): String {
 }
 
 /** One session per open port, confined to the USB reader thread. */
-internal class LunaLinkSession {
+internal class LunaRadioLinkSession(private val recentLimit: () -> Int = { DEFAULT_RECENT_FIXES }) {
     private val nonce = newNonce()
     private val line = ByteArray(127 - 1) // Reserve one byte for LF.
     private var length = 0
@@ -180,7 +181,11 @@ internal class LunaLinkSession {
             rssi = rssi,
             snr = snr10 / 10f,
             packets = state.packets + 1,
-            recentFixes = if (fix == null) state.recentFixes else (state.recentFixes + fix).takeLast(MAX_RECENT_FIXES),
+            recentFixes = if (fix == null) state.recentFixes else {
+                // Re-read the local limit on a new measurement, without reopening USB.
+                val limit = recentLimit().coerceIn(RECENT_FIX_COUNTS)
+                (state.recentFixes + fix).takeLast(limit)
+            },
             measurements = if (fix == null) state.measurements else state.measurements + 1,
             fixGapMs = if (fix == null) state.fixGapMs else state.fix?.let { elapsedMs - it.receivedMs },
         )

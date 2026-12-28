@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 set(IDF_TARGET esp32s3)
-set(LUNA_BUILD "1" CACHE STRING "Monotonic Luna Link image revision")
+set(LUNA_BUILD "1" CACHE STRING "Monotonic Luna RadioLink image revision")
 set(LUNA_OTA_PUBLIC_KEY "" CACHE FILEPATH "Owner's uncompressed P-256 public key; empty disables USB and Wi-Fi updates")
 if(NOT LUNA_BUILD MATCHES "^[1-9][0-9]*$" OR LUNA_BUILD GREATER 2147483647)
     message(FATAL_ERROR "LUNA_BUILD must be a positive decimal integer up to 2147483647")
@@ -23,10 +23,11 @@ endif()
 set(EXTRA_COMPONENT_DIRS "${deps}/RadioLib")
 set(COMPONENTS main)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# Stable ESP-IDF image ID checked by existing OTA boot paths, not the product label.
 project(luna-link)
 
 # An existing build/sdkconfig takes precedence over sdkconfig.defaults.
 if(NOT CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_8MB
    OR NOT CONFIG_PARTITION_TABLE_CUSTOM OR NOT CONFIG_PARTITION_TABLE_FILENAME STREQUAL "partitions.csv")
-    message(FATAL_ERROR "Luna Link requires its 8 MiB A/B layout and rollback bootloader. Use a fresh build directory (idf.py -B build/ab build).")
+    message(FATAL_ERROR "Luna RadioLink requires its 8 MiB A/B layout and rollback bootloader. Use a fresh build directory (idf.py -B build/ab build).")
 endif()

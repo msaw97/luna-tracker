@@ -1,10 +1,10 @@
-# Luna Link firmware in the APK
+# Luna RadioLink firmware in the APK
 
 ## On the phone
 
-Install a trusted Luna Link release. **Equipment** shows `Luna Link ll1-N` under USB and Wi-Fi. Both radios use this image. You do not need a computer, separate download, checksum or signing password. App installation does **not** write a radio. A new APK can carry the same firmware as before. There is no background network scan or list of assumed installed versions.
+Install a trusted Luna RadioLink release. **Equipment** shows `Luna RadioLink ll1-N` under USB and Wi-Fi. Both radios use this image. You do not need a computer, separate download, checksum or signing password. App installation does **not** write a radio. A new APK can carry the same firmware as before. There is no background network scan or list of assumed installed versions.
 
-- **First installation or recovery:** [Open USB setup → Install Luna Link](phone-setup.md#first-installation-and-recovery). Check the model, build, power and antennas. The app already has the factory package. Test the ROM before deciding whether to erase **all 8 MiB**. Migration requires a fresh pairing. Never use installation as a shortcut to update a working radio.
+- **First installation or recovery:** [Open USB setup → Install Luna RadioLink](phone-setup.md#first-installation-and-recovery). Check the model, build, power and antennas. The app already has the factory package. Test the ROM before deciding whether to erase **all 8 MiB**. Migration requires a fresh pairing. Never use installation as a shortcut to update a working radio.
 - **USB update:** Open USB setup → Update over USB → read one running radio. A version comparison also appears after reading a compatible radio on the USB overview. Only the update screen allows approval. Keep the physical BOOT gesture and restart check.
 - **Wi-Fi update:** Select one role, [join that radio](ota.md#update-from-the-phone) and check its version. The app compares automatically after this read. Only a strictly newer build can be reviewed and sent. Recheck after restart: selection for trial boot is not success.
 

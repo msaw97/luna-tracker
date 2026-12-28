@@ -1,4 +1,4 @@
-"""Offline signing and verification of Luna Link ESP32-S3 application images."""
+"""Offline signing and verification of Luna RadioLink ESP32-S3 application images."""
 
 import argparse
 import getpass
@@ -195,7 +195,7 @@ def main(argv=None) -> int:
         else:
             package = _read(args.package, HEADER_SIZE + MAX_IMAGE)
             build = verify_package(package, _read(args.public, 65))
-            print(f"Verified luna-link ll1-{build}.")
+            print(f"Verified Luna RadioLink ll1-{build}.")
         return 0
     except OtaError as error:
         message = str(error)

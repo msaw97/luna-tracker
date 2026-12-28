@@ -22,6 +22,7 @@ void usb_token(char (&token)[16], Profile p) {
 bool Node::begin(uint64_t warmup_ms) {
     if (!state_.armed) return true;
     sf_ = settings(state_.profile).sf;
+    // The LL1 key label is a protocol constant shared with deployed images, not a product name.
     if ((state_.role != Role::Tracker && state_.role != Role::Receiver) ||
         !period(state_.profile) || state_.received > max_counter || sent_ > max_counter ||
         (state_.candidate != Profile::None && (state_.role != Role::Receiver ||

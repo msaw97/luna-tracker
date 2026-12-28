@@ -1,4 +1,4 @@
-"""Luna Link on a local Linux CDC ACM port. Never echo wire data or driver errors."""
+"""Luna RadioLink on a local Linux CDC ACM port. Never echo wire data or driver errors."""
 
 import os
 import re
@@ -13,8 +13,8 @@ import serial
 MAX_LINE = 127  # including LF
 REPLY_SECONDS = 5
 ROLES = {'tracker': 'T', 'receiver': 'R'}
-BAD_REPLY = 'Invalid Luna Link reply. Check the socket and running firmware.'
-TIMEOUT = 'No Luna Link reply. Check the USB cable and running firmware (not ROM).'
+BAD_REPLY = 'Invalid Luna RadioLink reply. Check the socket and running firmware.'
+TIMEOUT = 'No Luna RadioLink reply. Check the USB cable and running firmware (not ROM).'
 
 
 class Refuse(Exception):
@@ -84,7 +84,7 @@ def receive(port, challenge, deadline, *, handshake=False):
         if handshake and fields == ['LL1', 'BOOT']:
             line.clear()
             continue
-        require(fields != ['LL1', 'ERROR'], 'Luna Link rejected the request.')
+        require(fields != ['LL1', 'ERROR'], 'Luna RadioLink rejected the request.')
         require(len(fields) >= 3 and all(fields) and fields[0] == 'LL1', BAD_REPLY)
         # An armed receiver can still be streaming from a previous USB session.
         if handshake and fields[1] in ('P', 'S') and fields[2] != challenge:
@@ -122,4 +122,4 @@ def info(port, challenge):
 
 def require_receiver(port):
     board = info(port, nonce())
-    require(board.role == 'R' and board.state == 'ARMED', 'Expected an ARMED Luna Link receiver on this socket.')
+    require(board.role == 'R' and board.state == 'ARMED', 'Expected an ARMED Luna RadioLink receiver on this socket.')

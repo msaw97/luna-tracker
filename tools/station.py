@@ -1,4 +1,4 @@
-"""Luna Tracker — local setup, Android tools and supervised Luna Link USB pairing."""
+"""Luna Tracker — local setup, Android tools and supervised Luna RadioLink USB pairing."""
 
 import argparse
 import json
@@ -54,7 +54,7 @@ def parser():
         'qr': 'generate the stable install QR locally without signing or publishing',
         'ports': 'check both USB paths and permissions without opening a port',
         'watch': 'observe live receiver reports without coordinates or RF requests',
-        'profiles': 'list Luna Link report intervals offline',
+        'profiles': 'list Luna RadioLink report intervals offline',
         'profile': 'request a profile over RF via an armed receiver (interactive)',
         'ota-password': 'set or rotate the WPA2 SoftAP password on one armed board over USB (Konsole only)',
         **PAIR_COMMANDS,
@@ -166,7 +166,7 @@ def print_status(rows):
     for role, row in rows.items():
         print(f"{role.upper():8}  {row['port']}  ·  {row['state']}")
         if 'provisioning' in row:
-            print(f"  Luna Link  ·  {row['role']}  ·  {row['provisioning']}")
+            print(f"  Luna RadioLink  ·  {row['role']}  ·  {row['provisioning']}")
 
 
 def format_period(fields):
@@ -528,7 +528,7 @@ def environment():
     versions = {name: version(name) for name in ('pyserial', 'pyudev')}
     ready = system in ('x86_64-linux', 'aarch64-linux') and usb_setup.TEMPLATE.is_file()
     return {'system': system, 'python': platform.python_version(), **versions,
-            'protocol': 'Luna Link LL1', 'ready': ready}
+            'protocol': 'Luna RadioLink LL1', 'ready': ready}
 
 
 def print_environment(env):
@@ -649,7 +649,7 @@ def execute(args):
                 except BlockingIOError:
                     row['state'] = 'port busy; close other serial clients'
                 except (Exception, SystemExit):  # noqa: BLE001 - upstream exceptions can contain private packets
-                    row['state'] = 'read failed; check cable, permissions and Luna Link firmware'
+                    row['state'] = 'read failed; check cable, permissions and Luna RadioLink firmware'
         if args.json:
             print(json.dumps({**summary, **rows} if command == 'status' else rows))
         else:
@@ -695,7 +695,7 @@ def main(argv=None):
               or getattr(args, 'role', None) == 'android'):
             print('Android tool check or setup interrupted. Retry from nix develop.', file=sys.stderr)
         else:
-            print('Operation interrupted. Check the USB sockets and Luna Link firmware.', file=sys.stderr)
+            print('Operation interrupted. Check the USB sockets and Luna RadioLink firmware.', file=sys.stderr)
         return 130 if isinstance(exc, KeyboardInterrupt) else 1
 
 
