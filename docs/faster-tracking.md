@@ -1,10 +1,28 @@
 # Fast tracking from Android (CFG2)
 
-**Source implementation, not a radio release.** The APK still contains signed Luna RadioLink 0.1.0, which cannot enable fast tracking. Both radios need a compatible build. There are no hardware measurements yet. Existing 1 s GPS / 10 s LoRa / SF7 defaults and all 188 CFG1 settings are unchanged.
+[Documentation](../README.md#documentation) · [Tracker settings](architecture.md#tracker-settings) · [Radio timing](radio-evidence.md) · [Bench sequence](#bench-sequence)
+
+**Source only.** Both radios need compatible firmware. The signed 0.1.0 image in the APK cannot enable CFG2. The default **1 s GPS / 10 s LoRa / SF7** and all 188 CFG1 combinations remain unchanged.
+
+Start with **0.2 s GPS / 1 s LoRa / SF7**. This samples five times a second but sends at most one new point per second under normal conditions. Faster sampling can improve freshness, not necessarily accuracy. These are targets, not hardware measurements.
 
 ## Settings
 
-In **Map → Settings → Tracker**, choose the GPS interval, LoRa interval and spreading factor. Moving the sliders only previews the change. To unlock fast settings for this USB session, **check compatibility**: the Receiver must advertise CFG2 and get a matching authenticated reply from the paired Transmitter. The probe does not write settings. Then **Apply**, check the values and confirm. When starting from Eco, waiting for the next radio report can take five minutes per attempt. Only a matching `APPLIED` confirms the change. See [LL1](luna-radiolink.md#local-usb-interface) for the wire format.
+1. In **Map → Settings → Tracker**, preview the GPS interval, LoRa interval and spreading factor. Moving a slider sends nothing.
+2. **Check compatibility** for this USB session. The Receiver must advertise CFG2 and get a matching authenticated response from the paired Transmitter. The probe writes no settings.
+3. Choose **Apply**, review all three values and confirm. With a 300 s report interval, each attempt can wait five minutes for a report.
+4. Require a matching `APPLIED`. If the result is unknown, reconnect and check the next report before retrying. See the [USB exchange](usb-protocol.md#changing-settings).
+
+```mermaid
+flowchart LR
+    B{"R has CFG2?"} -->|Yes| C{"T confirms?"}
+    B -->|No| D["Keep settings"]
+    C -->|No| D
+    C -->|Yes| E["Review and confirm"]
+    E --> F["Wait for APPLIED"]
+```
+
+### Supported combinations
 
 The [extension table](../firmware/main/settings.hpp) uses only previously unused tail IDs. The phone and Setup Station recognize precisely these combinations in addition to legacy settings. Values below are targets, not measurements.
 
@@ -23,7 +41,7 @@ The [extension table](../firmware/main/settings.hpp) uses only previously unused
 | 254 | 0.2 s | 5 s | 10 | 0.2 | 6.00064% |
 | 255 | 0.2 s | 10 s | 7 | 0.1 | 0.45184% |
 
-**Start at 0.2 s / 1 s / SF7.** This can reduce the wait from the latest fix to the next packet without increasing radio traffic relative to `active`. Then try 0.2 s / 0.8 s / SF7 for 25% more reports. A packet holds **at most one new fix**. Neither the map nor history interpolates missing positions. Faster sampling is not a guarantee of higher accuracy. Lower SF reduces link margin. A faster setting may consume more power or produce longer gaps in poor coverage.
+ID 244 keeps the report rate of the CLI preset `active`. ID 245 adds 25% more reports. A packet holds **at most one new fix**. Neither the map nor history invents intermediate fixes. Lower SF reduces link margin; a faster combination may consume more power or leave longer gaps in poor coverage.
 
 ## GNSS
 
@@ -31,7 +49,32 @@ The [extension table](../firmware/main/settings.hpp) uses only previously unused
 
 Verify the return wire (D6/GPIO43 → L76K RX) as well as L76K TX → D7/GPIO44. The [driver](../firmware/main/gnss.cpp) discovers 9600 or 115200 baud after boot or wake. For fast tracking it selects RMC only (`PCAS03`), changes baud (`PCAS01`) and checks reception before changing cadence (`PCAS02`). On return it measures 1 Hz before restoring 9600. Commands are volatile; there is no module flash save. An ordinary 1 Hz stream at 9600 requires no command.
 
-The driver requires recent checksummed RMC and checks both delivery intervals and, for timed fixes, UTC increments. Require two matching intervals and their span; for fast, untimed evidence require four intervals and their span. Void sentences may verify cadence but cannot produce a position. Reject implausible forward UTC jumps against monotonic elapsed time from the previous accepted fix. A sustained unsupported cadence can trigger corrective commands with backoff. The UART loop drops stale batches after stalls. The [scheduler](../firmware/main/node.cpp) gives a rate change up to 15 seconds before reverting to the previous target. A write to the UART is never proof of application. T keeps an optional `restore1` marker in NVS across interrupted rate changes. A return to legacy settings requires measured 1 Hz at 9600 before clearing that marker. If recovery is still pending, even a subsequent legacy-to-legacy request must fail rather than claim success. While verifying, status reports keep the old SF and cannot resolve the Receiver's pending handover. On boot or loss of cadence, fast profiles report an unverified stream rather than inventing a position. A missing GPS stream, radio silence and a USB disconnect are different conditions.
+### How the driver verifies a rate
+
+```mermaid
+flowchart TD
+    A["Discover UART speed"] --> B["Select RMC only and 115200 baud"]
+    B --> C["Request 200 or 500 ms interval"]
+    C --> D{"Clean RMC stream at target rate?"}
+    D -->|Yes| E["Allow settings commit"]
+    D -->|Not yet| F["Measure again and bound retries"]
+    F -->|Within deadline| D
+    F -->|Timeout| G["Restore previous target"]
+```
+
+A successful UART write proves nothing about the output. The [scheduler](../firmware/main/node.cpp) allows up to **15 s** for a requested rate change. During verification T uses the old SF. Provisional reports cannot resolve a handover.
+
+| Observation | Decision |
+|---|---|
+| Active, checksummed RMC | Check two consecutive delivery intervals and their span against UTC increments. Reject implausible UTC jumps relative to elapsed time since the last accepted fix. |
+| Void RMC | Delivery timing can verify cadence, never a position. Fast verification without reliable UTC needs four matching intervals and their span. |
+| Another valid NMEA sentence, e.g. GGA | Withdraw fast verification, retry `PCAS03` with backoff if needed and require new RMC-only evidence. Legacy 1 Hz does not require RMC-only output. |
+| Sustained unsupported rate | Attempt correction with backoff. Drop stale UART batches after stalls. |
+| Missing or unverified fast cadence | Report unverified status rather than inventing a position. Distinguish this from RF silence and USB loss. |
+
+### Interrupted changes
+
+The optional `restore1` marker in NVS survives an interrupted change. T must measure **1 Hz at 9600** before clearing it on return to legacy operation. A legacy-to-legacy request cannot claim success while recovery is still pending.
 
 ### Baseline host study: how fresh could a fix be?
 
@@ -61,4 +104,4 @@ Changes use the old SF for the command and ACK. The Receiver retains both listen
 2. Compare `active` against IDs 244 and 245; then evaluate SF6, then SF5 at short range. Measure TX duration, window alignment, flash stalls and wear. At 0.8 s the Receiver can commit 4,500 report counters/hour; at 0.2 s, 18,000. Persist each accepted counter before exposure to USB. Verify reception and optional history with the phone locked. Do not treat Meshtastic measurements as LL1 evidence.
 3. [Field comparison](field-test.md) with a person and identical mounting: median and p95 fix age at phone receipt, longest gap, time without contact, command success and recovery time, RSSI/SNR, power and actual airtime. Compare loss using transmitted report counts, not raw counter gaps. Keep only aggregate diagnostics. Prefer a faster setting only if fresh fixes arrive sooner without worse outages or failed recovery.
 
-[Receiver boosted gain](radio-evidence.md#rx-boosted-gain) and [latest-position priority](luna-radiolink.md#latest-position-priority) are independent of CFG2. Both apply to legacy and fast profiles in the new source, not the bundled 0.1.0 radio image. They do not increase TX power or authorize extra transmissions.
+[Receiver boosted gain](radio-evidence.md#rx-boosted-gain) and [latest-position priority](luna-radiolink.md#latest-position-priority) are independent of CFG2. Both apply to legacy and fast settings in the new source, not the bundled 0.1.0 radio image. They do not increase TX power or authorize extra transmissions.

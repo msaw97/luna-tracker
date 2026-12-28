@@ -1,12 +1,22 @@
 # Luna RadioLink first installation package
 
-A `.lunafactory` is for a **destructive first installation over USB** on a stock 8 MiB XIAO ESP32S3. It includes a bootloader and replaces the partition layout. It is **not** an [OTA update](ota.md), a backup or an in-place migration. Expect to lose all existing firmware, roles, keys, settings and counters. Read the [A/B warning](luna-radiolink.md#ab-firmware-layout) first. Never restore an old radio key after resetting counters. Do not use this on secure-boot, flash-encrypted or otherwise modified boards.
+[Documentation](../README.md#documentation) · [Android USB setup](phone-setup.md) · [Firmware in the APK](bundled-firmware.md) · [Signed updates](ota.md)
+
+A `.lunafactory` is for **destructive first installation or supervised recovery over USB** on a stock 8 MiB XIAO ESP32S3. It includes the bootloader and replaces the partition layout. It is not a backup, an in-place migration or a signed `.luna` update.
+
+> **Installation erases all 8 MiB**, including firmware, roles, keys, settings and counters. Read the [A/B layout warning](luna-radiolink.md#ab-firmware-layout) first. Do not use this package on boards with secure boot, flash encryption or other modifications. Pair both boards with a fresh key after installation. Never restore an old radio key after resetting counters.
+
+If the trusted APK already includes the intended release, go straight to [first installation and recovery](phone-setup.md#first-installation-and-recovery). Only a **manual factory import** needs a separate SHA-256 pin. For a working, commissioned radio, use a signed update over [USB](usb-update.md) or [Wi-Fi](ota.md#update-from-the-phone) instead.
 
 ## Produce the file and its separate pin
 
-Use a trusted workstation, reviewed Luna RadioLink source, [ESP-IDF v5.5.2 for ESP32-S3](luna-radiolink.md#build-and-installation-boundary) and its Python environment with `cryptography`. Follow [OTA initial setup](ota.md#initial-setup) to create and back up the owner's key pair **once**, outside the checkout. Only `owner.pub` (a raw 65-byte uncompressed P-256 point) goes into this build. Neither this tool nor Android needs the private key or its passphrase.
+### Publisher: build on a trusted workstation
 
-From the checkout root, choose a **new, unused** build directory and a positive `LUNA_BUILD` up to `2147483647`. Use the same image on both boards. The first configure downloads the pinned RadioLib archive. These commands do not connect to a board:
+Review the source. Use [ESP-IDF v5.5.2 for ESP32-S3](luna-radiolink.md#build-and-installation-boundary) and its Python environment with `cryptography`. If you do not have an owner key pair, use the [initial setup](ota.md#initial-setup) key generation step **once** and back up the keys outside the checkout. Only `owner.pub`, a raw 65-byte uncompressed P-256 point, goes into this build. Neither the factory tool nor Android needs the private key or its passphrase.
+
+Choose an **unused** build directory and a positive `LUNA_BUILD` up to `2147483647`. Build 1 here is an example for a new owner, not a way to reproduce the APK's signed `0.1.0` release. Use the same image on both boards.
+
+Run from the checkout root. The first configure downloads the pinned RadioLib archive. These commands do not connect to a board:
 
 ```sh
 cd firmware
@@ -18,13 +28,27 @@ test ! -e "$build" &&
     --out "$build/luna-link-1.lunafactory"
 ```
 
-The generator refuses to overwrite a file. On success it prints **one 64-digit SHA-256 hex string** for the complete final file. Retain that pin on the trusted workstation with the intended build and owner. Different builds can have different hashes even for the same source.
+The generator refuses to overwrite a file. On success it prints one **64-digit SHA-256 hex string** for the complete final file. Keep this pin with the build number and owner on the trusted workstation. Even builds from the same source can have different hashes.
 
-Copy only the `.lunafactory` to the phone. Obtain the pin **independently**, e.g. directly from the trusted build terminal or via a separately authenticated channel. Paste all 64 hexadecimal digits, without spaces, prefix, filename or newline. Never use a hash supplied alongside an untrusted file, calculated from the downloaded copy, or suggested by its provider. If the pin is missing or differs, **stop**. The pin authorizes these exact bytes, not any other build. It does not identify a board or prove the code is safe. Commission with fresh pairing material only after installation. Use signed `.luna` packages for subsequent updates.
+### Manual import: verify the exact file
+
+```mermaid
+flowchart LR
+    F["Factory file on phone"] --> C{"SHA-256 matches?"}
+    P["Pin from a separate trusted channel"] --> C
+    C -->|"No"| S["Stop"]
+    C -->|"Yes"| T["Test ROM without writing flash"]
+```
+
+1. Copy only the `.lunafactory` to the phone. Obtain the pin **independently**, directly from the trusted build terminal or through a separately authenticated channel.
+2. In [Android USB setup](phone-setup.md#first-installation-and-recovery), enter all 64 hexadecimal digits without spaces, prefix, filename or newline, then select the file.
+3. **Stop if the pin is missing or differs.** Never use a hash supplied alongside an untrusted file, suggested by its provider or calculated from the downloaded copy. A match authorizes only those bytes. It does not identify the board or prove the code is safe.
 
 ## Format and checks
 
-The generator checks the fresh build's `sdkconfig` (including rollback) and reads only the following IDF images in order. Never mix files from different builds or substitute flash dumps. The package starts with ASCII `LUNAFAC1` and four big-endian unsigned 32-bit fields: build, bootloader byte count, app byte count, and the byte offset **inside the app** of the owner point. Then the four unmodified files follow, with no compression, paths, flash addresses, optional entries or trailer:
+The generator checks the fresh build's `sdkconfig`, including rollback support. Never mix files from different builds or substitute flash dumps.
+
+The 24-byte header starts with ASCII `LUNAFAC1`, followed by four unsigned 32-bit big-endian fields in order: build, bootloader byte count, app byte count and offset of the owner point **within the app**. The four unmodified files follow in this order. The package contains no compression, paths, flash addresses, optional entries or trailer.
 
 | Build-relative file | Fixed flash offset | Requirement |
 |---|---:|---|
@@ -33,6 +57,8 @@ The generator checks the fresh build's `sdkconfig` (including rollback) and read
 | `ota_data_initial.bin` | `0xe000` | Exactly `0x2000` bytes of `ff` |
 | `luna-link.bin` | `0x10000` | Keyed `luna-link` app, version `ll1-<build>`, at most `0x300000` bytes |
 
-`FactoryImage.read(input, expectedSha256)` requires the full pin, bounded lengths and exact EOF. Use that validated in-memory snapshot, not a second read of the document. Both tools check ESP32-S3 image framing, flash parameters, descriptors, embedded IDF v5.5.2 versions, segment checksums, appended SHA-256 digests, the fixed table, erased metadata and an embedded P-256 point in application data. The generator matches the supplied owner public key. **The point is not an Android trust anchor.** Neither these consistency checks nor the pin can detect an untrustworthy build environment or prove that a binary implements rollback or uses the key correctly.
+- **Android:** `FactoryImage.read(input, expectedSha256)` requires the full pin, bounded lengths and exact EOF. Use the validated in-memory snapshot. Do not reopen the document.
+- **Both tools:** check ESP32-S3 image framing, flash parameters, descriptors, embedded IDF v5.5.2 versions, segment checksums, appended SHA-256 digests, the fixed table, erased metadata and an embedded P-256 point in application data. The generator also matches the point against the supplied owner public key.
+- **Limits:** the point is **not an Android trust anchor**. Neither these checks nor the pin can detect an untrustworthy build environment or prove that a binary implements rollback or uses the key correctly.
 
-Offline checks: `python -B tests/test_factory_package.py` from `firmware/` and Android's `FactoryImageTest` use the same synthetic package hash. No board or real credentials are needed.
+For an offline check, run `python -B tests/test_factory_package.py` from `firmware/`. Android's `FactoryImageTest` uses the same synthetic package hash. Neither test needs a board or real credentials.

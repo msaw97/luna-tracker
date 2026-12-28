@@ -1,6 +1,29 @@
 # Luna RadioLink bench and field checks
 
-**Not yet tested on hardware or released.** This is a checklist, not a test record. The current NVS settings and OTA paths still need bench and field validation. A USB handshake, a radio report and a fresh GNSS measurement are three different results. Record each separately.
+[Documentation](../README.md#documentation) · [Hardware](luna-radiolink.md#board-connections) · [Power policy](tracker-power.md) · [Bench diagnostics](usb-protocol.md#bench-diagnostics)
+
+[Commissioning](#android-commissioning) · [Updates](#ab-bench-checks) · [Settings](#settings-bench-checks) · [Power](#power-and-wake) · [Reception](#reception-and-latest-position) · [Field trial](#field-checklist) · [Record](#test-record)
+
+**Checklist, not evidence of a pass.** The current firmware, including NVS and updates, needs physical validation. Start on an authorized test pair. [Prepare both boards](#1-prepare-the-pair) before applying power. Stop at a failed check and change one variable at a time.
+
+## Isolate a fault
+
+```mermaid
+flowchart TD
+    A{"USB READY?"} -->|No| B["Check port, permission and role"]
+    A -->|Yes| C{"New report?"}
+    C -->|No| D["Check power, pairing, antennas and period"]
+    C -->|Yes| E{"New P fix?"}
+    E -->|No| F["Check GPS interval, sky, UART and clock"]
+    E -->|Yes| G["Check age, map and marker separately"]
+```
+
+| Symptom | Next check |
+|---|---|
+| USB setup cannot see a sleeping Transmitter | [Leave the cable connected and wait for timer wake](tracker-power.md#maintenance-while-asleep). `READY` applies to live reception on R only. |
+| `S` reports continue but the point ages | Compare GPS and LoRa intervals. `S` is not a new fix. A `U` token indicates unverified fast output or configuration. |
+| `QUEUED` but no matching `APPLIED` | [Reconnect and read state](usb-protocol.md#changing-settings). Never assume either success or rollback. |
+| Reports stop under load | Compare RF and USB separately. Check [LINK and SAVE counters](usb-protocol.md#bench-diagnostics) on R before restarting it. |
 
 ## Android commissioning
 
@@ -28,19 +51,29 @@ Use an authorized [test pair](#1-prepare-the-pair) with **both boards updated**.
 - [ ] From `walk`, try GPS 30 s, LoRa 10 s, SF10. Confirm **Apply** and wait for `APPLIED`, not just `QUEUED`. Verify status between samples, a stale fix at 60 s of age with status continuing, and silence after 30 s without reports.
 - [ ] Check [timing](radio-evidence.md#airtime-budget) at each SF and the ACK on the old SF. Test a lost command, lost ACK and Receiver reset during handover. Verify recovery on the actual SF after USB loss, no false confirmation from a report, and no scanning on ordinary signal loss.
 - [ ] Verify startup from the legacy `profile` when `settings1` is absent, then persistence of custom settings across reset. With the phone disconnected, check `luna watch receiver` and `luna profile get` show custom values. Confirm a preset `SET` restores all three values.
-- [ ] With G = 60 s, T = 10 s, check cold acquisition, status-only reports, command reception while GNSS is in standby, and a switch to G = 1 s. Check that the wake lead shrinks only after four good cycles and grows on a miss. Test loss of fix, obscured sky, the continuous fallback at 30 s and 60 s, and recovery. Confirm no old position is repeated.
-- [ ] For G = T = 60 s and 300 s, verify [timer sleep](luna-radiolink.md#sampling-and-power) without USB: time GPIO1, first valid fix, reboot, TX, command window and counter reservations over multiple cycles including a missed acquisition. Verify no premature sleep on a pending reply, active USB or held BOOT. Check attach/reconnect during sleep and handover after a reboot. Observe the actual light-sleep current with unequal G and T.
-- [ ] Stress DIO1 timing and USB backpressure while writing flash and receiving UART at 5 Hz. Compare measured TX start/end, radio wake and command success for SF5–10. Verify the 2 ms launch margin on hardware. Check both USB and Wi-Fi maintenance entry with GNSS powered down. Restore **1 s / 10 s / SF7** and verify 1 Hz at 9600 before the field trial.
+- [ ] For fast GNSS, check a mixed RMC/GGA stream. A correct RMC cadence alone must not confirm fast mode. Require clean RMC-only output before accepting the change. Verify the legacy 1 Hz path separately.
+
+## Power and wake
+
+Measure the Transmitter at the battery **without USB charging**. USB changes the [sleep decision](tracker-power.md#cpu-and-radio-sleep). In this section G is the GPS interval and T is the LoRa period.
+
+- [ ] **G = 60 s, T = 10 s:** confirm cold acquisition continues across early status reports. Check commands while GNSS is in standby and a switch back to G = 1 s. Measure light-sleep current.
+- [ ] **Obscured sky:** check that the wake lead grows on a miss and an old slow lead ages out after four good wake cycles. Test continuous fallback at G = 30 s and 60 s, then recovery. No old position should repeat.
+- [ ] **G = T = 60 s, then 300 s:** record GPIO1, first valid fix, reboot, TX, command window and counter reservations over multiple [timer cycles](tracker-power.md#one-timer-cycle), including a miss. Check handover after reboot.
+- [ ] **Maintenance:** check that a pending reply, detected USB host or held maintenance button prevents deep sleep. Attach a cable after sleep entry, wait for the timer and test reconnection. Verify USB and Wi-Fi maintenance quiesce GNSS. Do not hold BOOT through reset.
+- [ ] **Timing:** stress DIO1 and USB backpressure during flash writes and 5 Hz UART reception. Compare measured TX start/end, radio wake and command success for SF5–10. Verify the 2 ms launch margin on hardware.
 
 ## Reception and latest position
 
 - [ ] On an authorized bench pair, compare otherwise identical Receiver builds with normal and boosted RX gain. Keep the Transmitter, antennas, mounting, settings and path fixed. Repeat at weak signal. Compare reports received against reports actually sent, longest outage, p95 fix age and phone current. Check reverse commands separately. Verify boosted gain after reset, command TX and SF changes.
-- [ ] Pause USB reads for several reports, then resume. Allow for data already in transit. Check that the Receiver does not replay a queue, unsent reports expire and no earlier position follows a newer one. Repeat across `HELLO` and a confirmed profile change. Check for no catch-up RF burst at a counter reservation boundary.
+- [ ] Pause USB reads for several reports, then resume. Allow for data already in transit. Check that the Receiver does not replay a queue, unsent reports expire and no earlier position follows a newer one. Repeat across `HELLO` and a confirmed settings change. Check for no catch-up RF burst at a counter reservation boundary.
+- [ ] Force a full USB queue on a supervised bench. Verify no RF command starts if `QUEUED` cannot enter the driver. Delay terminal replies across the 2.5 s expiry. Compare `refusedUsb` and `expiredUsb` with the actual events.
+- [ ] During a long NVS save, deliver a second packet. Verify continuous reception and the second packet’s own timestamp. Check a missed command slot before SPI staging and one after staging.
 - [ ] With USB reading normally, stall just the Android UI. Verify the newest accepted point and actual age on resume, the full accepted count in enabled history, and no lost command result. Repeat with status after a fix and with the Receiver unplugged.
 
 ## Field checklist
 
-Use a person to carry the Transmitter, not Luna. Start with `walk` (10 s). Keep a second person with the stationary Receiver. Stop at the first failure and change one thing at a time.
+Use a person to carry the Transmitter, not Luna. Keep a second person with the stationary Receiver. Restore **1 s / 10 s / SF7** (CLI: `walk`) and verify 1 Hz at 9600 before the trial. Agree on [acceptance criteria](#measure-range-and-endurance) first.
 
 ### 1. Prepare the pair
 
@@ -74,4 +107,13 @@ Agree on acceptable fix age, outage duration, coverage and runtime **before** th
 
 ## Test record
 
-Keep one aggregate record per run. Include date, build revisions, phone and Android version, GPS and report intervals, SF, mounting, terrain, distances and duration. Record gaps between reports and between fixes, fix ages, position errors, locked-screen behavior, power use and recovery. Mark each check **pass**, **fail** or **not tested**; leave missing measurements unknown. Keep coordinates, routes, device identifiers, keys and raw traffic out of Git and public logs.
+Keep one aggregate record per run. Mark each check **pass**, **fail** or **not tested**. Unknown is not zero. Keep coordinates, routes, device identifiers, keys and raw traffic out of Git and public logs.
+
+| Section | Record |
+|---|---|
+| Setup | Date, firmware and app revisions, phone model, Android version, G / T / SF |
+| Conditions | Mounting, terrain, distances, duration, screen lock and phone charge |
+| Contact | Reports sent and received, longest report gap, time without contact, RSSI and SNR |
+| Position | Fix count, longest fix gap, median and p95 age at phone receipt, position error |
+| Recovery | Command results, time to recover, reconnect behavior, observations during screen lock |
+| Endurance | Transmitter energy per hour and per fresh fix, phone drain with Receiver, measured airtime per device |
