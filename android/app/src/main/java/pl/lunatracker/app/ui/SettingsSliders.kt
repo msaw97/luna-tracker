@@ -33,7 +33,7 @@ import pl.lunatracker.app.protocol.LinkSettings
 
 private val Teal = Color(0xFF086F62)
 private val ThumbSize = 24.dp
-private val factors = (7..10).toList()
+private val factors = LinkSettings.factors.toList()
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -45,15 +45,16 @@ internal fun SettingsSliders(draft: SettingsDraft, onEdit: (SettingsDraft) -> Un
         Column(Modifier.padding(horizontal = 14.dp)) {
             SettingSlider(
                 label = R.string.settings_gps,
-                value = stringResource(if (draft.gpsMs == 200) R.string.settings_five_hz else R.string.settings_every,
-                    interval(draft.gpsMs)),
+                value = if (draft.gpsMs < 1000) {
+                    stringResource(R.string.settings_hz, interval(draft.gpsMs), 1000 / draft.gpsMs)
+                } else stringResource(R.string.settings_every, interval(draft.gpsMs)),
                 ticks = gps.map { interval(it) }, index = gps.indexOf(draft.gpsMs),
             ) { onEdit(draft.copy(gpsMs = gps[it])) }
             HorizontalDivider()
             SettingSlider(
                 label = R.string.settings_radio,
                 value = stringResource(R.string.settings_every, interval(draft.radioMs)),
-                ticks = radio.map { if (it == 200) interval(it) else (it / 1000).toString() },
+                ticks = radio.map { if (it < 1000) interval(it) else (it / 1000).toString() },
                 index = radio.indexOf(draft.radioMs),
             ) { onEdit(draft.copy(radioMs = radio[it])) }
             HorizontalDivider()

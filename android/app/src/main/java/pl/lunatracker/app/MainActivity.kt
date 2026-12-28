@@ -64,7 +64,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val state by RadioLink.state.collectAsStateWithLifecycle()
-            val clock = remember { flow { while (true) { emit(SystemClock.elapsedRealtime()); delay(1000) } } }
+            // At 200 ms LoRa, both warning thresholds fit inside one second.
+            val tickMs = if (state.radio.settings?.cfg2 == true) 100L else 1000L
+            val clock = remember(tickMs) { flow { while (true) { emit(SystemClock.elapsedRealtime()); delay(tickMs) } } }
             val now by clock.collectAsStateWithLifecycle(SystemClock.elapsedRealtime())
             MaterialTheme(colorScheme = lightColorScheme(
                 primary = Color(0xFF0B4740), onPrimary = Color.White,

@@ -1,7 +1,6 @@
 """Prepare the two public inputs for a Luna RadioLink Android release, offline."""
 
 import getpass
-import struct
 import sys
 from hashlib import sha256
 from pathlib import Path
@@ -9,7 +8,8 @@ from pathlib import Path
 from cryptography.exceptions import UnsupportedAlgorithm
 
 if __package__:
-    from . import factory_package as factory, ota_package as ota
+    from . import factory_package as factory
+    from . import ota_package as ota
 else:
     import factory_package as factory
     import ota_package as ota
@@ -26,10 +26,14 @@ def bundle(build_dir: Path, public: Path, key) -> tuple[bytes, str]:
     update = ota.sign_package(image, key)
     if ota.verify_package(update, point) != build:
         raise ota.OtaError("Mismatched OTA and factory builds.")
+    return package, metadata(package, update[:ota.HEADER_SIZE])
+
+
+def metadata(package: bytes, header: bytes) -> str:
     # The remainder of the .luna is exactly the last `size` bytes of the factory package.
-    return package, (f"build={build}\n"
-                     f"factorySha256={sha256(package).hexdigest()}\n"
-                     f"otaHeader={update[:ota.HEADER_SIZE].hex()}\n")
+    return (f"build={factory.HEADER.unpack_from(package)[1]}\n"
+            f"factorySha256={sha256(package).hexdigest()}\n"
+            f"otaHeader={header.hex()}\n")
 
 
 def write_bundle(out: Path, package: bytes, metadata: str) -> None:
@@ -49,7 +53,7 @@ def main(argv=None) -> int:
     try:
         package, metadata = bundle(args.build_dir, args.public, ota._load_private(args.private))
         write_bundle(args.out, package, metadata)
-        print(f"Verified factory and signed OTA, ll1-{struct.unpack_from('>I', package, 8)[0]}.")
+        print(f"Verified factory and signed OTA, ll1-{factory.HEADER.unpack_from(package)[1]}.")
         print(f"Factory SHA-256: {sha256(package).hexdigest()}")
         return 0
     except ota.OtaError as error:

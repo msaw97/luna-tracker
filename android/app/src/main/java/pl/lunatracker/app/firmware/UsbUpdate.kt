@@ -103,8 +103,8 @@ internal class UsbUpdate(private val port: ServicePort) {
             }
             try {
                 if (now() >= deadline || bytes.size > budget) throw IOException()
+                budget -= bytes.size
                 for ((i, byte) in bytes.withIndex()) {
-                    if (--budget < 0) throw IOException()
                     if (byte != 10.toByte()) {
                         if (byte.toInt() !in 32..126 || line.length == 126) throw IOException()
                         line.append(byte.toInt().toChar())

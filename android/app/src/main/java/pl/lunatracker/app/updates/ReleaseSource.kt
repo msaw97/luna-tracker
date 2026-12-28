@@ -40,7 +40,7 @@ private fun JsonObject.asset(name: String): JsonObject {
 // URLs in release notes, assets and update JSON are never used. Pin both files to the
 // same release snapshot by asset ID; Latest may change while the user is deciding.
 internal class ReleaseSource(private val open: (URL) -> HttpsURLConnection = { it.openConnection() as HttpsURLConnection }) {
-    private fun <T> request(url: String, binary: Boolean = false, consume: (InputStream) -> T): T {
+    private fun <T> request(url: String, binary: Boolean, consume: (InputStream) -> T): T {
         val connection = open(URL(url))
         try {
             connection.instanceFollowRedirects = false

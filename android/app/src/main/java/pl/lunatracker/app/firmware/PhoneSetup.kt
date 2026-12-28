@@ -310,6 +310,7 @@ internal object PhoneSetup {
         val id = UUID.randomUUID().toString()
         fun run(progress: (Int) -> Unit): SetupState {
             val step = shown.step
+            val next = step.next()
             val inspected = checkNotNull(shown.inspection)
             val deadline = SystemClock.elapsedRealtime() + 11 * 60_000L
             return SetupUsb(app, step == SetupStep.FACTORY).use(inspected.address,
@@ -317,7 +318,7 @@ internal object PhoneSetup {
                 if (step == SetupStep.FACTORY) {
                     val image = checkNotNull(shown.factory)
                     EspRom(port).install(checkNotNull(inspected.rom), image, progress)
-                    return@use SetupState(SetupStep.RESTART, expected = UsbInfo('N', "NEW", image.build, true),
+                    return@use SetupState(next, expected = UsbInfo('N', "NEW", image.build, true),
                         message = R.string.setup_reset)
                 }
                 val board = checkNotNull(inspected.radio)
@@ -339,13 +340,12 @@ internal object PhoneSetup {
                     SetupStep.UPDATE -> {
                         val image = checkNotNull(shown.update)
                         usb.install(board, image, progress)
-                        return@use SetupState(SetupStep.RESTART, expected = board.copy(build = image.build),
+                        return@use SetupState(next, expected = board.copy(build = image.build),
                             message = R.string.setup_trial)
                     }
                     else -> error("Read-only step")
                 }
-                SetupState(step.next(), message = message, firstBoard = if (step.next().partialPair)
-                    shown.firstBoard else null)
+                SetupState(next, message = message, firstBoard = if (next.partialPair) shown.firstBoard else null)
             }
         }
     }

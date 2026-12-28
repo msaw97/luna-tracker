@@ -175,8 +175,7 @@ private fun SelectPackage(state: SetupState) {
     if (initial && state.factory == null) {
         Text(stringResource(R.string.manual_factory_hint))
         OutlinedTextField(value = pin, onValueChange = { if (it.length <= 70) pin = it },
-            enabled = !state.busy, label = { Text(stringResource(R.string.setup_pin)) },
-            modifier = Modifier.fillMaxWidth(), maxLines = 3)
+            label = { Text(stringResource(R.string.setup_pin)) }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
     }
     val build = state.factory?.build ?: state.update?.build
     if (build != null) {
@@ -189,7 +188,7 @@ private fun SelectPackage(state: SetupState) {
                 pickerFailed = false
                 picker.launch(arrayOf("*/*"))
             } catch (_: RuntimeException) { pickerFailed = true }
-        }, enabled = !state.busy && (!initial || validPin(pin.trim())), modifier = Modifier.fillMaxWidth()) {
+        }, enabled = !initial || validPin(pin.trim()), modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(if (initial) R.string.setup_choose_factory else R.string.ota_choose))
         }
         if (pickerFailed) Text(stringResource(R.string.ota_no_picker))

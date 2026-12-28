@@ -478,7 +478,8 @@ class StationTests(unittest.TestCase):
     def test_writes_use_fixed_aliases_and_named_profiles_only(self):
         with patch('station.ports') as ports:
             for args in (('stage', '--tracker', '/dev/ttyACM0'), ('arm', '--receiver', '/dev/ttyACM1'),
-                         ('profile', 'set', '/tmp/profile'), ('watch', 'tracker')):
+                         ('profile', 'set', '/tmp/profile'), ('profile', 'set', 'M200:800:7'),
+                         ('profile', 'set', '200:800:7'), ('watch', 'tracker')):
                 with self.assertRaises(SystemExit):
                     run_cli(*args)
             ports.assert_not_called()

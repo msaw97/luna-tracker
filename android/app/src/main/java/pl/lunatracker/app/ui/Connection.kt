@@ -43,7 +43,9 @@ private fun LinkState.message(reception: Reception): Pair<Int, Int?> = when (rec
 
 @Composable
 internal fun age(ms: Long?): String {
-    val s = ms?.coerceAtLeast(0)?.div(1000) ?: return "—"
+    val elapsed = ms?.coerceAtLeast(0) ?: return "—"
+    if (elapsed < 10000) return interval(elapsed.toInt())
+    val s = elapsed / 1000
     return when {
         s < 60 -> stringResource(R.string.seconds_fmt, s)
         s < 3600 -> stringResource(R.string.minutes_fmt, s / 60, s % 60)
@@ -55,10 +57,10 @@ internal fun age(ms: Long?): String {
 internal fun timeAgo(ms: Long?): String = if (ms == null) "—" else stringResource(R.string.time_ago, age(ms))
 
 @Composable
-internal fun distance(m: Double?): String = when {
-    m == null -> "—"
-    m < 1000 -> stringResource(R.string.range_m, m.roundToInt())
-    else -> stringResource(R.string.range_km, m / 1000)
+internal fun distance(m: Double): String = if (m < 1000) {
+    stringResource(R.string.range_m, m.roundToInt())
+} else {
+    stringResource(R.string.range_km, m / 1000)
 }
 
 @Composable
@@ -87,6 +89,7 @@ internal fun ConnectionCard(
             Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
             if (historical && reception != Reception.STALE) Text(stringResource(R.string.historical_fix))
             if (hint != null) Text(stringResource(hint), style = MaterialTheme.typography.bodyMedium)
+            if (link.radio.gpsRateUnverified) Text(stringResource(R.string.settings_unverified))
             if (link.radio.contactMs != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Metric(R.string.since_gps, timeAgo(link.radio.fix?.ageMs(now)))
@@ -106,7 +109,6 @@ internal fun ConnectionCard(
 @Composable
 internal fun ReceptionDetails(radio: Snapshot) {
     val settings = radio.settings
-    val period = settings?.radioSeconds ?: radio.reportSeconds
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.reception_details), style = MaterialTheme.typography.titleLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -123,16 +125,13 @@ internal fun ReceptionDetails(radio: Snapshot) {
                 Metric(R.string.arrival_gap, age(radio.fixGapMs))
             }
         }
-        if (settings != null) {
-            Text(stringResource(R.string.settings_observed), style = MaterialTheme.typography.labelLarge)
-            Text(settingsSummary(settings), style = MaterialTheme.typography.titleMedium)
-        }
-        if (period == null) {
+        if (settings == null) {
             Text(stringResource(R.string.wait_period), style = MaterialTheme.typography.bodyMedium)
         } else {
-            // As in reception(): status packets refresh contact, not the age of the GPS fix.
-            val fixMs = maxOf(period * 1000, settings?.gpsMs ?: 0)
-            Text(stringResource(R.string.alerts_info, interval(fixMs * 2), interval(period * 3000)),
+            Text(stringResource(R.string.settings_observed), style = MaterialTheme.typography.labelLarge)
+            Text(settingsSummary(settings), style = MaterialTheme.typography.titleMedium)
+            if (radio.gpsRateUnverified) Text(stringResource(R.string.settings_unverified))
+            Text(stringResource(R.string.alerts_info, interval(settings.staleAfterMs), interval(settings.silentAfterMs)),
                 style = MaterialTheme.typography.bodyMedium)
         }
     }

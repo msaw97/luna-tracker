@@ -10,13 +10,24 @@
         "x86_64-linux"
         "aarch64-linux"
       ];
+      # The installed CLI needs neither the standalone map builders nor the tests.
+      stationFiles = lib.fileset.unions [
+        ./tools/station.py
+        ./tools/probe.py
+        ./tools/pair.py
+        ./tools/monitor.py
+        ./tools/usb_setup.py
+        ./android/delivery.py
+        ./nix/usb/luna.rules.in
+      ];
+      tests = lib.fileset.fileFilter (f: f.hasExt "py" && lib.hasPrefix "test_" f.name) ./tools;
       source = lib.fileset.toSource {
         root = ./.;
-        fileset = lib.fileset.unions [
-          (lib.fileset.fileFilter (f: f.hasExt "py") ./tools)
-          ./android/delivery.py
-          ./nix/usb/luna.rules.in
-        ];
+        fileset = stationFiles;
+      };
+      testSource = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.union stationFiles tests;
       };
       # Optional SDK packages share one license, but only the emulator needs an OS image.
       sdkAccepted = builtins.getEnv "NIXPKGS_ACCEPT_ANDROID_SDK_LICENSE" == "1";
@@ -76,7 +87,7 @@
           };
           checks = {
             diagnostics = pkgs.runCommand "test-diagnostics" { } ''
-              cd ${source}/tools
+              cd ${testSource}/tools
               ${python}/bin/python -B -m unittest discover
               ${luna}/bin/luna --help >/dev/null
               ${luna}/bin/luna status --offline --json >/dev/null

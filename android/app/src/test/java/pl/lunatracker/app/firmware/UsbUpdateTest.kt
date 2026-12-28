@@ -80,6 +80,16 @@ class UsbUpdateTest {
         }
     }
 
+    @Test fun versionReplyBudgetSpansAllUsbReads() {
+        fun query(bytes: Int) = UsbUpdate(Port { _, n, _ ->
+            val reply = "LL1 VERSION $n R ARMED 41 1\n"
+            "\n".repeat(bytes - reply.length) + reply
+        }).check()
+
+        assertEquals(armed, query(8192))
+        assertThrows(IOException::class.java) { query(8193) }
+    }
+
     @Test fun requiresFreshExactMatchAndNewerPackageBeforeRequestingConsent() {
         for (status in listOf("R ARMED 41 0", "R ARMED 40 1", "T ARMED 41 1", "R STAGED 41 1", "N NEW 1 1")) {
             val port = Port { _, n, _ -> "LL1 VERSION $n $status\n" }

@@ -94,7 +94,10 @@ internal fun phoneSensors(activity: Activity, now: Long, finding: Boolean): Phon
     }
 }
 
-private class Heading(private val activity: Activity, val update: (Pair<Double, Long>?) -> Unit) : SensorEventListener {
+private class Heading(
+    private val activity: Activity,
+    private val update: (Pair<Double, Long>?) -> Unit,
+) : SensorEventListener {
     private val raw = FloatArray(9)
     private val screen = FloatArray(9)
     private val angles = FloatArray(3)

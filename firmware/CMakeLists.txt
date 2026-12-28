@@ -31,3 +31,7 @@ if(NOT CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_8
    OR NOT CONFIG_PARTITION_TABLE_CUSTOM OR NOT CONFIG_PARTITION_TABLE_FILENAME STREQUAL "partitions.csv")
     message(FATAL_ERROR "Luna RadioLink requires its 8 MiB A/B layout and rollback bootloader. Use a fresh build directory (idf.py -B build/ab build).")
 endif()
+if(NOT CONFIG_PM_ENABLE OR CONFIG_PM_DFS_INIT_AUTO OR NOT CONFIG_FREERTOS_USE_TICKLESS_IDLE
+   OR NOT CONFIG_LIBC_TIME_SYSCALL_USE_RTC_HRT OR NOT CONFIG_FREERTOS_HZ EQUAL 1000)
+    message(FATAL_ERROR "Tracker power management requires the current sdkconfig.defaults. Use a fresh build directory.")
+endif()

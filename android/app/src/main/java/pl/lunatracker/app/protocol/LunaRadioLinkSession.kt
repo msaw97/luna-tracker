@@ -14,13 +14,13 @@ data class Fix(
 }
 
 enum class ChangeState { IDLE, PENDING, APPLIED, UNKNOWN }
+enum class ProbeState { UNCHECKED, PENDING, COMPATIBLE, FAILED, TIMED_OUT }
 
 internal const val DEFAULT_RECENT_FIXES = 10
 internal val RECENT_FIX_COUNTS = 2..16_384
 
 data class Snapshot(
     val readyAtMs: Long? = null,
-    val reportSeconds: Int? = null,
     val contactMs: Long? = null,
     val recentFixes: List<Fix> = emptyList(), // Oldest first, scoped to this USB session.
     val rssi: Int? = null,
@@ -30,15 +30,22 @@ data class Snapshot(
     val fixGapMs: Long? = null,
     val rebooted: Boolean = false,
     val settings: LinkSettings? = null,
+    val gpsRateUnverified: Boolean = false,
     val configSupported: Boolean = false,
+    val receiverCfg2: Boolean = false,
+    val probe: ProbeState = ProbeState.UNCHECKED,
     val change: ChangeState = ChangeState.IDLE,
     val requested: LinkSettings? = null,
 ) {
     val fix: Fix? = recentFixes.lastOrNull()
     val ready: Boolean get() = readyAtMs != null && !rebooted
+    internal val pending: Boolean get() = change == ChangeState.PENDING || probe == ProbeState.PENDING
+    internal val canProbe: Boolean get() = ready && configSupported && receiverCfg2 && !pending &&
+        (probe == ProbeState.UNCHECKED || probe == ProbeState.FAILED)
 
     internal fun canRequest(value: LinkSettings): Boolean =
-        ready && configSupported && settings != null && change != ChangeState.PENDING && value.canApply
+        ready && configSupported && !pending && settings != null && value != settings && value.canApply &&
+            (!value.cfg2 || (receiverCfg2 && probe == ProbeState.COMPATIBLE))
 }
 
 private const val QUEUE_TIMEOUT_MS = 5_000L
@@ -71,19 +78,39 @@ internal class LunaRadioLinkSession(private val recentLimit: () -> Int = { DEFAU
 
     fun configure(settings: LinkSettings, elapsedMs: Long): ByteArray? {
         if (!snapshot.canRequest(settings)) return null
+        snapshot = snapshot.copy(change = ChangeState.PENDING, requested = settings)
+        val verb = if (settings.cfg2) "CONFIG2" else "CONFIG"
+        return begin("LL1 $verb $nonce ${settings.commandValue}\n", elapsedMs)
+    }
+
+    fun probe(elapsedMs: Long): ByteArray? {
+        if (!snapshot.canProbe) return null
+        snapshot = snapshot.copy(probe = ProbeState.PENDING)
+        return begin("LL1 PROBE $nonce\n", elapsedMs)
+    }
+
+    private fun begin(command: String, elapsedMs: Long): ByteArray {
         sentAtMs = elapsedMs
         queued = false
         linePredatesCommand = length != 0
-        snapshot = snapshot.copy(change = ChangeState.PENDING, requested = settings)
-        return "LL1 CONFIG $nonce ${settings.wire}\n".toByteArray(Charsets.US_ASCII)
+        return command.toByteArray(Charsets.US_ASCII)
+    }
+
+    private fun failPending(timeout: Boolean = false) {
+        val supported = snapshot.configSupported && !timeout
+        snapshot = if (snapshot.probe == ProbeState.PENDING) {
+            snapshot.copy(probe = if (timeout) ProbeState.TIMED_OUT else ProbeState.FAILED, configSupported = supported)
+        } else {
+            snapshot.copy(change = ChangeState.UNKNOWN, configSupported = supported)
+        }
     }
 
     fun tick(elapsedMs: Long) {
-        if (snapshot.change != ChangeState.PENDING) return
+        if (!snapshot.pending) return
         val timeout = if (queued) RESULT_TIMEOUT_MS else QUEUE_TIMEOUT_MS
         if (elapsedMs - sentAtMs >= timeout) {
             // LL1 has no command ID. Only a fresh HELLO can distinguish a late reply from a retry.
-            snapshot = snapshot.copy(change = ChangeState.UNKNOWN, configSupported = false)
+            failPending(timeout = true)
         }
     }
 
@@ -108,25 +135,31 @@ internal class LunaRadioLinkSession(private val recentLimit: () -> Int = { DEFAU
     private fun acceptControl(fields: List<String>, elapsedMs: Long) {
         val state = snapshot
         val sessionMatches = fields.getOrNull(2) == nonce
-        if (fields.size == 4 && fields[1] == "CAPS" && sessionMatches && fields[3] == "CFG1" &&
-            state.change == ChangeState.IDLE
+        if (fields.size == 4 && fields[1] == "CAPS" && sessionMatches &&
+            state.change == ChangeState.IDLE && state.probe == ProbeState.UNCHECKED
         ) {
-            snapshot = state.copy(configSupported = true)
+            when (fields[3]) {
+                "CFG1" -> snapshot = state.copy(configSupported = true)
+                "CFG2" -> if (state.configSupported) snapshot = state.copy(receiverCfg2 = true)
+            }
             return
         }
-        if (state.change != ChangeState.PENDING || linePredatesCommand || elapsedMs < sentAtMs) return
+        if (!state.pending || linePredatesCommand || elapsedMs < sentAtMs) return
         when {
-            fields.size == 2 && fields[1] == "ERROR" -> snapshot = state.copy(change = ChangeState.UNKNOWN)
+            fields.size == 2 && fields[1] == "ERROR" -> failPending()
             !sessionMatches -> return
             fields.size == 3 && fields[1] == "QUEUED" -> queued = true
             !queued -> return
-            fields.size == 3 && fields[1] == "FAILED" -> snapshot = state.copy(change = ChangeState.UNKNOWN)
+            fields.size == 3 && fields[1] == "FAILED" -> failPending()
+            state.probe == ProbeState.PENDING -> {
+                if (fields.size == 4 && fields[1] == "PEER" && fields[3] == "CFG2") {
+                    snapshot = state.copy(probe = ProbeState.COMPATIBLE)
+                }
+            }
             fields.size == 4 && fields[1] == "APPLIED" -> {
-                val applied = LinkSettings.parse(fields[3]) ?: return
+                val applied = LinkSettings.parse(fields[3], state.receiverCfg2) ?: return
                 if (applied != state.requested) return
-                snapshot = state.copy(
-                    settings = applied, reportSeconds = applied.radioSeconds, change = ChangeState.APPLIED,
-                )
+                snapshot = state.copy(settings = applied, gpsRateUnverified = false, change = ChangeState.APPLIED)
             }
         }
     }
@@ -153,7 +186,10 @@ internal class LunaRadioLinkSession(private val recentLimit: () -> Int = { DEFAU
             else -> return acceptControl(fields, elapsedMs)
         }
         if (fields[2] != nonce) return
-        val settings = LinkSettings.parse(fields[3]) ?: return
+        // Only a status can describe an unverified GPS rate. U is never an acknowledgement.
+        val unverified = !position && fields[3].startsWith('U')
+        val token = if (unverified) "M" + fields[3].drop(1) else fields[3]
+        val settings = LinkSettings.parse(token, state.receiverCfg2) ?: return
         val next = fields[4].toLongOrNull() ?: return
         if (next <= counter) return
         val rssi = fields[fields.lastIndex - 1].toIntOrNull() ?: return
@@ -176,7 +212,7 @@ internal class LunaRadioLinkSession(private val recentLimit: () -> Int = { DEFAU
         counter = next
         snapshot = state.copy(
             settings = settings,
-            reportSeconds = settings.radioSeconds,
+            gpsRateUnverified = unverified,
             contactMs = elapsedMs,
             rssi = rssi,
             snr = snr10 / 10f,

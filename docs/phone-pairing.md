@@ -1,30 +1,79 @@
 # Luna RadioLink pairing over Android USB OTG
 
-Use **one trusted phone, one direct USB OTG data cable and two physically labelled boards**, not a hub. Both boards should already run the same compatible [Luna RadioLink firmware](luna-radiolink.md). This procedure does not flash, erase, back up, rekey or recover a board.
+[Documentation](../README.md#documentation) · [Android USB setup](phone-setup.md) · [Luna RadioLink firmware](luna-radiolink.md) · [Radio safety](radio-evidence.md)
+
+Use **Pair two new radios** only for two unassigned boards running the same compatible firmware. For an existing pair, [verify without writing](#verify-after-restart). Pairing does not flash, erase, back up, rekey or recover a board.
 
 ## First setup on a bench
 
-1. With power off, fit **both 868 MHz antennas**. Check the GNSS assembly on the Transmitter (tracker, **T**). Keep the Receiver (**R**) separate and labelled. Do not use an animal for setup. An armed board can transmit real reports on boot.
-2. Stop any USB monitor, capture or logging. In **Pair two new radios**, read **R** first, unplug it, then read **T**. Expect `N / NEW` for both. The app checks matching build numbers and owner-key capability before allowing the first write. Check the physical labels yourself. Do not proceed with only one known-new board. USB identifiers, the device address and `N` cannot distinguish two unassigned boards.
-3. Keep **T** connected, check the label again, then confirm **STAGE T**. Wait for `STAGED` and the prompt for R **before** unplugging. Connect **R**, check and confirm **STAGE R**. Neither step starts the radio. The same fresh key is sent to both boards over **plaintext USB**.
-4. Check [EU868 authorization and radio safety](radio-evidence.md). Keep **R** connected and confirm **ARM R** separately. After its `ARMED` readback, reconnect **T**, check it and confirm **ARM T**. Never move the cable during an operation. Arming persists; actual position transmissions can begin now.
-5. After a restart, use the separate **verify** flow: T then R. Expect a matching `ARMED` pair. This is a USB key/role/state check, **not an RF test**. Verification can also check an existing `STAGED` pair but never authorizes an ARM or resumes an interrupted setup.
+### Prepare both boards
+
+- Keep both boards off the animal. With power off, fit **both 868 MHz antennas**. Check the GPS (GNSS) assembly on the **Transmitter (T)**. Physically label T and the **Receiver (R)**.
+- Check [EU868 authorization and radio safety](radio-evidence.md) before starting. An armed board can transmit real reports on boot. Use stable power, one trusted phone and a direct USB OTG data cable, **no hub**.
+- Close USB monitors and stop capture and logging. The same fresh pairing key goes to both boards over **unencrypted USB**. Connect one trusted board at a time. Never switch tools or sessions mid-pairing.
+
+### Inspect R first, then T
+
+Go to **Equipment → Firmware → USB → Open USB setup**. Use normal startup, not ROM mode. Selecting **Pair two new radios** starts a **10-minute** limit, including cable swaps.
+
+1. Connect **R** and select **Read radio over USB**. Wait for the prompt to change boards.
+2. Disconnect R, connect **T** and read it. Leave T connected for the first write.
+3. Proceed only if both boards are `N / NEW` (**Unassigned**) and the app confirms matching builds and owner-key capability. Check both labels: USB IDs, device addresses and `N` cannot distinguish two unassigned boards.
+
+### Confirm four writes
+
+```mermaid
+flowchart LR
+    R1["R: inspect"] -->|"Swap"| T1["T: inspect and assign"]
+    T1 -->|"Swap"| R2["R: assign, then activate"]
+    R2 -->|"Swap"| T2["T: activate"]
+```
+
+For each row, check the label and read the board for that step. Select **Review changes → Confirm and write** separately each time. **Never move the cable until the app verifies the result and prompts you to swap.**
+
+Staging leaves the radio inactive. **Before step 3**, recheck both antennas and permission to transmit. Activation persists across restarts. Real position transmissions can begin immediately.
+
+| Step | Connected board | Wait for |
+|---|---|---|
+| 1. Assign the Transmitter (`STAGE T`) | Keep **T** connected | `STAGED` and the prompt for R |
+| 2. Assign the Receiver (`STAGE R`) | Swap to **R** | `STAGED`; keep R connected |
+| 3. Activate the Receiver (`ARM R`) | Read **R** again and confirm separately | `ARMED` and the prompt for T |
+| 4. Activate the Transmitter (`ARM T`) | Swap to **T** | `ARMED` and confirmation of both roles and keys |
+
+If any write is uncertain, [stop immediately](#stop-conditions). Do not repeat the step.
+
+### Verify after restart
+
+After both radios restart, choose **Verify a pair without writing** in USB setup. Read **T first**, then **R**. Only the second successful read confirms matching states and key proofs for the expected roles.
+
+| Result | What to do |
+|---|---|
+| Matching `ARMED` pair | [Resume tracking](phone-setup.md#resume-tracking). Test reception and a fresh GPS fix separately; USB verifies neither. |
+| Matching `STAGED` pair | Tracking is inactive. Verification cannot authorize activation or resume interrupted pairing. |
+| Mismatch or missing reply | Check labels and the connection. Investigate without changing either board. |
+
+**If T does not respond:** firmware built from the current source can put an armed T into timer-based deep sleep. Leave it connected and allow up to one **300 s** cycle for it to wake. Then reconnect if needed. **BOOT is a strapping pin, not a deep-sleep wake button.** Pairing and verification need no button press.
 
 ### Stop conditions
 
-- Before any modifying command, a refusal can mean a wrong board, busy port, ROM, incompatible firmware or cable problem. Correct the setup before a fresh inspection. Never accept a USB permission prompt as consent to write.
-- **If pairing is partial or uncertain, stop.** A lost acknowledgement, failed readback, disconnect, cancellation, process death or expiry after the first possible change can leave either board provisioned or armed. Treat both as potentially active. Do not retry one board, rekey, restore a snapshot or mix boards. Follow the [external full clean provisioning requirement](pairing.md#failure-and-recovery) for **both** before starting again. No recovery key exists on the phone.
-- A mismatch in a read-only check is not permission to change either device. Confirm the physical labels and investigate separately.
+- **Before any write:** if the app refuses a check, confirm the board, firmware, normal boot mode, cable and USB access. Close other serial clients and inspect again. Granting USB permission never authorizes a write.
+- **During pairing, once a write is possible:** stop on a lost acknowledgement, failed readback, unexpected disconnect, cancellation, app termination or timeout. **Treat both boards as potentially active.** The phone has no recovery key.
+- **Partial or uncertain pairing:** do not retry one board, rekey, restore a snapshot or mix boards. Arrange [supervised full clean provisioning of both boards](pairing.md#failure-and-recovery) before starting again with two `NEW` boards and a fresh key.
 
 ### Optional Wi-Fi password
 
-Use the separate password operation on **one OTA-enabled, ARMED** board at a time after checking its role and build. Explicitly confirm each set or replacement. Use a unique random WPA2 password per board: 16–63 ASCII letters or digits, not all identical. Never reuse any other key or password. Enter it twice in hidden, non-persisted fields. It travels over plaintext USB and is **unencrypted on the board**. Only `SAVED` confirms the change. A missing reply means the result is unknown; stop without an automatic retry. This does not start Wi-Fi; see [physical activation and precautions](ota.md#update-from-the-phone).
+1. Choose **Set Wi-Fi password**. Read one OTA-enabled, `ARMED` board and check its role and build. USB updates do not need this password.
+2. Select **Enter new password**. Use a unique random WPA2 password per board: **16–63 ASCII letters or digits**, not all identical. Never reuse another password, the radio key or the signing passphrase.
+3. Enter it twice in the hidden, non-persisted fields. Confirm each set or replacement separately. The password travels over plaintext USB and is **stored unencrypted on the board**.
+4. Require **Wi-Fi password saved** (`SAVED`). If the reply is missing, the result is unknown. Stop; do not retry automatically. Saving does not start Wi-Fi. Follow the [physical activation and precautions](ota.md#update-from-the-phone) only while the application is awake.
 
 ## UI integration (`pl.lunatracker.app.firmware`)
 
-Use a **fresh** `Pairing()` per flow. Keep it in memory only, across sequential USB connections. Each call is blocking: use one worker, one exclusive `ServicePort` for the whole call, and no parallel serial reader. Never automatically start a modifying call on attach, permission grant, step change or retry. Get a separate human confirmation for **each** STAGE, ARM and WIFI. `UsbUpdate(port).check()` may be used for a preview; it cannot substitute for the fresh INFO inside the action.
+Create one fresh `Pairing()` per flow, not per attachment. Keep it in memory only. Calls block: run them on one worker with exclusive use of a `ServicePort` for the whole call. Do not run a parallel serial reader.
 
-| `pairing.step` before | Call | `pairing.step` on return |
+### Calls and transitions
+
+| `pairing.step` before | Call | `pairing.step` on success |
 |---|---|---|
 | `Pairing.Step.STAGE_T` (initial) | `pairing.stage(port, 'T')` | `STAGE_R` |
 | `STAGE_R` | `pairing.stage(port, 'R')` | `ARM_R` |
@@ -34,17 +83,46 @@ Use a **fresh** `Pairing()` per flow. Keep it in memory only, across sequential 
 | `VERIFY_R` | `pairing.verify(port, 'R'): String` | `DONE` |
 | `STAGE_T` (new instance) | `pairing.wifi(port, role, password: CharArray)` | `DONE` |
 
-`verify` returns `"STAGED"` or `"ARMED"` each time. **Only the second successful call confirms a match.** WIFI consumes and clears the password array on success or failure; ask for it twice and check equality in the UI first. `Pairing.validPassword(password)` checks the character and length policy. Clear UI copies as well. The controller checks `UsbInfo.ota` for Wi-Fi; LL1 `INFO` itself does not include that flag.
+- **Consent:** require separate human confirmation for every `STAGE`, `ARM` and `WIFI`. Never start a write automatically on attach, permission grant, step change or retry. `UsbUpdate(port).check()` reads `VERSION` for the preview; it cannot replace the fresh `INFO` inside an action.
+- **Verification:** `verify` returns `"STAGED"` or `"ARMED"` on each call. Wait for the second success before reporting a match.
+- **Password:** the controller checks `UsbInfo.ota`; LL1 `INFO` lacks that flag. Check both entries for equality and use `Pairing.validPassword(password)`. `wifi` consumes and clears the array on success or failure. Clear UI copies too.
 
-Catch `Pairing.Failure` (an `IOException` with a fixed, non-sensitive message). Do not log exceptions or wire data. `pairing.mayHaveWritten: Boolean` stays true after any attempted board change, even if its acknowledgement was lost. Any failure, expiry or `pairing.close()` invalidates the session (`Pairing.Step.CLOSED`). Close on cancellation, unexpected in-flight detach or disposal, and release the port separately to abort blocked I/O. **Do not close the session on the expected unplug between successful steps.** Discard closed sessions; no retries or resumption of partial provisioning.
+### Session lifetime and errors
 
-The hard limit is **10 minutes from `Pairing()` construction**, not extended by swaps or previews. The session schedules cleanup even if idle and checks time again at I/O boundaries. Stop sooner on UI abandonment. `ServicePort` must provide bounded, synchronous writes (all bytes or throw), fail on disconnect and transfer ownership of read buffers. Closing the session prevents new operations; it cannot retract a write already handed to the driver.
+- The **10-minute** limit starts at `Pairing()` construction. Previews and swaps never extend it. The session schedules idle cleanup and checks time at I/O boundaries.
+- Catch `Pairing.Failure`, an `IOException` with a fixed, non-sensitive message. Do not log exceptions or wire data. `pairing.mayHaveWritten: Boolean` stays true after any attempted change, even if the acknowledgement was lost.
+- Failure, expiry or `pairing.close()` invalidates the session (`Pairing.Step.CLOSED`). Close on cancellation, unexpected in-flight detach or UI disposal. **Keep the session open across expected swaps between successful steps.** Discard closed sessions. Never retry or resume partial provisioning.
+- `ServicePort` must bound synchronous writes (all bytes or throw), fail on disconnect and transfer ownership of read buffers. Release the port separately to abort blocked I/O. Closing the session prevents new operations but cannot retract a write already handed to the driver.
 
 ## LL1 checks and limits
 
-- Each STAGE requires a fresh `INFO` with exactly `N NEW -`. Each ARM requires a fresh `INFO` for the expected staged role **and** a proof under this session's key. Only that port and that challenge are used for the corresponding change. After each exact `STAGED` or `ARMED` acknowledgement, a different challenge must confirm role, state and full HMAC-SHA256 under the generated 32-byte key. There is no separate way to arm arbitrary staged boards.
-- Read-only verification sends only `INFO` (which ends any live LL1 session). It uses the **same fresh nonzero 16-lowercase-hex challenge** for T and R as in `tools/pair.py`, and compares both complete proofs and states. Proofs cover the ASCII challenge, **not** role, state, build or physical identity. Wi-Fi setup checks a fresh challenge, expected role, armed state and proof syntax but does not have the radio key. These checks reject stale replies, not a malicious USB peer or an active relay. Use trusted boards, cables and a trusted phone.
-- Strict printable ASCII and LF only, 127 bytes including LF, five seconds per exchange. One `LL1 BOOT` can precede the initial `INFO` on an attachment, never a write acknowledgement or its readback. Unexpected traffic, extra bytes in a reply, stale challenges and malformed responses fail closed.
-- The key is generated in memory with `SecureRandom`. Neither the session nor the UI contract returns key material or proofs. The implementation uses byte buffers rather than secret strings, compares full proofs with `MessageDigest.isEqual`, and clears owned buffers on completion or failure. Erasure is best effort; runtime, cryptographic provider and driver copies cannot be guaranteed scrubbed. Do not log, dump, persist or export this state.
+### One assignment or activation
 
-`PairingTest` uses in-memory LL1 peers and synthetic inputs only. No physical provisioning, hardware timing, USB-host compatibility or RF behavior is established by these tests.
+```mermaid
+sequenceDiagram
+    participant P as Pairing
+    participant B as Connected board
+    P->>B: INFO (challenge 1)
+    B-->>P: Role, state and proof or dash
+    P->>B: STAGE or ARM (challenge 1)
+    B-->>P: STAGED or ARMED (challenge 1)
+    P->>B: INFO (challenge 2)
+    B-->>P: Role, new state and proof
+```
+
+- `STAGE` requires exactly `N NEW -`. `ARM` requires the expected staged role and a valid proof under this session’s key. There is no separate operation to arm arbitrary staged boards.
+- Each change uses the same port and challenge as its fresh `INFO`. After the exact acknowledgement, a different challenge must confirm role, state and the full HMAC-SHA256 proof under the generated 32-byte key.
+
+### Read-only checks and trust
+
+`Pairing.verify` sends only `INFO`, which ends any live LL1 session. As in `tools/pair.py`, T and R receive the same fresh, nonzero challenge (16 lowercase hexadecimal digits). Both states and complete proofs must match.
+
+Proofs cover the ASCII challenge, **not** role, state, build or physical identity. Wi-Fi setup checks a fresh challenge, expected role, armed state and proof syntax without possessing the radio key. These checks reject stale replies, not a malicious USB peer or active relay.
+
+### Wire and secret handling
+
+- Accept printable ASCII with LF only, at most **127 bytes including LF**, and **five seconds per exchange**. Allow one `LL1 BOOT` before the initial `INFO` on attachment, never before a write acknowledgement or its readback. Reject unexpected traffic, extra bytes, stale challenges and malformed replies.
+- `SecureRandom` generates the key in memory. Neither the session nor the UI returns keys or proofs. The implementation uses byte buffers rather than secret strings, compares full proofs with `MessageDigest.isEqual` and clears owned buffers on completion or failure.
+- Erasure is best effort. Runtime, cryptographic provider and driver copies may remain. Do not log, dump, persist or export this state.
+
+`PairingTest` uses synthetic inputs and in-memory LL1 peers only. It does not validate physical provisioning, hardware timing, USB-host compatibility or RF behavior.

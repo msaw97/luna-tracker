@@ -17,21 +17,13 @@ internal class MapSpaceException : IOException()
 private const val RESERVE = 16L * 1024 * 1024
 private const val PROGRESS_NANOS = 100_000_000L
 
-internal suspend fun <T> downloadRegion(
-    region: Region,
-    directory: File,
-    freeBytes: Long,
-    progress: (Long, Long?) -> Unit,
-    extract: suspend (Long, InputStream) -> T,
-): T = downloadRegion({ it.openConnection() as HttpsURLConnection }, region, directory, freeBytes, progress, extract)
-
 // Only the connection factory is substituted in JVM tests, never the source URL.
 internal suspend fun <T> downloadRegion(
-    open: (URL) -> HttpsURLConnection,
     region: Region,
     directory: File,
     freeBytes: Long,
     progress: (Long, Long?) -> Unit,
+    open: (URL) -> HttpsURLConnection = { it.openConnection() as HttpsURLConnection },
     extract: suspend (Long, InputStream) -> T,
 ): T {
     val context = coroutineContext

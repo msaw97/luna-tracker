@@ -68,6 +68,11 @@ object RadioLink {
         }
     }
 
+    fun checkCompatibility(readyAtMs: Long) = onMain {
+        val source = state.value
+        if (source.radio.readyAtMs == readyAtMs) current?.commands?.offerProbe(source)
+    }
+
     fun disconnect() = onMain { disconnectWith("STOPPED") }
 
     private fun onMain(block: () -> Unit) {
@@ -76,11 +81,15 @@ object RadioLink {
 
     internal fun find(token: String?): Attempt? = current?.takeIf { it.token == token }
 
-    internal fun publish(attempt: Attempt, value: LinkState) = onMain {
-        if (current === attempt) {
-            attempt.commands.published(value)
-            updates.value = value
-            attempt.service?.updateNotification(attempt, value)
+    internal fun publish(attempt: Attempt, value: LinkState, handoff: Boolean = false) {
+        if (!attempt.live.offer(value, handoff)) return
+        onMain {
+            val latest = attempt.live.take()
+            if (current === attempt) {
+                if (latest.handoff) attempt.commands.handoffPublished()
+                updates.value = latest.state
+                attempt.service?.updateNotification(attempt, latest.state)
+            }
         }
     }
 
@@ -101,10 +110,11 @@ object RadioLink {
 internal class Attempt(
     private val app: Context,
     val usb: UsbManager,
-    val device: UsbDevice,
+    private val device: UsbDevice,
 ) : BroadcastReceiver() {
     val token = UUID.randomUUID().toString()
     val commands = SettingsMailbox()
+    val live = LiveUpdates()
     private val grantAction = "${app.packageName}.USB_PERMISSION.$token"
     private val stopAction = "${app.packageName}.USB_STOP.$token"
     private var registered = false
