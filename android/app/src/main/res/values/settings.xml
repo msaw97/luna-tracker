@@ -14,9 +14,9 @@
     <string name="settings_trail_count">Maximum number of positions</string>
     <string name="settings_trail_count_error">Enter a whole number from %1$d to %2$d.</string>
     <string name="settings_defaults">Defaults</string>
-    <string name="settings_gps">GPS fix</string>
-    <string name="settings_radio">LoRa packets</string>
-    <string name="settings_range">LoRa: speed ↔ range</string>
+    <string name="settings_gps">GPS sampling interval</string>
+    <string name="settings_radio">LoRa transmission interval</string>
+    <string name="settings_range">LoRa spreading factor</string>
     <string name="settings_short_packet">Shorter transmission</string>
     <string name="settings_long_range">Prioritize range</string>
     <string name="settings_fast_interval">0.2 s</string>

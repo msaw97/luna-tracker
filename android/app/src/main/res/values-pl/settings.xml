@@ -12,9 +12,9 @@
     <string name="settings_trail_count">Maksymalna liczba pozycji</string>
     <string name="settings_trail_count_error">Wpisz liczbę całkowitą od %1$d do %2$d.</string>
     <string name="settings_defaults">Domyślne</string>
-    <string name="settings_gps">Pomiar GPS</string>
-    <string name="settings_radio">Pakiety LoRa</string>
-    <string name="settings_range">LoRa: szybkość ↔ zasięg</string>
+    <string name="settings_gps">Interwał pomiarów GPS</string>
+    <string name="settings_radio">Interwał transmisji LoRa</string>
+    <string name="settings_range">Współczynnik rozpraszania LoRa</string>
     <string name="settings_short_packet">Krótsza transmisja</string>
     <string name="settings_long_range">Priorytet zasięgu</string>
     <string name="settings_fast_interval">0.2 s</string>
