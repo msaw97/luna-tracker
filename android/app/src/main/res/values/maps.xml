@@ -1,7 +1,6 @@
 <resources>
     <string name="maps_menu">Offline maps</string>
     <string name="maps_empty">No offline map</string>
-    <string name="maps_empty_hint">Tracking works without a map.</string>
     <string name="maps_loading">Checking map…</string>
     <string name="maps_error">Map unavailable. Check the file format and free space.</string>
     <string name="maps_outside">Position outside map coverage</string>
@@ -16,10 +15,10 @@
     <string name="maps_countries">European countries</string>
     <string name="maps_whole">Entire country</string>
     <string name="maps_provinces">Voivodeships</string>
-    <string name="maps_space">Free: %1$s. Allow about twice the map size during download.</string>
-    <string name="maps_no_space">Not enough space to download and unpack this map. Free some space or choose a smaller area.</string>
+    <string name="maps_space">Free: %1$s · required: about 2× map size</string>
+    <string name="maps_no_space">Not enough space to download and unpack this map.</string>
     <string name="maps_regions">Cities and surroundings</string>
-    <string name="maps_network">When you tap Download, BBBike sees your IP address and chosen area. The app does not send GPS positions.</string>
+    <string name="maps_network">Data sent to BBBike: IP address and selected area.</string>
     <string name="maps_from_file">From file</string>
     <string name="maps_use">Use</string>
     <string name="maps_remove">Remove</string>

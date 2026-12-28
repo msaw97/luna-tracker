@@ -26,3 +26,9 @@ internal fun compareBuilds(installed: Int, offered: Int) = when {
     installed == offered -> BuildStatus.CURRENT
     else -> BuildStatus.AHEAD
 }
+
+// The 0.1.x release line starts at LL1 build 1. Comparisons and signed images use the raw build.
+internal fun firmwareVersion(build: Int): String {
+    require(build > 0)
+    return "0.1.${build - 1}"
+}

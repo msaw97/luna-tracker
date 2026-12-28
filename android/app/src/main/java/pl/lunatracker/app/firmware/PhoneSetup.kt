@@ -73,6 +73,7 @@ internal object PhoneSetup {
     private lateinit var app: Application
     var bundle: RadioBundle? = null
         private set
+    private var readings: RadioReadings? = null
     private var pairing: Pairing? = null
     private var pending: WriteJob? = null
     @Volatile private var generation = 0L
@@ -115,10 +116,11 @@ internal object PhoneSetup {
         return false
     }
 
-    fun enter(application: Application, release: RadioBundle?) {
+    fun enter(application: Application, release: RadioBundle?, readings: RadioReadings) {
         if (mutable.value != null) return
         app = application
         bundle = release
+        this.readings = readings
         ContextCompat.registerReceiver(app, cables, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED).apply {
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -134,6 +136,7 @@ internal object PhoneSetup {
         app.unregisterReceiver(cables)
         mutable.value = null
         bundle = null
+        readings = null
         RadioLink.serviceMode(false)
     }
 
@@ -237,7 +240,12 @@ internal object PhoneSetup {
                     pair?.close()
                     pairing = null
                 }
-                publish(if (epoch == generation) result else result.copy(inspection = null, message = R.string.setup_changed))
+                if (epoch == generation) {
+                    if (result.step == SetupStep.INFO || result.step == SetupStep.UPDATE) {
+                        result.inspection?.radio?.let { readings?.usb(it) }
+                    }
+                    publish(result)
+                } else publish(result.copy(inspection = null, message = R.string.setup_changed))
             }
         }
     }
@@ -249,6 +257,7 @@ internal object PhoneSetup {
             password?.fill('\u0000')
             return
         }
+        readings?.beforeUsbWrite(shown.step, shown.inspection?.radio)
         val job = WriteJob(shown, password, pairing, generation)
         pending = job
         publish(shown.copy(busy = true, message = R.string.setup_writing))

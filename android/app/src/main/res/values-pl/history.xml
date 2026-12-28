@@ -3,7 +3,7 @@
     <string name="history_title">Historia tras</string>
     <string name="history_save">Zapisuj trasy</string>
     <string name="history_local">Historia tras jest przechowywana wyłącznie na tym telefonie.</string>
-    <string name="history_empty_offline">Aby rozpocząć zapis, połącz się z odbiornikiem przez USB.</string>
+    <string name="history_empty_offline">Oczekiwanie na odbiornik USB</string>
     <string name="history_waiting">Oczekiwanie na pozycję</string>
     <string name="history_position">Pozycja GPS</string>
     <string name="history_fit_point">Pokaż punkt</string>
@@ -12,8 +12,7 @@
     <string name="history_preference_error">Zapis wstrzymany. Nie udało się zapamiętać ustawienia. Przed zamknięciem aplikacji ponów próbę wyłączenia zapisu.</string>
     <string name="history_delete_active">Zapis pozostanie włączony. Kolejna pozycja Luny rozpocznie nową trasę.</string>
     <string name="history_empty">Brak zapisanych tras</string>
-    <string name="history_empty_on">Zapis rozpocznie się od następnej pozycji Luny.</string>
-    <string name="history_new">Nowa trasa zaczyna się po wznowieniu zapisu, ponownym połączeniu z odbiornikiem lub co najmniej 15 minutach bez pozycji GPS.</string>
+    <string name="history_empty_on">Oczekiwanie na pierwszą pozycję GPS</string>
     <string name="history_active">W trakcie</string>
     <string name="history_back">Lista tras</string>
     <string name="history_start">Start</string>

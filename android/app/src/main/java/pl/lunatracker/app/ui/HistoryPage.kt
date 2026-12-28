@@ -150,10 +150,6 @@ internal fun HistoryPage(routeId: Long?, connected: Boolean, current: Boolean, s
                 }) { select(route.id) }
             }
         }
-        if (status.enabled && saved.isNotEmpty()) item {
-            Text(stringResource(R.string.history_new), Modifier.padding(6.dp), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 }
 

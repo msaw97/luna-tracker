@@ -15,6 +15,10 @@ import pl.lunatracker.app.tracking.*
 import pl.lunatracker.app.transport.LinkState
 
 internal val LinkState.receiverReady: Boolean get() = status == "READY" && radio.ready
+internal val LinkState.receiverActive: Boolean get() = when (status) {
+    "READY", "PERMISSION", "CONNECTING", "HANDSHAKE" -> true
+    else -> false
+}
 
 private fun LinkState.message(reception: Reception): Pair<Int, Int?> = when (reception) {
     Reception.CURRENT -> R.string.current_fix to null
@@ -72,7 +76,6 @@ internal fun ConnectionCard(
 ) {
     val (title, hint) = link.message(reception)
     val historical = link.radio.fix != null && reception != Reception.CURRENT
-    val active = link.status in setOf("READY", "PERMISSION", "CONNECTING", "HANDSHAKE")
     val background = when {
         historical || reception == Reception.SILENT -> Color(0xFFFFE6B9)
         reception == Reception.CURRENT -> MaterialTheme.colorScheme.secondaryContainer
@@ -91,7 +94,7 @@ internal fun ConnectionCard(
                     if (target != null) Metric(R.string.distance, distance(target.distanceM))
                 }
             }
-            if (active) {
+            if (link.receiverActive) {
                 TextButton(onClick = disconnect, modifier = Modifier.align(Alignment.End)) {
                     Text(stringResource(R.string.stop_listening))
                 }
@@ -104,7 +107,8 @@ internal fun ConnectionCard(
 internal fun ReceptionDetails(radio: Snapshot) {
     val settings = radio.settings
     val period = settings?.radioSeconds ?: radio.reportSeconds
-    CardBlock(R.string.reception_details) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.reception_details), style = MaterialTheme.typography.titleLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Metric(R.string.rf_count, radio.packets.toString())
             Metric(R.string.fix_count, radio.measurements.toString())
@@ -137,14 +141,14 @@ internal fun ReceptionDetails(radio: Snapshot) {
 @Composable
 internal fun PhoneCard(phone: Phone) {
     CardBlock(R.string.phone) {
-        Text(when (phone.status) {
-            GpsStatus.VIRTUAL -> stringResource(R.string.phone_virtual)
-            GpsStatus.AVAILABLE -> stringResource(R.string.phone_ready, phone.owner!!.accuracyM.roundToInt())
-            GpsStatus.WAITING -> stringResource(R.string.phone_waiting)
-            GpsStatus.DENIED -> stringResource(R.string.phone_denied)
-            GpsStatus.DISABLED -> stringResource(R.string.phone_disabled)
-            GpsStatus.OFF -> stringResource(R.string.phone_off)
-        })
+        when (phone.status) {
+            GpsStatus.VIRTUAL -> Text(stringResource(R.string.phone_virtual))
+            GpsStatus.AVAILABLE -> Text(stringResource(R.string.phone_ready, phone.owner!!.accuracyM.roundToInt()))
+            GpsStatus.WAITING -> Text(stringResource(R.string.phone_waiting))
+            GpsStatus.DENIED -> Text(stringResource(R.string.phone_denied))
+            GpsStatus.DISABLED -> Text(stringResource(R.string.phone_disabled))
+            GpsStatus.OFF -> Unit
+        }
         if (phone.status != GpsStatus.VIRTUAL) {
             val off = phone.status == GpsStatus.OFF || phone.status == GpsStatus.DENIED
             OutlinedButton(onClick = phone.toggle, modifier = Modifier.fillMaxWidth()) {

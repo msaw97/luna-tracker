@@ -27,7 +27,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import pl.lunatracker.app.BuildConfig
 import pl.lunatracker.app.R
-import pl.lunatracker.app.ui.CardBlock
+import pl.lunatracker.app.ui.EquipmentCard
+import pl.lunatracker.app.ui.EquipmentSection
+import pl.lunatracker.app.ui.VersionLine
 
 @Composable
 internal fun UpdatesCard(controller: UpdateController) {
@@ -66,7 +68,8 @@ internal fun UpdatesCard(controller: UpdateController) {
         }
     }
 
-    CardBlock(R.string.update_title) {
+    EquipmentCard(EquipmentSection.SOFTWARE) {
+        VersionLine(R.string.update_installed, BuildConfig.VERSION_NAME)
         when (val status = state) {
             UpdateState.Checking, is UpdateState.Downloading -> {
                 if (status is UpdateState.Downloading) {
@@ -80,9 +83,10 @@ internal fun UpdatesCard(controller: UpdateController) {
             }
             is UpdateState.Available -> {
                 val update = status.update
-                Text(stringResource(R.string.update_available, update.version, Formatter.formatFileSize(context, update.bytes)))
+                VersionLine(R.string.update_latest, update.version)
+                Text(stringResource(R.string.update_available, Formatter.formatFileSize(context, update.bytes)),
+                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 if (BuildConfig.DEBUG) {
-                    Text(stringResource(R.string.update_debug))
                     OutlinedButton(onClick = { open(LATEST_APK) }) { Text(stringResource(R.string.update_browser)) }
                 } else {
                     Text(stringResource(R.string.update_confirm), style = MaterialTheme.typography.bodySmall)
@@ -96,9 +100,13 @@ internal fun UpdatesCard(controller: UpdateController) {
             is UpdateState.NeedsPermission -> Text(stringResource(R.string.update_permission))
             else -> {
                 when (status) {
+                    is UpdateState.NoUpgrade -> {
+                        VersionLine(R.string.update_latest, status.version)
+                        Text(stringResource(R.string.update_current), style = MaterialTheme.typography.bodyMedium)
+                    }
                     is UpdateState.Notice -> Text(stringResource(status.message))
                     is UpdateState.Installer -> Text(stringResource(R.string.update_opened, status.version))
-                    else -> Unit
+                    else -> VersionLine(R.string.update_latest, null)
                 }
                 OutlinedButton(onClick = { controller.check() }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.update_check))

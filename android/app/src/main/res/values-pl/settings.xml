@@ -6,15 +6,12 @@
     <string name="settings_app_title">Ustawienia aplikacji</string>
     <string name="settings_language">Język aplikacji</string>
     <string name="language_system">Systemowy</string>
-    <string name="settings_app_hint">Zmiany zapisują się automatycznie. Ustawienia mapy nie wpływają na historię tras.</string>
     <string name="settings_trail">Ślad Luny na mapie</string>
     <string name="settings_trail_dots">Kropki</string>
     <string name="settings_trail_path">Ścieżka</string>
     <string name="settings_trail_count">Maksymalna liczba pozycji</string>
     <string name="settings_trail_count_error">Wpisz liczbę całkowitą od %1$d do %2$d.</string>
-    <string name="settings_trail_hint">Liczba pozycji obejmuje najnowszy pomiar. Starsze fragmenty śladu stopniowo bledną.</string>
     <string name="settings_defaults">Domyślne</string>
-    <string name="settings_preview">To podgląd. Aby wysłać zmiany, wybierz „Zastosuj” i potwierdź.</string>
     <string name="settings_gps">Pomiar GPS</string>
     <string name="settings_radio">Pakiety LoRa</string>
     <string name="settings_range">LoRa: szybkość ↔ zasięg</string>
@@ -32,7 +29,7 @@
     <string name="settings_alignment">Ustaw odstępy GPS i LoRa tak, aby dłuższy był wielokrotnością krótszego.</string>
     <string name="settings_adjust">Dopasuj pakiety LoRa: co %1$s</string>
 
-    <string name="settings_offline">Aby wysłać zmiany, wybierz Łączność → Połącz przez USB.</string>
+    <string name="settings_offline">Brak połączenia USB · tylko podgląd</string>
     <string name="settings_detached">Odłączono odbiornik. Połącz się ponownie i sprawdź ustawienia przed kolejną zmianą.</string>
     <string name="settings_unsupported">Odbiornik nie potwierdził obsługi zmian ustawień. Dostępny jest tylko podgląd.</string>
     <string name="settings_observed">Ostatni odczyt z lokalizatora</string>
@@ -47,12 +44,12 @@
     <string name="settings_apply">Zastosuj</string>
     <string name="settings_confirm_title">Zastosować ustawienia w lokalizatorze?</string>
     <string name="settings_new">Ustawienia do wysłania</string>
-    <string name="settings_confirm_hint">Odbiornik wyśle polecenie po odebraniu pakietu LoRa. Poczekaj na potwierdzenie z lokalizatora.</string>
+    <string name="settings_confirm_hint">Wysyłka po następnym pakiecie LoRa.</string>
 
-    <string name="settings_help">Jak działają ustawienia?</string>
-    <string name="settings_hide_help">Ukryj objaśnienia</string>
-    <string name="settings_help_gps">Domyślnie GPS mierzy pozycję co sekundę. Lokalizator wysyła tylko najnowszy pomiar. Jeśli nie ma nowej pozycji, wysyła sam status.</string>
-    <string name="settings_help_radio">Domyślnie lokalizator wysyła pakiet LoRa co 10 s, a przy SF7 może go wysyłać nawet co 1 s. Po każdym pakiecie przez chwilę czeka na polecenie z odbiornika.</string>
-    <string name="settings_help_range">Wyższy współczynnik rozpraszania (SF) ułatwia odbiór słabszego sygnału, ale wydłuża transmisję. Nie gwarantuje konkretnego zasięgu.</string>
-    <string name="settings_help_airtime" formatted="false">Luna RadioLink przeznacza do 8% czasu na regularne raporty o długości 40 B. Szacunek nie obejmuje odpowiedzi ani ponowień i nie potwierdza zgodności z przepisami.</string>
+    <string name="settings_help">Parametry transmisji</string>
+    <string name="settings_hide_help">Ukryj parametry</string>
+    <string name="settings_help_gps">GPS: domyślnie 1 Hz. Raport zawiera najnowszą pozycję lub sam status.</string>
+    <string name="settings_help_radio">LoRa: domyślnie co 10 s, minimum 1 s przy SF7. Okno odbioru poleceń po każdym pakiecie.</string>
+    <string name="settings_help_range">Wyższy SF zwiększa czułość odbiornika i wydłuża transmisję.</string>
+    <string name="settings_help_airtime" formatted="false">Limit czasu nadawania: 8% dla raportów 40 B, bez odpowiedzi i ponowień.</string>
 </resources>

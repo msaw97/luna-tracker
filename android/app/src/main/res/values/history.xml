@@ -3,7 +3,7 @@
     <string name="history_title">Route history</string>
     <string name="history_save">Save routes</string>
     <string name="history_local">Route history is stored only on this phone.</string>
-    <string name="history_empty_offline">Connect the receiver via USB to start recording.</string>
+    <string name="history_empty_offline">Waiting for USB receiver</string>
     <string name="history_waiting">Waiting for a position</string>
     <string name="history_position">GPS position</string>
     <string name="history_fit_point">Show point</string>
@@ -12,8 +12,7 @@
     <string name="history_preference_error">Saving paused. Could not store the setting. Retry turning saving off before closing the app.</string>
     <string name="history_delete_active">Saving will stay on. Luna’s next position will start a new route.</string>
     <string name="history_empty">No saved routes</string>
-    <string name="history_empty_on">Recording starts with Luna’s next position.</string>
-    <string name="history_new">A new route starts when you resume saving, reconnect the receiver or have a gap of at least 15 minutes between GPS fixes.</string>
+    <string name="history_empty_on">Waiting for first GPS fix</string>
     <string name="history_active">In progress</string>
     <string name="history_back">All routes</string>
     <string name="history_start">Start</string>

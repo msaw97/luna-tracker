@@ -22,7 +22,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import pl.lunatracker.app.BuildConfig
 import pl.lunatracker.app.R
 import pl.lunatracker.app.firmware.FirmwareCard
 import pl.lunatracker.app.firmware.FirmwareController
@@ -122,33 +121,10 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                         Page.HISTORY -> HistoryPage(routeId, link.receiverReady, reception == Reception.CURRENT) { routeId = it }
                         Page.KIT -> {
                             val firmware = remember(activity) { ViewModelProvider(activity)[FirmwareController::class.java] }
-                            val ota by firmware.state.collectAsStateWithLifecycle()
-                            CardBlock(R.string.hardware_live) {
-                                Text(stringResource(when {
-                                    link.receiverReady -> R.string.hardware_ready
-                                    link.status == "UNSUPPORTED" -> R.string.missing_host
-                                    link.status == "PERMISSION" -> R.string.permission_hint
-                                    link.status == "CONNECTING" || link.status == "HANDSHAKE" -> R.string.checking_usb
-                                    else -> R.string.hardware_unknown
-                                }))
-                                Text(stringResource(R.string.hardware_hint), style = MaterialTheme.typography.bodyMedium)
-                            }
-                            if (link.receiverReady) ReceptionDetails(link.radio)
-                            CardBlock(R.string.hardware_versions) {
-                                Text(stringResource(R.string.build, BuildConfig.VERSION_NAME))
-                                ota.bundle?.let { Text(stringResource(R.string.firmware_included, it.update.build)) }
-                                Text(stringResource(R.string.hardware_update_hint), style = MaterialTheme.typography.bodyMedium)
-                            }
-                            CardBlock(R.string.setup_title) {
-                                Text(stringResource(R.string.setup_intro), style = MaterialTheme.typography.bodyMedium)
-                                Button(onClick = firmware::openUsb,
-                                    enabled = !ota.busy, modifier = Modifier.fillMaxWidth()) {
-                                    Text(stringResource(R.string.setup_open))
-                                }
-                            }
-                            FirmwareCard(firmware)
                             val updates = remember(activity) { ViewModelProvider(activity)[UpdateController::class.java] }
                             UpdatesCard(updates)
+                            FirmwareCard(firmware, link.receiverActive)
+                            HardwareCard(link)
                         }
                     }
                 }
@@ -166,7 +142,7 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
                 when (selected) {
                     Panel.CONNECTION -> {
                         statusCard()
-                        if (link.receiverReady) ReceptionDetails(link.radio)
+                        if (link.receiverReady) CardBlock { ReceptionDetails(link.radio) }
                         PhoneCard(phone)
                     }
                     Panel.SETTINGS -> SettingsPanel(appSettings, link, edits) { edits = it }
@@ -179,11 +155,16 @@ internal fun LunaApp(activity: ComponentActivity, link: LinkState, now: Long, co
 
 @Composable
 internal fun CardBlock(title: Int, content: @Composable ColumnScope.() -> Unit) {
+    CardBlock {
+        Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
+        content()
+    }
+}
+
+@Composable
+internal fun CardBlock(content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
-            content()
-        }
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
 
@@ -213,12 +194,7 @@ private fun TabIcon(page: Page) {
                 drawPath(Path().apply { moveTo(d, 6*d); lineTo(2*d, 12*d); lineTo(8*d, 11*d) }, ink, style = pen)
                 drawPath(Path().apply { moveTo(12*d, 6*d); lineTo(12*d, 12*d); lineTo(16*d, 15*d) }, ink, style = pen)
             }
-            Page.KIT -> {
-                drawCircle(ink, 3*d, Offset(12*d, 7*d), style = pen)
-                drawLine(ink, Offset(12*d, 10*d), Offset(12*d, 22*d), pen.width)
-                for (start in listOf(-45f, 135f)) drawArc(ink, start, 90f, false,
-                    Offset(5*d, 0f), androidx.compose.ui.geometry.Size(14*d, 14*d), style = pen)
-            }
+            Page.KIT -> drawRadio(ink)
         }
     }
 }

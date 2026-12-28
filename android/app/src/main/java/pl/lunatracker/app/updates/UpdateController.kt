@@ -24,6 +24,7 @@ import pl.lunatracker.app.R
 internal sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
+    data class NoUpgrade(val version: String) : UpdateState
     data class Available(val update: Update) : UpdateState
     data class Downloading(val version: String, val percent: Int) : UpdateState
     data class Verified(val version: String) : UpdateState
@@ -93,7 +94,7 @@ internal class UpdateController(app: Application) : AndroidViewModel(app) {
         val result = source.latest()
         kotlin.coroutines.coroutineContext.ensureActive()
         mutable.value = if (result.code > BuildConfig.VERSION_CODE) UpdateState.Available(result)
-            else UpdateState.Notice(R.string.update_current)
+            else UpdateState.NoUpgrade(result.version)
     }
 
     fun install() {

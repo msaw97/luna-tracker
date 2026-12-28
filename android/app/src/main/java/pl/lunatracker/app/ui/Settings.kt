@@ -74,8 +74,6 @@ private fun TrackerSettingsPanel(link: LinkState, edits: SettingsDraft?, onEdit:
             Text(stringResource(R.string.settings_defaults))
         }
     }
-    Text(stringResource(R.string.settings_preview), style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
     SettingsSliders(draft, onEdit)
     Review(draft, review) { onEdit(draft.copy(radioMs = review.suggestedRadioMs)) }
     SettingsStatus(link, observed, review.applicable, onUseObserved = { onEdit(null) })

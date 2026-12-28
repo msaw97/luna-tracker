@@ -91,7 +91,11 @@ Run `luna apk` to build and check the debug APK’s signature, package and launc
 
 To change the language offline, open **Map → Settings → App** and choose **System**, **Polski** or **English**.
 
-**Equipment → Software and firmware** shows the installed Luna Tracker app version and the Luna RadioLink firmware bundled with it. This is not a reading from the boards. Updating the app does not update the transmitter or receiver. Check and update each one separately over USB or Wi-Fi.
+**Equipment** has three sections:
+
+- **Software** — Luna Tracker on the phone and, after an online check, the latest GitHub release.
+- **Firmware** — the [bundled Luna RadioLink version](bundled-firmware.md) and each radio’s last USB or Wi-Fi reading.
+- **Hardware** — separate component lists for the receiver and transmitter, followed by receiver connection status and live reception statistics when connected.
 
 ### Offline maps
 
@@ -158,7 +162,7 @@ Run `luna emulator start --receiver` in Konsole and confirm the handoff only for
 
 ### In-app updates
 
-**Equipment → Check for updates** reads the public GitHub Latest release and `luna-update.json` on request. The app compares numeric `versionCode`, not the tag or date. A missing manifest or failed check is not evidence that the app is current. No coordinates or radio configuration are sent.
+**Equipment → Software → Check for updates** reads the public GitHub Latest release and `luna-update.json` on request. The app compares numeric `versionCode`, not the tag or date. A missing manifest or failed check is not evidence that the app is current. No coordinates or radio configuration are sent.
 
 For a newer release, **Download and install** checks the APK’s length, SHA-256, version, package and signing certificates before handing it to the Android installer. Confirm installation, reopen the app and revoke source permission if granted temporarily. Updating interrupts tracking. The debug package cannot update in place to the release package.
 

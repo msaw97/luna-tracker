@@ -8,22 +8,22 @@
     <string name="close_panel">Close</string>
     <string name="connect">Connect via USB</string>
     <string name="stop_listening">Disconnect</string>
-    <string name="idle">Luna RadioLink not connected</string>
-    <string name="idle_hint">Attach the antenna first. Then connect only the receiver to your phone with a USB data cable.</string>
+    <string name="idle">Receiver disconnected</string>
+    <string name="idle_hint">Attach the antenna before connecting USB.</string>
     <string name="missing_host">USB connection unavailable</string>
-    <string name="missing_host_hint">Check that your phone supports USB OTG and the receiver is in normal mode (CDC).</string>
+    <string name="missing_host_hint">Requires USB OTG and a receiver in CDC mode.</string>
     <string name="disconnected">No receiver detected</string>
     <string name="ambiguous">Several boards detected</string>
-    <string name="ambiguous_hint">Leave only the Luna RadioLink receiver connected and try again.</string>
-    <string name="permission_usb">USB access</string>
-    <string name="permission_hint">Only grant access to your own Luna RadioLink receiver. Other devices can share the same USB identifier.</string>
+    <string name="ambiguous_hint">Connect only the receiver.</string>
+    <string name="permission_usb">USB permission required</string>
+    <string name="permission_hint">Grant access only to your receiver.</string>
     <string name="denied_usb">USB access denied</string>
     <string name="checking_usb">Checking the Luna RadioLink connection…</string>
     <string name="usb_error">USB connection failed</string>
     <string name="usb_retry">Check the cable, close other USB clients and connect again.</string>
     <string name="removed_usb">Receiver unplugged</string>
     <string name="timeout_usb">No response from the receiver</string>
-    <string name="timeout_hint">Check that the right receiver is connected, active and not in programming mode.</string>
+    <string name="timeout_hint">Check receiver power and USB mode.</string>
     <string name="reboot_usb">Receiver restarted</string>
     <string name="monitoring">Waiting for a LoRa packet</string>
     <string name="no_fix">Radio contact, no new GPS fix</string>
@@ -48,31 +48,43 @@
     <string name="arrival_age">Fix age at arrival</string>
     <string name="arrival_gap">Gap between received fixes</string>
     <string name="radio_info">Last packet · RSSI %1$s dBm · SNR %2$s dB</string>
-    <string name="alerts_info">The app warns after %1$s without a fresh fix or %2$s without a packet. Status packets do not refresh the position.</string>
-    <string name="wait_period">Waiting for settings from the tracker.</string>
+    <string name="alerts_info">Alert thresholds: no GPS fix for %1$s · no LoRa packet for %2$s</string>
+    <string name="wait_period">Waiting for tracker settings…</string>
     <string name="phone">Phone location</string>
-    <string name="phone_off">Your phone’s GPS provides distance and direction to Luna’s last position.</string>
     <string name="phone_waiting">Waiting for the phone’s GPS position…</string>
     <string name="phone_disabled">Turn on location in your phone settings.</string>
     <string name="phone_denied">Allow precise location while using the app.</string>
-    <string name="phone_ready">Phone GPS accuracy: ±%1$d m. The accuracy of Luna’s position is unknown.</string>
+    <string name="phone_ready">Phone GPS accuracy: ±%1$d m</string>
     <string name="phone_virtual">Phone GPS is disabled on the emulator.</string>
     <string name="gps_on">Use phone GPS</string>
     <string name="gps_off">Stop using phone GPS</string>
     <string name="find_title">Direction to last position</string>
-    <string name="find_no_fix">No position for Luna yet. Check reception in Connection.</string>
+    <string name="find_no_fix">No position for Luna</string>
     <string name="near">Near the point. Direction may be unreliable.</string>
     <string name="bearing">True bearing: %1$d°</string>
     <string name="no_heading">Compass unavailable or unreliable. Hold the phone flat, away from metal.</string>
     <string name="turn_left">Left %1$d°</string>
     <string name="turn_right">Right %1$d°</string>
     <string name="straight">Straight ahead</string>
-    <string name="hardware_live">Luna RadioLink · experimental</string>
-    <string name="hardware_ready">Receiver connected via USB.</string>
-    <string name="hardware_unknown">Receiver not connected. Select Connection → Connect via USB.</string>
-    <string name="hardware_hint">GPS and LoRa: Map → Settings.</string>
-    <string name="hardware_versions">Software and firmware</string>
-    <string name="build">Installed app: Luna Tracker %1$s</string>
-    <string name="firmware_included" xmlns:tools="http://schemas.android.com/tools" tools:ignore="Typos">Bundled firmware: Luna RadioLink ll1-%1$d</string>
-    <string name="hardware_update_hint">Updating the app does not update the transmitter or receiver. Update each device separately over USB or Wi-Fi.</string>
+    <string name="section_software" translatable="false">Software</string>
+    <string name="section_firmware" translatable="false">Firmware</string>
+    <string name="section_hardware" translatable="false">Hardware</string>
+    <string name="radio_name" translatable="false">Luna RadioLink</string>
+    <string name="version_unchecked">Not checked</string>
+    <string name="version_unread">Not read</string>
+    <string name="version_last_read">Last read over %1$s</string>
+    <string name="hardware_title">Kit components</string>
+    <string name="hardware_board">Board</string>
+    <string name="hardware_radio" translatable="false">LoRa</string>
+    <string name="hardware_antenna">LoRa antenna</string>
+    <string name="hardware_gps" translatable="false">GPS / GNSS</string>
+    <string name="hardware_power">Battery</string>
+    <string name="hardware_usb">Power and data</string>
+    <string name="hardware_board_value" translatable="false">Seeed XIAO ESP32-S3</string>
+    <string name="hardware_radio_value" translatable="false">Wio-SX1262</string>
+    <string name="hardware_antenna_value" translatable="false">868 MHz</string>
+    <string name="hardware_gps_value" translatable="false">Quectel L76K</string>
+    <string name="hardware_power_value" translatable="false">Akyga AKY0658 · 1000 mAh</string>
+    <string name="hardware_usb_value" translatable="false">USB-C OTG</string>
+    <string name="hardware_ready">Receiver connected via USB</string>
 </resources>

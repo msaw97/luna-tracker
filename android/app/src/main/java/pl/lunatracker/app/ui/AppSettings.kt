@@ -58,8 +58,6 @@ internal fun AppSettingsPanel(app: AppSettings) {
     val trail = app.trail
     Text(stringResource(R.string.settings_app_title), Modifier.semantics { heading() },
         style = MaterialTheme.typography.headlineSmall)
-    Text(stringResource(R.string.settings_app_hint), style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
     LanguagePicker()
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
@@ -82,10 +80,6 @@ internal fun AppSettingsPanel(app: AppSettings) {
                 TrailCountField(app)
             }
         }
-    }
-    if (trail.enabled) {
-        Text(stringResource(R.string.settings_trail_hint),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
