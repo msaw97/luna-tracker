@@ -96,7 +96,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 6
-        versionName = "0.5.0"
+        versionName = "0.6.0"
         buildConfigField("String", "FACTORY_SHA256", "\"${release.getProperty("factorySha256", "")}\"")
         buildConfigField("String", "OTA_HEADER", "\"${release.getProperty("otaHeader", "")}\"")
     }
